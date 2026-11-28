@@ -11,7 +11,7 @@ const ERROR_TEXT = "mt-1 block text-xs text-destructive";
 
 /**
  * PersonalEditModal allows editing personal profile information including
- * name, timezone, and LinkedIn. Email addresses are not editable here — they
+ * name, timezone, LinkedIn and GitHub. Email addresses are not editable here — they
  * are managed on the Sign in & security settings page.
  *
  * @param {boolean} isOpen - Controls modal visibility
@@ -68,6 +68,11 @@ const PersonalEditModal = ({ isOpen, onClose, initialData, onSave }) => {
           timezone: formData.timezone,
           linkedinLink: formData.linkedin,
           communicationMethod: formData.communicationMethod,
+          // Sent only when changed: the server looks the account up on GitHub,
+          // and an untouched field must not stand in the way of other edits.
+          ...((formData.github || "") !== (initialData?.github || "")
+            ? { githubUrl: formData.github || "" }
+            : {}),
         },
       };
 
@@ -75,7 +80,11 @@ const PersonalEditModal = ({ isOpen, onClose, initialData, onSave }) => {
       onClose();
     } catch (e) {
       console.error("Save failed", e);
-      toast.error("Couldn't save your changes. Please try again.");
+      // A refused GitHub URL comes back with a message worth showing.
+      toast.error(
+        e?.response?.data?.message ||
+          "Couldn't save your changes. Please try again.",
+      );
     } finally {
       setIsSaving(false);
     }
@@ -154,6 +163,21 @@ const PersonalEditModal = ({ isOpen, onClose, initialData, onSave }) => {
               className={FIELD}
               value={formData.linkedin || ""}
               onChange={(e) => handleChange("linkedin", e.target.value)}
+            />
+          </div>
+
+          {/* GitHub */}
+          <div className="mb-5">
+            <label className={LABEL} htmlFor="personal-github">
+              GitHub
+            </label>
+            <input
+              id="personal-github"
+              type="text"
+              className={FIELD}
+              placeholder="https://github.com/your-name"
+              value={formData.github || ""}
+              onChange={(e) => handleChange("github", e.target.value)}
             />
           </div>
         </div>

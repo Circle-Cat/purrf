@@ -66,21 +66,21 @@ export async function getMicrosoftChatMessagesCount({
   return await request.post(`/microsoft/chat/count`, body);
 }
 
-export async function getGerritStats({
-  ldaps,
-  startDate,
-  endDate,
-  project,
-  includeAllProjects,
-}) {
-  const body = {
-    ldaps,
-    startDate,
-    endDate,
-    project,
-    includeAllProjects,
-  };
-  return await request.post("/gerrit/stats", body);
+/**
+ * Code activity per ldap: Gerrit changes and GitHub pull requests added up.
+ *
+ * @param {Object} params
+ * @param {string[]} params.ldaps - Whose counts to fetch; empty for every
+ *   active intern and employee.
+ * @param {string} params.startDate - First day, YYYY-MM-DD.
+ * @param {string} params.endDate - Last day, YYYY-MM-DD.
+ * @param {string[]} [params.repos] - Only these repositories; omit for all.
+ * @returns {Promise<Object>} The response; its data maps each ldap to
+ *   merged, loc_merged, reviewed, closed and under_review.
+ */
+export async function getCodeStats({ ldaps, startDate, endDate, repos }) {
+  const body = { ldaps, startDate, endDate, repos };
+  return await request.post("/code/stats", body);
 }
 
 export async function getMicrosoftChatTopics() {
@@ -99,6 +99,11 @@ export async function getJiraProjects() {
   return await request.get("/jira/projects");
 }
 
-export async function getGerritProjects() {
-  return await request.get("/gerrit/projects");
+/**
+ * Every repository with code activity, Gerrit or GitHub.
+ *
+ * @returns {Promise<Object>} The response; its data is a sorted list of names.
+ */
+export async function getCodeRepos() {
+  return await request.get("/code/repos");
 }

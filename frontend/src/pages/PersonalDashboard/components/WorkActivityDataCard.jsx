@@ -13,7 +13,7 @@ import {
 /**
  * Displays the current user's work activity metrics for a selected date range.
  *
- * Shows Jira tickets, merged CLs, lines of code, meeting hours, and chat messages.
+ * Shows Jira tickets, merged pull requests, lines of code, meeting hours, and chat messages.
  * The date range is controlled locally; data is only re-fetched when the user
  * clicks the Search button.
  *
@@ -53,7 +53,7 @@ export function WorkActivityDataCard({ initialData, onSearch, isLoading }) {
       },
       {
         key: "mergedCLs",
-        label: "Merged CLs",
+        label: "Merged PRs",
         icon: GitMerge,
         value: initialData?.summary?.mergedCLs ?? 0,
       },
