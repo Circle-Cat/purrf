@@ -39,3 +39,23 @@ py_binary(
         "@pypi//sqlalchemy",
     ],
 )
+
+py_library(
+    name = "github_identity_backfill_lib",
+    srcs = ["github_identity_backfill.py"],
+    visibility = ["//tests:__subpackages__"],
+    deps = [
+        "//backend/code_activity:github_sync_service",
+        "//backend/common:database",
+        "//backend/common:github_client",
+        "//backend/common:logger",
+        "//backend/entity:entities",
+        "@pypi//sqlalchemy",
+    ],
+)
+
+py_binary(
+    name = "github_identity_backfill",
+    srcs = ["github_identity_backfill.py"],
+    deps = [":github_identity_backfill_lib"],
+)
