@@ -165,6 +165,12 @@ from backend.training.training_progress_service import TrainingProgressService
 from backend.training.training_storage import CONCURRENT_READS, TrainingStorage
 from backend.leave.leave_engine_service import LeaveEngineService
 from backend.leave.leave_job_controller import LeaveJobController
+from backend.code_activity.github_sync_controller import GitHubSyncController
+from backend.code_activity.github_sync_service import GitHubSyncService
+from backend.common.github_client import GitHubClient
+from backend.repository.code_weekly_stats_repository import (
+    CodeWeeklyStatsRepository,
+)
 from backend.leave.leave_request_handler import LeaveRequestHandler
 from backend.leave.leave_request_service import LeaveRequestService
 from backend.leave.leave_request_controller import LeaveRequestController
@@ -1476,6 +1482,25 @@ class AppDependencyBuilder:
             self.leave_engine_service,
             self.database,
         )
+        # Only prod has a GitHub App. Elsewhere the client is absent and the
+        # sync endpoint answers 503 instead of the whole app failing to start.
+        try:
+            self.github_client = GitHubClient(logger=self.logger)
+        except ValueError as error:
+            self.logger.warning("GitHub sync disabled: %s", error)
+            self.github_client = None
+        self.code_weekly_stats_repository = CodeWeeklyStatsRepository()
+        self.github_sync_service = GitHubSyncService(
+            logger=self.logger,
+            github_client=self.github_client,
+            redis_client=self.redis_client,
+            code_weekly_stats_repository=self.code_weekly_stats_repository,
+        )
+        self.github_sync_controller = GitHubSyncController(
+            github_sync_service=self.github_sync_service,
+            database=self.database,
+            activity_query_cache=self.activity_query_cache,
+        )
         self.training_course_service = TrainingCourseService(
             logger=self.logger,
             training_course_repository=self.training_course_repository,
@@ -1622,6 +1647,7 @@ class AppDependencyBuilder:
             training_content_controller=self.training_content_controller,
             training_content_host=self.training_content_host,
             leave_job_controller=self.leave_job_controller,
+            github_sync_controller=self.github_sync_controller,
             leave_request_controller=self.leave_request_controller,
             leave_calendar_controller=self.leave_calendar_controller,
             leave_balance_controller=self.leave_balance_controller,

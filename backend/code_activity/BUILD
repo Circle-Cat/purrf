@@ -1,0 +1,33 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+package(default_visibility = ["//visibility:public"])
+
+py_library(
+    name = "github_counting",
+    srcs = ["github_counting.py"],
+    deps = [
+        "//backend/common:github_client",
+        "//backend/repository:repositories",
+    ],
+)
+
+py_library(
+    name = "github_sync_service",
+    srcs = ["github_sync_service.py"],
+    deps = [
+        ":github_counting",
+        "@pypi//sqlalchemy",
+    ],
+)
+
+py_library(
+    name = "github_sync_controller",
+    srcs = ["github_sync_controller.py"],
+    deps = [
+        "//backend/common:api_endpoints",
+        "//backend/common:fast_api_response_wrapper",
+        "//backend/common:permissions",
+        "//backend/utils:permission_decorators",
+        "@pypi//fastapi",
+    ],
+)

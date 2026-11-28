@@ -9,7 +9,13 @@ import requests
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from backend.common.github_client import GITHUB_API_URL, GitHubClient
+from backend.common.github_client import (
+    GITHUB_API_URL,
+    GITHUB_GRAPHQL_URL,
+    Activity,
+    Actor,
+    GitHubClient,
+)
 
 _KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 _PRIVATE_PEM = _KEY.private_bytes(
@@ -43,6 +49,47 @@ def _token_response(token="tok-1", expires_in=3600):
         {"token": token, "expires_at": expires_at.strftime("%Y-%m-%dT%H:%M:%SZ")},
         status=201,
     )
+
+
+def _author(login, database_id, typename="User"):
+    return {"__typename": typename, "login": login, "databaseId": database_id}
+
+
+def _node(
+    number,
+    updated_at,
+    merged_at=None,
+    closed_at=None,
+    additions=0,
+    author=None,
+    reviews=(),
+    comments=(),
+    reviews_more=False,
+    comments_more=False,
+):
+    """One pull request as the GraphQL query returns it."""
+    return {
+        "number": number,
+        "state": "MERGED" if merged_at else "OPEN",
+        "isDraft": False,
+        "additions": additions,
+        "mergedAt": merged_at,
+        "closedAt": closed_at or merged_at,
+        "updatedAt": updated_at,
+        "author": author or _author("someone", 1),
+        "reviews": {"pageInfo": {"hasNextPage": reviews_more}, "nodes": list(reviews)},
+        "comments": {
+            "pageInfo": {"hasNextPage": comments_more},
+            "nodes": list(comments),
+        },
+    }
+
+
+def _page(nodes, next_cursor=None):
+    return {
+        "pageInfo": {"hasNextPage": next_cursor is not None, "endCursor": next_cursor},
+        "nodes": nodes,
+    }
 
 
 class TestGitHubClientConfig(unittest.TestCase):
@@ -125,40 +172,134 @@ class TestGitHubClient(unittest.TestCase):
         self.assertEqual(second.args[0], next_url)
         self.assertIsNone(second.kwargs["params"])
 
-    def test_list_pulls_stops_at_the_first_pull_older_than_since(self):
-        pulls = [
-            {"number": 3, "updated_at": "2026-11-20T00:00:00Z"},
-            {"number": 2, "updated_at": "2026-11-10T00:00:00Z"},
-            {"number": 1, "updated_at": "2026-11-01T00:00:00Z"},
+    def _graphql_pages(self, *pages):
+        """Queue an installation token and then the given GraphQL pages."""
+        self.session.post.side_effect = [_token_response()] + [
+            _response({"data": {"repository": {"pullRequests": page}}})
+            for page in pages
         ]
-        self.session.get.return_value = _response(
-            pulls, next_url=f"{GITHUB_API_URL}/never-fetched"
+
+    def test_list_pulls_reads_pages_and_stops_at_the_first_pull_older_than_since(self):
+        self._graphql_pages(
+            _page([_node(3, "2026-11-20T00:00:00Z")], next_cursor="c1"),
+            _page(
+                [_node(2, "2026-11-10T00:00:00Z"), _node(1, "2026-11-01T00:00:00Z")],
+                next_cursor="c2",
+            ),
         )
         since = datetime(2026, 11, 5, tzinfo=timezone.utc)
 
-        result = list(
-            self.client.list_pulls_updated_since("Circle-Cat", "purrf", since)
-        )
+        result = list(self.client.list_pulls("Circle-Cat", "purrf", since))
 
-        self.assertEqual([p["number"] for p in result], [3, 2])
-        self.assertEqual(self.session.get.call_count, 1)
+        self.assertEqual([p.number for p in result], [3, 2])
+        graphql_calls = self.session.post.call_args_list[1:]
+        self.assertEqual(len(graphql_calls), 2)
+        self.assertEqual(graphql_calls[0].args[0], GITHUB_GRAPHQL_URL)
+        self.assertIsNone(graphql_calls[0].kwargs["json"]["variables"]["cursor"])
+        self.assertEqual(graphql_calls[1].kwargs["json"]["variables"]["cursor"], "c1")
+        self.assertIsNone(graphql_calls[0].kwargs["json"]["variables"]["states"])
+
+    def test_list_pulls_open_only_asks_for_open_states(self):
+        self._graphql_pages(_page([]))
+
+        list(self.client.list_pulls("Circle-Cat", "purrf", None, open_only=True))
+
+        variables = self.session.post.call_args.kwargs["json"]["variables"]
+        self.assertEqual(variables["states"], ["OPEN"])
+
+    def test_list_pulls_turns_a_node_into_pull_activity(self):
+        node = _node(
+            7,
+            "2026-11-20T00:00:00Z",
+            merged_at="2026-11-19T00:00:00Z",
+            additions=42,
+            author=_author("Yanpei-Wang", 146617342),
+            reviews=[
+                {
+                    "submittedAt": "2026-11-18T00:00:00Z",
+                    "author": _author("wy0464", 189329286),
+                },
+                # A pending review has no submission time and is left out.
+                {"submittedAt": None, "author": _author("jxie", 5)},
+            ],
+            comments=[
+                {
+                    "createdAt": "2026-11-17T00:00:00Z",
+                    "author": _author("purrf-bot", 9, "Bot"),
+                },
+                {"createdAt": "2026-11-16T00:00:00Z", "author": None},
+            ],
+        )
+        self._graphql_pages(_page([node]))
+
+        [pull] = list(self.client.list_pulls("Circle-Cat", "purrf", None))
+
+        self.assertEqual(pull.number, 7)
+        self.assertEqual(pull.additions, 42)
+        self.assertEqual(pull.merged_at, datetime(2026, 11, 19, tzinfo=timezone.utc))
+        # GitHub also closes a pull request when it merges it.
+        self.assertEqual(pull.closed_at, pull.merged_at)
+        self.assertEqual(pull.author, Actor(146617342, "Yanpei-Wang", False))
         self.assertEqual(
-            self.session.get.call_args.kwargs["params"],
-            {"state": "all", "sort": "updated", "direction": "desc", "per_page": 100},
+            pull.reviews,
+            [
+                Activity(
+                    datetime(2026, 11, 18, tzinfo=timezone.utc),
+                    Actor(189329286, "wy0464", False),
+                )
+            ],
+        )
+        self.assertEqual(
+            pull.comments,
+            [
+                Activity(
+                    datetime(2026, 11, 17, tzinfo=timezone.utc),
+                    Actor(9, "purrf-bot", True),
+                ),
+                Activity(datetime(2026, 11, 16, tzinfo=timezone.utc), None),
+            ],
         )
 
-    def test_list_pulls_without_since_reads_every_page(self):
-        next_url = f"{GITHUB_API_URL}/repos/Circle-Cat/purrf/pulls?page=2"
+    def test_list_pulls_reads_long_review_and_comment_lists_over_rest(self):
+        node = _node(7, "2026-11-20T00:00:00Z", reviews_more=True, comments_more=True)
+        self._graphql_pages(_page([node]))
         self.session.get.side_effect = [
-            _response(
-                [{"number": 2, "updated_at": "2026-11-20T00:00:00Z"}], next_url=next_url
-            ),
-            _response([{"number": 1, "updated_at": "2020-01-01T00:00:00Z"}]),
+            _response([
+                {
+                    "submitted_at": "2026-11-18T00:00:00Z",
+                    "user": {"id": 1, "login": "a", "type": "User"},
+                },
+                {"submitted_at": None, "user": {"id": 2, "login": "b", "type": "User"}},
+            ]),
+            _response([
+                {
+                    "created_at": "2026-11-17T00:00:00Z",
+                    "user": {"id": 3, "login": "x[bot]", "type": "Bot"},
+                }
+            ]),
         ]
 
-        result = list(self.client.list_pulls_updated_since("Circle-Cat", "purrf", None))
+        [pull] = list(self.client.list_pulls("Circle-Cat", "purrf", None))
 
-        self.assertEqual([p["number"] for p in result], [2, 1])
+        self.assertEqual([r.actor.id for r in pull.reviews], [1])
+        self.assertEqual(pull.comments[0].actor, Actor(3, "x[bot]", True))
+        urls = [c.args[0] for c in self.session.get.call_args_list]
+        self.assertEqual(
+            urls,
+            [
+                f"{GITHUB_API_URL}/repos/Circle-Cat/purrf/pulls/7/reviews",
+                f"{GITHUB_API_URL}/repos/Circle-Cat/purrf/issues/7/comments",
+            ],
+        )
+
+    def test_graphql_errors_raise(self):
+        self.session.post.side_effect = [
+            _token_response(),
+            _response({"errors": [{"message": "Bad credentials"}]}),
+        ]
+
+        with self.assertRaises(RuntimeError):
+            list(self.client.list_pulls("Circle-Cat", "purrf", None))
 
     def test_pull_detail_endpoints(self):
         self.session.get.return_value = _response([])
@@ -183,13 +324,6 @@ class TestGitHubClient(unittest.TestCase):
                     self.session.get.call_args.args[0],
                     f"{GITHUB_API_URL}/repos/Circle-Cat/purrf{suffix}",
                 )
-
-    def test_get_pull_returns_the_full_record(self):
-        self.session.get.return_value = _response({"number": 7, "additions": 12})
-
-        self.assertEqual(
-            self.client.get_pull("Circle-Cat", "purrf", 7)["additions"], 12
-        )
 
     def test_user_lookups_both_ways(self):
         self.session.get.side_effect = [

@@ -26,6 +26,8 @@ JIRA_SYNC_PROJECTS_ENDPOINT = "/jira/project"
 JIRA_BACKFILL_ISSUES_ENDPOINT = "/jira/backfill"
 JIRA_UPDATE_ISSUES_ENDPOINT = "/jira/update"
 
+GITHUB_SYNC_ENDPOINT = "/github/sync"
+
 GOOGLE_CALENDAR_PULL_HISTORY_ENDPOINT = "/google/calendar/history/pull"
 GOOGLE_CHAT_SYNC_HISTORY_MESSAGES_ENDPOINT = "/google/chat/spaces/messages"
 

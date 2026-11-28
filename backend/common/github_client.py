@@ -2,6 +2,7 @@ import os
 import threading
 import time
 from collections.abc import Iterator
+from dataclasses import dataclass, field
 from datetime import datetime
 from urllib.parse import quote
 
@@ -15,6 +16,7 @@ from backend.common.environment_constants import (
 )
 
 GITHUB_API_URL = "https://api.github.com"
+GITHUB_GRAPHQL_URL = f"{GITHUB_API_URL}/graphql"
 _PAGE_SIZE = 100
 _TIMEOUT_SECONDS = 30
 # An installation token lives an hour; renew it with a few minutes to spare.
@@ -22,6 +24,66 @@ _TOKEN_RENEW_MARGIN_SECONDS = 300
 # The App JWT may live ten minutes at most. Backdate it a minute for clock skew.
 _APP_JWT_LIFETIME_SECONDS = 540
 _APP_JWT_BACKDATE_SECONDS = 60
+
+
+# A page of pull requests with what counting them needs. A deleted account
+# comes back as a null author.
+_PULLS_QUERY = """
+query($owner: String!, $repo: String!, $cursor: String, $states: [PullRequestState!]) {
+  repository(owner: $owner, name: $repo) {
+    pullRequests(first: 50, after: $cursor, states: $states,
+                 orderBy: {field: UPDATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number state isDraft additions mergedAt closedAt updatedAt
+        author { __typename login ... on User { databaseId } ... on Bot { databaseId } }
+        reviews(first: 100) {
+          pageInfo { hasNextPage }
+          nodes { submittedAt author { __typename login ... on User { databaseId } ... on Bot { databaseId } } }
+        }
+        comments(first: 100) {
+          pageInfo { hasNextPage }
+          nodes { createdAt author { __typename login ... on User { databaseId } ... on Bot { databaseId } } }
+        }
+      }
+    }
+  }
+}
+"""
+
+
+@dataclass(frozen=True)
+class Actor:
+    """Who did something: a numeric id, the username at the time, and whether
+    the account is a bot rather than a person."""
+
+    id: int | None
+    login: str
+    is_bot: bool
+
+
+@dataclass(frozen=True)
+class Activity:
+    """A review or a comment: when, and by whom (None for a deleted account)."""
+
+    at: datetime
+    actor: Actor | None
+
+
+@dataclass(frozen=True)
+class PullActivity:
+    """One pull request with what counting it needs."""
+
+    number: int
+    state: str
+    is_draft: bool
+    additions: int
+    merged_at: datetime | None
+    closed_at: datetime | None
+    updated_at: datetime
+    author: Actor | None
+    reviews: list[Activity] = field(default_factory=list)
+    comments: list[Activity] = field(default_factory=list)
 
 
 class GitHubClient:
@@ -149,37 +211,109 @@ class GitHubClient:
             )
         )
 
-    def list_pulls_updated_since(
-        self, owner: str, repo: str, since: datetime | None
-    ) -> Iterator[dict]:
-        """Pull requests in any state, most recently updated first, back to ``since``.
+    def _graphql(self, query: str, variables: dict) -> dict:
+        """Run one GraphQL query as the installation and return its data.
 
-        The list endpoint is used rather than search, which stops at 1000
-        results. It is sorted by update time, so paging stops at the first pull
-        request older than ``since``; None reads the whole history.
+        Raises:
+            requests.HTTPError: On a non-2xx response.
+            RuntimeError: When GraphQL reports errors in a 200 response.
+        """
+        response = self.session.post(
+            GITHUB_GRAPHQL_URL,
+            json={"query": query, "variables": variables},
+            headers={"Authorization": f"Bearer {self._installation_token()}"},
+            timeout=_TIMEOUT_SECONDS,
+        )
+        response.raise_for_status()
+        body = response.json()
+        if body.get("errors"):
+            raise RuntimeError(f"GitHub GraphQL errors: {body['errors']}")
+        return body["data"]
+
+    def list_pulls(
+        self, owner: str, repo: str, since: datetime | None, open_only: bool = False
+    ) -> Iterator[PullActivity]:
+        """Pull requests with their reviews and comments, most recently updated first.
+
+        One GraphQL query brings back a page of pull requests together with
+        their line counts, reviews and conversation comments; over REST that
+        is three calls per pull request, which a full backfill of a few
+        thousand pull requests would run out of hourly quota on. A pull
+        request with more reviews or comments than one page holds has the
+        rest read over REST.
+
+        Paging stops at the first pull request updated before ``since``.
 
         Args:
             owner: The organization.
             repo: The repository name.
-            since: Oldest update time to include, timezone-aware.
+            since: Oldest update time to include, timezone-aware; None reads
+                the whole history.
+            open_only: Only pull requests that are still open.
 
         Yields:
-            dict: Pull request summaries as the list endpoint returns them. They
-            do not carry line counts; see get_pull.
+            PullActivity: One per pull request.
         """
-        for pull in self._paginate(
-            f"/repos/{quote(owner)}/{quote(repo)}/pulls",
-            {"state": "all", "sort": "updated", "direction": "desc"},
-        ):
-            if since is not None and _parse_time(pull["updated_at"]) < since:
+        cursor = None
+        while True:
+            data = self._graphql(
+                _PULLS_QUERY,
+                {
+                    "owner": owner,
+                    "repo": repo,
+                    "cursor": cursor,
+                    "states": ["OPEN"] if open_only else None,
+                },
+            )
+            page = data["repository"]["pullRequests"]
+            for node in page["nodes"]:
+                pull = self._pull_from_node(owner, repo, node)
+                if since is not None and pull.updated_at < since:
+                    return
+                yield pull
+            if not page["pageInfo"]["hasNextPage"]:
                 return
-            yield pull
+            cursor = page["pageInfo"]["endCursor"]
 
-    def get_pull(self, owner: str, repo: str, number: int) -> dict:
-        """One pull request in full, including ``additions``."""
-        return self._get(
-            f"{GITHUB_API_URL}/repos/{quote(owner)}/{quote(repo)}/pulls/{number}"
-        ).json()
+    def _pull_from_node(self, owner: str, repo: str, node: dict) -> PullActivity:
+        """Turn one GraphQL pull request into a PullActivity, completing long lists."""
+        number = node["number"]
+        if node["reviews"]["pageInfo"]["hasNextPage"]:
+            reviews = [
+                Activity(_parse_time(r["submitted_at"]), _actor_from_rest(r["user"]))
+                for r in self.list_reviews(owner, repo, number)
+                if r.get("submitted_at")
+            ]
+        else:
+            reviews = [
+                Activity(
+                    _parse_time(r["submittedAt"]), _actor_from_graphql(r["author"])
+                )
+                for r in node["reviews"]["nodes"]
+                if r.get("submittedAt")
+            ]
+        if node["comments"]["pageInfo"]["hasNextPage"]:
+            comments = [
+                Activity(_parse_time(c["created_at"]), _actor_from_rest(c["user"]))
+                for c in self.list_issue_comments(owner, repo, number)
+            ]
+        else:
+            comments = [
+                Activity(_parse_time(c["createdAt"]), _actor_from_graphql(c["author"]))
+                for c in node["comments"]["nodes"]
+            ]
+        return PullActivity(
+            number=number,
+            state=node["state"],
+            is_draft=node["isDraft"],
+            additions=node["additions"],
+            merged_at=_parse_time(node["mergedAt"]) if node["mergedAt"] else None,
+            closed_at=_parse_time(node["closedAt"]) if node["closedAt"] else None,
+            updated_at=_parse_time(node["updatedAt"]),
+            author=_actor_from_graphql(node["author"]),
+            reviews=reviews,
+            comments=comments,
+        )
 
     def list_reviews(self, owner: str, repo: str, number: int) -> list[dict]:
         """Every review submitted on a pull request, oldest first."""
@@ -231,3 +365,25 @@ class GitHubClient:
 def _parse_time(value: str) -> datetime:
     """Parse GitHub's ISO 8601 timestamps, which end in Z."""
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _actor_from_graphql(author: dict | None) -> Actor | None:
+    """An Actor from a GraphQL author, or None for a deleted account."""
+    if not author:
+        return None
+    return Actor(
+        id=author.get("databaseId"),
+        login=author["login"],
+        is_bot=author["__typename"] == "Bot" or author["login"].endswith("[bot]"),
+    )
+
+
+def _actor_from_rest(user: dict | None) -> Actor | None:
+    """An Actor from a REST user, or None for a deleted account."""
+    if not user:
+        return None
+    return Actor(
+        id=user.get("id"),
+        login=user["login"],
+        is_bot=user.get("type") == "Bot" or user["login"].endswith("[bot]"),
+    )
