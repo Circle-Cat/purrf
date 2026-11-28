@@ -99,11 +99,18 @@ class GitHubSyncService:
         started = self.now()
         since = self._since()
         backfill = since is None
+        self.logger.info(
+            "GitHub sync started: %s",
+            "first run, reading every pull request"
+            if backfill
+            else f"reading changes since {since.isoformat()}",
+        )
 
         repos = await asyncio.to_thread(self.github_client.list_repositories)
+        self.logger.info("GitHub sync: %d repositories", len(repos))
         fetched: dict[str, PullRecord] = {}
         open_counts: dict[int, int] = {}
-        for repo in repos:
+        for index, repo in enumerate(repos, start=1):
             pulls = await asyncio.to_thread(
                 lambda: list(self.github_client.list_pulls(GITHUB_ORG, repo, since))
             )
@@ -118,6 +125,14 @@ class GitHubSyncService:
             )
             for author, count in open_pull_counts(open_pulls).items():
                 open_counts[author] = open_counts.get(author, 0) + count
+            self.logger.info(
+                "GitHub sync: [%d/%d] %s: %d pull requests read, %d open",
+                index,
+                len(repos),
+                repo,
+                len(pulls),
+                len(open_pulls),
+            )
 
         self._store_records(fetched, started)
 
@@ -133,6 +148,12 @@ class GitHubSyncService:
             records = list({**self._stored_records(), **fetched}.values())
             weeks = window
         rows = count_weeks(records, weeks)
+        self.logger.info(
+            "GitHub sync: counted %d pull requests into %d rows over %d weeks; writing",
+            len(records),
+            len(rows),
+            len(weeks),
+        )
 
         await self.code_weekly_stats_repository.replace_github_weeks(
             session, weeks, rows
