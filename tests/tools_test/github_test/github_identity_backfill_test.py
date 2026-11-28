@@ -42,9 +42,12 @@ class TestCollectAccounts(unittest.TestCase):
         bot = Actor(9, "purrf-bot", True)
         client = MagicMock()
         client.list_repositories.return_value = ["purrf"]
-        client.list_pulls.return_value = iter(
-            [_pull(1, anqi), _pull(2, anqi, merged=False), _pull(3, bot), _pull(4, None)]
-        )
+        client.list_pulls.return_value = iter([
+            _pull(1, anqi),
+            _pull(2, anqi, merged=False),
+            _pull(3, bot),
+            _pull(4, None),
+        ])
         client.list_pull_commits.return_value = [
             {"commit": {"author": {"email": "aqli@u.circlecat.org"}}},
             {"commit": {"author": {"email": "1+iqna126@users.noreply.github.com"}}},
@@ -64,7 +67,9 @@ class TestPropose(unittest.TestCase):
             1: Account(1, "anqi", merged=9, emails={"aqli@circlecat.org"}),
             2: Account(2, "noreply-only", merged=3),
             3: Account(3, "stranger", merged=2, emails={"x@gmail.com"}),
-            4: Account(4, "two-people", merged=1, emails={"a@circlecat.org", "b@circlecat.org"}),
+            4: Account(
+                4, "two-people", merged=1, emails={"a@circlecat.org", "b@circlecat.org"}
+            ),
             5: Account(5, "already-claimed", merged=1, emails={"c@circlecat.org"}),
             6: Account(6, "user-taken", merged=1, emails={"d@circlecat.org"}),
         }
@@ -114,7 +119,9 @@ class TestRenderSql(unittest.TestCase):
             "AND github_user_id IS NULL;",
             sql,
         )
-        self.assertTrue(sql.index("BEGIN;") < sql.index("UPDATE") < sql.index("COMMIT;"))
+        self.assertTrue(
+            sql.index("BEGIN;") < sql.index("UPDATE") < sql.index("COMMIT;")
+        )
         self.assertIn("ghost (id 2, 3 merged): no confirmed", sql)
 
 

@@ -34,13 +34,19 @@ class TestCodeActivityController(unittest.IsolatedAsyncioTestCase):
 
     async def test_stats_passes_the_request_through(self):
         body = CodeStatsRequest(
-            ldaps=["aqli"], startDate="2026-11-01", endDate="2026-11-28", repos=["purrf"]
+            ldaps=["aqli"],
+            startDate="2026-11-01",
+            endDate="2026-11-28",
+            repos=["purrf"],
         )
 
         response = await self.controller.get_code_stats(body)
 
         self.service.stats.assert_awaited_once_with(
-            ldaps=["aqli"], start_date="2026-11-01", end_date="2026-11-28", repos=["purrf"]
+            ldaps=["aqli"],
+            start_date="2026-11-01",
+            end_date="2026-11-28",
+            repos=["purrf"],
         )
         self.assertEqual(response["data"], {"aqli": {"merged": 1}})
 
@@ -50,13 +56,17 @@ class TestCodeActivityController(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response["data"], ["purrf"])
 
     def test_routes_need_the_activity_read_permission(self):
-        routes = {(r.path, tuple(sorted(r.methods))): r for r in self.controller.router.routes}
+        routes = {
+            (r.path, tuple(sorted(r.methods))): r for r in self.controller.router.routes
+        }
 
         self.assertEqual(
             sorted(routes), [("/code/repos", ("GET",)), ("/code/stats", ("POST",))]
         )
         for route in routes.values():
-            self.assertEqual(_route_permissions(route), [Permission.INTERNAL_ACTIVITY_READ])
+            self.assertEqual(
+                _route_permissions(route), [Permission.INTERNAL_ACTIVITY_READ]
+            )
 
 
 if __name__ == "__main__":

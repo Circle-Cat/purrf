@@ -256,7 +256,6 @@ class TestProfileService(unittest.IsolatedAsyncioTestCase):
         self.session.commit.assert_awaited_once()
 
 
-
 class TestProfileServiceGitHub(unittest.IsolatedAsyncioTestCase):
     """The GitHub profile URL: stored as the numeric id, shown as a URL."""
 
@@ -314,7 +313,9 @@ class TestProfileServiceGitHub(unittest.IsolatedAsyncioTestCase):
 
     async def test_update_stores_the_id_behind_the_url(self):
         profile = await self.service.update_profile(
-            self.session, self.user_context, self._update(github_url="github.com/iqna126")
+            self.session,
+            self.user_context,
+            self._update(github_url="github.com/iqna126"),
         )
 
         self.github.resolve_profile_url.assert_awaited_once_with("github.com/iqna126")
@@ -325,7 +326,9 @@ class TestProfileServiceGitHub(unittest.IsolatedAsyncioTestCase):
     async def test_update_without_the_field_leaves_the_account_alone(self):
         self.entity.github_user_id = 42
 
-        await self.service.update_profile(self.session, self.user_context, self._update())
+        await self.service.update_profile(
+            self.session, self.user_context, self._update()
+        )
 
         self.github.resolve_profile_url.assert_not_awaited()
         self.assertEqual(self.entity.github_user_id, 42)
@@ -357,7 +360,9 @@ class TestProfileServiceGitHub(unittest.IsolatedAsyncioTestCase):
         self.users_repository.get_user_by_github_user_id.return_value = self.entity
 
         await self.service.update_profile(
-            self.session, self.user_context, self._update(github_url="github.com/iqna126")
+            self.session,
+            self.user_context,
+            self._update(github_url="github.com/iqna126"),
         )
 
         self.assertEqual(self.entity.github_user_id, 103280095)
@@ -371,6 +376,7 @@ class TestProfileServiceGitHub(unittest.IsolatedAsyncioTestCase):
             )
 
         self.session.commit.assert_not_awaited()
+
 
 if __name__ == "__main__":
     unittest.main()

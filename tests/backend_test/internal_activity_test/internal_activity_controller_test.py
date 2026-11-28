@@ -467,9 +467,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             google_chat_analytics_service=MagicMock(),
             gerrit_analytics_service=self.controller.gerrit_analytics_service,
             jira_analytics_service=MagicMock(),
-            code_activity_service=MagicMock(
-                totals_by_ldap=AsyncMock(return_value={})
-            ),
+            code_activity_service=MagicMock(totals_by_ldap=AsyncMock(return_value={})),
             date_time_util=date_time_util,
             user_emails_repository=MagicMock(),
             activity_query_cache=cache,

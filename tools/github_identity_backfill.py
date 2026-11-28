@@ -155,9 +155,7 @@ def render_sql(matches, left) -> str:
         "BEGIN;",
     ]
     for account, user_id, email in matches:
-        lines.append(
-            f"-- {account.login}: {account.merged} merged, matched by {email}"
-        )
+        lines.append(f"-- {account.login}: {account.merged} merged, matched by {email}")
         lines.append(
             f"UPDATE users SET github_user_id = {int(account.github_user_id)} "
             f"WHERE user_id = {int(user_id)} AND github_user_id IS NULL;"

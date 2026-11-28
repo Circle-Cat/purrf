@@ -56,11 +56,16 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
             self.session, ["aqli"], date(2026, 11, 2), date(2026, 11, 23)
         )
 
-    async def test_stats_fill_every_ldap_and_add_open_counts_for_a_range_ending_today(self):
+    async def test_stats_fill_every_ldap_and_add_open_counts_for_a_range_ending_today(
+        self,
+    ):
         self.repo.totals_by_ldap.return_value = {
             "aqli": CodeTotals(merged=3, loc_merged=40, reviewed=5, closed=1)
         }
-        self.repo.github_ids_by_ldap.return_value = {"aqli": 103280095, "yuji": 146617342}
+        self.repo.github_ids_by_ldap.return_value = {
+            "aqli": 103280095,
+            "yuji": 146617342,
+        }
         self.redis.hgetall.return_value = {"103280095": "2"}
 
         stats = await self.service.stats(["aqli", "yuji", "nobody"], "2026-11-04", None)
@@ -68,9 +73,27 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             stats,
             {
-                "aqli": {"merged": 3, "loc_merged": 40, "reviewed": 5, "closed": 1, "under_review": 2},
-                "yuji": {"merged": 0, "loc_merged": 0, "reviewed": 0, "closed": 0, "under_review": 0},
-                "nobody": {"merged": 0, "loc_merged": 0, "reviewed": 0, "closed": 0, "under_review": 0},
+                "aqli": {
+                    "merged": 3,
+                    "loc_merged": 40,
+                    "reviewed": 5,
+                    "closed": 1,
+                    "under_review": 2,
+                },
+                "yuji": {
+                    "merged": 0,
+                    "loc_merged": 0,
+                    "reviewed": 0,
+                    "closed": 0,
+                    "under_review": 0,
+                },
+                "nobody": {
+                    "merged": 0,
+                    "loc_merged": 0,
+                    "reviewed": 0,
+                    "closed": 0,
+                    "under_review": 0,
+                },
             },
         )
         self.redis.hgetall.assert_called_once_with(OPEN_PULLS_KEY)
@@ -87,7 +110,10 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
         self.repo.github_ids_by_ldap.assert_not_awaited()
 
     async def test_stats_default_to_every_active_intern_and_employee(self):
-        self.ldap_service.get_all_active_interns_and_employees_ldaps.return_value = ["a", "b"]
+        self.ldap_service.get_all_active_interns_and_employees_ldaps.return_value = [
+            "a",
+            "b",
+        ]
 
         stats = await self.service.stats(None, None, None)
 

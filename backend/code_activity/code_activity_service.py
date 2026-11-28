@@ -45,7 +45,9 @@ class CodeActivityService:
         self.date_time_util = date_time_util
         self.today = today
 
-    def _weeks(self, start_date: str | None, end_date: str | None) -> tuple[date, date, date]:
+    def _weeks(
+        self, start_date: str | None, end_date: str | None
+    ) -> tuple[date, date, date]:
         """The first and last Mondays a range touches, and its last day."""
         start, end = self.date_time_util.get_start_end_timestamps(start_date, end_date)
         return _monday(start.date()), _monday(end.date()), end.date()
