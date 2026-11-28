@@ -109,6 +109,17 @@ class TestUsersRepository(BaseRepositoryTestLib):
 
         self.assertEqual(user, self.user_entity)
 
+    async def test_get_user_by_github_user_id(self):
+        """The user who claimed a GitHub id is found by it; nobody else is."""
+        self.user_entity.github_user_id = 103280095
+        await self.session.flush()
+
+        found = await self.repo.get_user_by_github_user_id(self.session, 103280095)
+        missing = await self.repo.get_user_by_github_user_id(self.session, 555)
+
+        self.assertEqual(found, self.user_entity)
+        self.assertIsNone(missing)
+
     async def test_get_user_by_user_id_not_found(self):
         """Test retrieving a non-existent user returns None."""
         user = await self.repo.get_user_by_user_id(self.session, 999)

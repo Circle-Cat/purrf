@@ -167,6 +167,7 @@ from backend.leave.leave_engine_service import LeaveEngineService
 from backend.leave.leave_job_controller import LeaveJobController
 from backend.code_activity.code_activity_controller import CodeActivityController
 from backend.code_activity.code_activity_service import CodeActivityService
+from backend.code_activity.github_identity_service import GitHubIdentityService
 from backend.code_activity.github_sync_controller import GitHubSyncController
 from backend.code_activity.github_sync_service import GitHubSyncService
 from backend.common.github_client import GitHubClient
@@ -400,6 +401,13 @@ class AppDependencyBuilder:
         )
 
         self.gerrit_client = GerritClient()
+        # Only prod has a GitHub App. Elsewhere the client is absent and the
+        # sync endpoint answers 503 instead of the whole app failing to start.
+        try:
+            self.github_client = GitHubClient(logger=self.logger)
+        except ValueError as error:
+            self.logger.warning("GitHub disabled: %s", error)
+            self.github_client = None
         self.redis_client = RedisClient(
             logger=self.logger,
             retry_utils=self.retry_utils,
@@ -1004,10 +1012,16 @@ class AppDependencyBuilder:
             experience_repository=self.experience_repository,
             logger=self.logger,
         )
+        self.github_identity_service = GitHubIdentityService(
+            logger=self.logger,
+            github_client=self.github_client,
+            redis_client=self.redis_client,
+        )
         self.profile_service = ProfileService(
             query_service=self.profile_query_service,
             command_service=self.profile_command_service,
             users_repository=self.users_repository,
+            github_identity_service=self.github_identity_service,
         )
         self.profile_controller = ProfileController(
             profile_service=self.profile_service,
@@ -1497,13 +1511,6 @@ class AppDependencyBuilder:
             self.leave_engine_service,
             self.database,
         )
-        # Only prod has a GitHub App. Elsewhere the client is absent and the
-        # sync endpoint answers 503 instead of the whole app failing to start.
-        try:
-            self.github_client = GitHubClient(logger=self.logger)
-        except ValueError as error:
-            self.logger.warning("GitHub sync disabled: %s", error)
-            self.github_client = None
         self.github_sync_service = GitHubSyncService(
             logger=self.logger,
             github_client=self.github_client,

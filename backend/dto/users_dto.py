@@ -14,3 +14,7 @@ class UsersDto(BaseDto):
     primary_email: str
     preferred_name: str | None = None
     linkedin_link: str | None = None
+    # The GitHub account this person has claimed. The URL is worked out from
+    # the id when the profile is read, so it follows a rename.
+    github_user_id: int | None = None
+    github_url: str | None = None

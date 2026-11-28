@@ -53,3 +53,8 @@ py_library(
         "@pypi//pydantic",
     ],
 )
+
+py_library(
+    name = "github_identity_service",
+    srcs = ["github_identity_service.py"],
+)
