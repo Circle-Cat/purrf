@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.common.constants import INTERNAL_GOOGLE_ACCOUNT_DOMAIN as INTERNAL_DOMAIN
 from backend.entity.user_emails_entity import UserEmailsEntity
+from backend.entity.users_entity import UsersEntity
 from backend.entity.code_weekly_stats_entity import (
     CodeWeeklyStatsEntity,
     code_weekly_stats_by_user,
@@ -201,3 +202,34 @@ class CodeWeeklyStatsRepository:
             .order_by(merged.desc(), view.account)
         )
         return {account: int(total) for account, total in result.all()}
+
+    async def github_ids_by_ldap(
+        self, session: AsyncSession, ldaps: list[str]
+    ) -> dict[str, int]:
+        """The GitHub id each of these ldaps' users has claimed, where one has.
+
+        An ldap stands for the user whose confirmed company address it names,
+        as in ``totals_by_ldap``.
+
+        Args:
+            session (AsyncSession): The active async database session.
+            ldaps (list[str]): Whose GitHub ids to look up.
+
+        Returns:
+            dict[str, int]: ldap to numeric GitHub id; ldaps with none are absent.
+        """
+        if not ldaps:
+            return {}
+        by_address = {ldap.lower() + INTERNAL_DOMAIN: ldap for ldap in ldaps}
+        result = await session.execute(
+            select(func.lower(UserEmailsEntity.email), UsersEntity.github_user_id)
+            .join(UsersEntity, UsersEntity.user_id == UserEmailsEntity.user_id)
+            .where(
+                UsersEntity.github_user_id.is_not(None),
+                UserEmailsEntity.otp_confirmed.is_(True),
+                func.lower(UserEmailsEntity.email).in_(by_address),
+            )
+        )
+        return {
+            by_address[address]: int(github_id) for address, github_id in result.all()
+        }

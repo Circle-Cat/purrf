@@ -28,3 +28,22 @@ py_test(
         "//backend/code_activity:github_sync_controller",
     ],
 )
+
+py_test(
+    name = "code_activity_service_test",
+    srcs = ["code_activity_service_test.py"],
+    deps = [
+        "//backend/code_activity:code_activity_service",
+        "//backend/code_activity:github_sync_service",
+        "//backend/repository:repositories",
+    ],
+)
+
+py_test(
+    name = "code_activity_controller_test",
+    srcs = ["code_activity_controller_test.py"],
+    deps = [
+        "//backend/code_activity:code_activity_controller",
+        "//backend/common:permissions",
+    ],
+)

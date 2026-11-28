@@ -1,0 +1,145 @@
+from datetime import date, datetime, timedelta, timezone
+
+from backend.code_activity.github_sync_service import OPEN_PULLS_KEY
+from backend.repository.code_weekly_stats_repository import CodeTotals
+
+
+def _monday(day: date) -> date:
+    return day - timedelta(days=day.weekday())
+
+
+class CodeActivityService:
+    """Code activity per person, Gerrit and GitHub added together.
+
+    Counts live in weekly rows, so a date range reads every week it touches,
+    from the Monday of its first day to the week of its last -- the same weeks
+    Gerrit's Redis buckets were read by.
+    """
+
+    def __init__(
+        self,
+        logger,
+        database,
+        code_weekly_stats_repository,
+        redis_client,
+        ldap_service,
+        date_time_util,
+        today=lambda: datetime.now(timezone.utc).date(),
+    ):
+        """
+        Args:
+            logger: Logger instance.
+            database: Database, for read-only sessions.
+            code_weekly_stats_repository: CodeWeeklyStatsRepository.
+            redis_client: Redis client with decoded responses, for the open
+                pull request counts the sync keeps.
+            ldap_service: LdapService, for the default list of people.
+            date_time_util: DateTimeUtil, for reading date ranges.
+            today: Today's UTC date; replaceable in tests.
+        """
+        self.logger = logger
+        self.database = database
+        self.code_weekly_stats_repository = code_weekly_stats_repository
+        self.redis_client = redis_client
+        self.ldap_service = ldap_service
+        self.date_time_util = date_time_util
+        self.today = today
+
+    def _weeks(self, start_date: str | None, end_date: str | None) -> tuple[date, date, date]:
+        """The first and last Mondays a range touches, and its last day."""
+        start, end = self.date_time_util.get_start_end_timestamps(start_date, end_date)
+        return _monday(start.date()), _monday(end.date()), end.date()
+
+    async def totals_by_ldap(
+        self, ldaps: list[str], start_date: str | None, end_date: str | None
+    ) -> dict[str, CodeTotals]:
+        """Merged pull requests, merged lines, reviews and closed-unmerged per ldap.
+
+        Args:
+            ldaps: Whose counts to add up.
+            start_date: First day, "YYYY-MM-DD"; None for the default range.
+            end_date: Last day, "YYYY-MM-DD"; None for the default range.
+
+        Returns:
+            dict[str, CodeTotals]: Per ldap with any counts.
+        """
+        first_week, last_week, _ = self._weeks(start_date, end_date)
+        async with self.database.session() as session:
+            return await self.code_weekly_stats_repository.totals_by_ldap(
+                session, ldaps, first_week, last_week
+            )
+
+    async def stats(
+        self,
+        ldaps: list[str] | None,
+        start_date: str | None,
+        end_date: str | None,
+        repos: list[str] | None = None,
+    ) -> dict[str, dict]:
+        """Every column of the Code report, per ldap.
+
+        ``under_review`` is how many pull requests the person has open right
+        now. It is only meaningful for a range that ends today, so for any
+        other range it is None, as Gerrit's under-review count was. Gerrit's
+        open changes were not archived; this counts GitHub's alone.
+
+        Args:
+            ldaps: Whose counts to show; None or empty for every active intern
+                and employee.
+            start_date: First day, "YYYY-MM-DD".
+            end_date: Last day, "YYYY-MM-DD".
+            repos: Only these repositories; None or empty for all.
+
+        Returns:
+            dict[str, dict]: ldap to ``merged``, ``loc_merged``, ``reviewed``,
+            ``closed`` and ``under_review``, for every requested ldap.
+        """
+        if not ldaps:
+            ldaps = self.ldap_service.get_all_active_interns_and_employees_ldaps()
+        if not ldaps:
+            return {}
+        first_week, last_week, last_day = self._weeks(start_date, end_date)
+        repos = [r for r in (repos or []) if r] or None
+        async with self.database.session() as session:
+            totals = await self.code_weekly_stats_repository.totals_by_ldap(
+                session, ldaps, first_week, last_week, repos
+            )
+            open_counts = (
+                await self._open_counts(session, ldaps)
+                if last_day == self.today()
+                else None
+            )
+        result = {}
+        for ldap in ldaps:
+            counts = totals.get(ldap, CodeTotals())
+            result[ldap] = {
+                "merged": counts.merged,
+                "loc_merged": counts.loc_merged,
+                "reviewed": counts.reviewed,
+                "closed": counts.closed,
+                "under_review": (
+                    None if open_counts is None else open_counts.get(ldap, 0)
+                ),
+            }
+        return result
+
+    async def list_repos(self) -> list[str]:
+        """Every repository with any counts, Gerrit or GitHub."""
+        async with self.database.session() as session:
+            return await self.code_weekly_stats_repository.list_repos(session)
+
+    async def _open_counts(self, session, ldaps: list[str]) -> dict[str, int]:
+        """Open, non-draft pull requests per ldap, from the sync's Redis hash.
+
+        Not repository-specific: the sync counts open pull requests per person.
+        """
+        github_ids = await self.code_weekly_stats_repository.github_ids_by_ldap(
+            session, ldaps
+        )
+        if not github_ids:
+            return {}
+        by_id = self.redis_client.hgetall(OPEN_PULLS_KEY) or {}
+        return {
+            ldap: int(by_id.get(str(github_id), 0))
+            for ldap, github_id in github_ids.items()
+        }

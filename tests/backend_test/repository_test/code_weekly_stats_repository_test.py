@@ -273,6 +273,19 @@ class TestCodeWeeklyStatsRepository(BaseRepositoryTestLib):
 
         self.assertEqual(await self.repo.list_repos(self.session), ["admin", "purrf"])
 
+    async def test_github_ids_by_ldap_reads_the_confirmed_company_address(self):
+        ids = await self.repo.github_ids_by_ldap(
+            self.session, ["aqli", "personal", "absent"]
+        )
+
+        # personal's company address is unconfirmed, so it gives no ldap.
+        self.assertEqual(ids, {"aqli": ANQI_GITHUB_ID})
+
+    async def test_github_ids_by_ldap_answers_for_either_address_of_one_person(self):
+        ids = await self.repo.github_ids_by_ldap(self.session, ["catflirter", "Admin"])
+
+        self.assertEqual(ids, {"catflirter": BO_GITHUB_ID, "Admin": BO_GITHUB_ID})
+
     async def test_week_start_must_be_a_monday(self):
         with self.assertRaises(Exception):
             await self.insert_entities([

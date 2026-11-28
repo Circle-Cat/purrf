@@ -53,6 +53,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         self.date_time_util = MagicMock()
         self.gerrit_analytics_service = MagicMock()
         self.summary_service = MagicMock()
+        self.summary_service.get_summary = AsyncMock(return_value=[])
         self.launchdarkly_service = MagicMock()
 
         self.mock_session = MagicMock()
@@ -318,7 +319,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.summary_service.get_summary.assert_called_once()
+        self.summary_service.get_summary.assert_awaited_once()
 
     def test_get_summary_refuses_an_empty_group_list(self):
         """No group means no members to sum; it used to reach the LDAP lookup
@@ -466,6 +467,9 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             google_chat_analytics_service=MagicMock(),
             gerrit_analytics_service=self.controller.gerrit_analytics_service,
             jira_analytics_service=MagicMock(),
+            code_activity_service=MagicMock(
+                totals_by_ldap=AsyncMock(return_value={})
+            ),
             date_time_util=date_time_util,
             user_emails_repository=MagicMock(),
             activity_query_cache=cache,
