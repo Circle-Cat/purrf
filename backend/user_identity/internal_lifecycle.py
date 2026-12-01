@@ -5,6 +5,7 @@ internal-employee permission bundle, promote the corp address to the primary
 contact, and assign the onboarding training employment itself owes. Lives
 outside both services so the logic exists once."""
 
+from backend.common.constants import is_company_email
 from backend.common.permissions import INTERNAL_EMPLOYEE_PERMISSIONS
 
 
@@ -33,8 +34,11 @@ async def absorb_internal_identity(
     receiving account mail. Grants are diffed against the user's active
     permissions first (``grant()`` never dedups), so re-verifying is
     idempotent; the promotion is skipped when the corp address is already
-    the primary or (defensively) not confirmed. Flushes only — the caller
-    owns the transaction boundary.
+    the primary or (defensively) not confirmed. It is also skipped when the
+    primary is already a company address: the primary names the person's
+    ldap, and a second company address -- a Workspace admin account, say --
+    must not take it over just by being confirmed later. Flushes only — the
+    caller owns the transaction boundary.
 
     Args:
         session (AsyncSession): The active async database session.
@@ -72,11 +76,13 @@ async def absorb_internal_identity(
 
     row = await user_emails_repository.get_by_user_and_email(session, user_id, email)
     if row is not None and row.otp_confirmed and not row.is_primary:
-        await user_emails_repository.set_primary(session, user_id, row.email_id)
-        logger.info(
-            "[internal_lifecycle] promoted corp email to primary for user_id=%s",
-            user_id,
-        )
+        primary = await user_emails_repository.get_primary(session, user_id)
+        if primary is None or not is_company_email(primary.email):
+            await user_emails_repository.set_primary(session, user_id, row.email_id)
+            logger.info(
+                "[internal_lifecycle] promoted corp email to primary for user_id=%s",
+                user_id,
+            )
 
     # The third thing this moment means. Same transaction as the flag above:
     # a user who is internal without the courses they owe is a gap nothing

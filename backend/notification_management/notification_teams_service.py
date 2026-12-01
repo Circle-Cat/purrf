@@ -5,7 +5,7 @@ import httpx
 from azure.identity.aio import WorkloadIdentityCredential
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.common.constants import MICROSOFT_AAD_ID_BY_LDAP_KEY, ldap_from_addresses
+from backend.common.constants import MICROSOFT_AAD_ID_BY_LDAP_KEY, ldap_from_email_rows
 from backend.common.environment_constants import AZURE_TENANT_ID, TEAMS_BOT_APP_ID
 from backend.entity.notification_entity import NotificationEntity
 from backend.notification_management.notification_event_email_service import (
@@ -67,7 +67,7 @@ class NotificationTeamsService:
         rows = await self.user_emails_repository.list_by_user_id(
             session, notification.user_id
         )
-        ldap = ldap_from_addresses(row.email for row in rows if row.otp_confirmed)
+        ldap = ldap_from_email_rows(rows)
         if ldap is None:
             return
 
