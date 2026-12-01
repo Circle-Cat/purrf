@@ -50,11 +50,14 @@ class LeaveBalanceServiceTest(IsolatedAsyncioTestCase):
         self.session = MagicMock()
         self.session.commit = AsyncMock()
 
+        self.ldap_service = MagicMock()
+        self.ldap_service.get_directory_ldaps.return_value = None
         self.service = LeaveBalanceService(
             logger=self.logger,
             leave_ledger_repository=self.repository,
             users_repository=self.users_repository,
             user_emails_repository=self.user_emails_repository,
+            ldap_service=self.ldap_service,
         )
 
     async def test_get_leave_balance_returns_formatted_dto_with_ledger_entries(self):
@@ -250,6 +253,28 @@ class LeaveBalanceServiceTest(IsolatedAsyncioTestCase):
         self.users_repository.get_all_by_ids.assert_awaited_once_with(
             self.session, [7, 99]
         )
+
+    async def test_the_ledger_names_people_by_the_address_azure_knows(self):
+        self.repository.list_lines.return_value = [_ledger_entry(user_id=99)]
+        self.repository.list_user_ids.return_value = [99]
+        self.users_repository.get_all_by_ids.return_value = [
+            MagicMock(
+                user_id=99, first_name="Ann", last_name="Lee", preferred_name=None
+            ),
+        ]
+        self.user_emails_repository.get_emails_by_user_ids.return_value = {
+            99: ["admin@circlecat.org", "ann.lee@circlecat.org"],
+        }
+        self.user_emails_repository.get_primary_emails_by_user_ids.return_value = {
+            99: "admin@circlecat.org"
+        }
+        self.ldap_service.get_directory_ldaps.return_value = {"ann.lee"}
+
+        page_dto = await self.service.list_ledger(
+            self.session, user_id=10, page=1, page_size=10
+        )
+
+        self.assertEqual([p.ldap for p in page_dto.people], ["ann.lee"])
 
     async def test_a_requests_line_carries_its_last_day(self):
         self.repository.balance.return_value = Decimal("-24.00")

@@ -29,10 +29,13 @@ class NotificationTeamsServiceTest(unittest.IsolatedAsyncioTestCase):
             )
         )
         self.teams = AsyncMock()
+        self.ldap_service = MagicMock()
+        self.ldap_service.get_directory_ldaps.return_value = None
         return NotificationTeamsService(
             logger=MagicMock(),
             user_emails_repository=self.user_emails_repository,
             redis_client=self.redis_client,
+            ldap_service=self.ldap_service,
             compose=self.compose,
             teams_message_service=self.teams,
         )
@@ -76,6 +79,20 @@ class NotificationTeamsServiceTest(unittest.IsolatedAsyncioTestCase):
             MICROSOFT_AAD_ID_BY_LDAP_KEY, "catflirter"
         )
 
+    async def test_send_goes_to_the_address_azure_knows(self):
+        service = self._service([
+            ("admin@circlecat.org", True),
+            ("catflirter@circlecat.org", True),
+        ])
+        self.user_emails_repository.list_by_user_id.return_value[0].is_primary = True
+        self.ldap_service.get_directory_ldaps.return_value = {"catflirter"}
+
+        await service.send(object(), SimpleNamespace(user_id=7, notification_id=11))
+
+        self.redis_client.hget.assert_called_once_with(
+            MICROSOFT_AAD_ID_BY_LDAP_KEY, "catflirter"
+        )
+
     async def test_send_skips_unconfirmed_company_address(self):
         service = self._service([("alice@circlecat.org", False)])
 
@@ -107,6 +124,7 @@ class BuildNotificationTeamsServiceTest(unittest.TestCase):
             logger=MagicMock(),
             user_emails_repository=MagicMock(),
             redis_client=MagicMock(),
+            ldap_service=MagicMock(),
             compose=AsyncMock(),
         )
 

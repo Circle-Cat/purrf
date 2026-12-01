@@ -1075,6 +1075,7 @@ class AppDependencyBuilder:
                 logger=self.logger,
                 user_emails_repository=self.user_emails_repository,
                 redis_client=self.redis_client,
+                ldap_service=self.ldap_service,
                 compose=self.notification_event_email_service.compose,
             ),
         )
@@ -1569,6 +1570,7 @@ class AppDependencyBuilder:
             retry_utils=self.retry_utils,
             participant_resolver=self.leave_participant_resolver,
             approval_service=self.approval_service,
+            ldap_service=self.ldap_service,
         )
         self.leave_request_controller = LeaveRequestController(
             self.leave_request_service,
@@ -1579,6 +1581,7 @@ class AppDependencyBuilder:
             leave_ledger_repository=self.leave_ledger_repository,
             users_repository=self.users_repository,
             user_emails_repository=self.user_emails_repository,
+            ldap_service=self.ldap_service,
         )
         self.leave_balance_controller = LeaveBalanceController(
             leave_balance_service=self.leave_balance_service,

@@ -197,6 +197,30 @@ class TestLdapService(TestCase):
         result = self.service.get_all_ldaps()
         self.assertEqual(result, [])
 
+    def test_get_directory_ldaps_lowercases_every_ldap(self):
+        pipeline = MagicMock()
+        self.redis_client.pipeline.return_value = pipeline
+        pipeline.execute.return_value = [["Ann.Lee"], [b"bob"], [], [], [], []]
+
+        self.assertEqual(self.service.get_directory_ldaps(), {"ann.lee", "bob"})
+
+    def test_get_directory_ldaps_is_none_when_redis_fails(self):
+        """A short answer or a dropped connection must not take everyone's
+        ldap away; the callers fall back to the addresses."""
+        pipeline = MagicMock()
+        self.redis_client.pipeline.return_value = pipeline
+        for failure in (
+            lambda: pipeline.execute.configure_mock(return_value=[]),
+            lambda: pipeline.execute.configure_mock(
+                side_effect=ConnectionError("down")
+            ),
+        ):
+            with self.subTest(failure=failure):
+                failure()
+
+                self.assertIsNone(self.service.get_directory_ldaps())
+                self.logger.warning.assert_called()
+
     def test_get_active_interns_ldaps_returns_list(self):
         self.redis_client.hkeys.return_value = ["intern1", "intern2"]
 
