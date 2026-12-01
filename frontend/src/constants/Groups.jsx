@@ -12,7 +12,7 @@ export const ChatProvider = {
 export const DataSourceNames = {
   CHAT: "Chat",
   JIRA: "Jira",
-  GERRIT: "Gerrit",
+  CODE: "Code",
   CALENDAR: "Calendar",
 };
 
