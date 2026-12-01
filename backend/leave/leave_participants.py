@@ -27,6 +27,7 @@ async def resolve_names_and_ldaps(
     user_ids: list[int] | set[int],
     users_repository,
     user_emails_repository,
+    directory_ldaps: set[str] | None = None,
 ) -> tuple[dict[int, str], dict[int, str | None]]:
     """Resolves display names and LDAP identifiers for a collection of user IDs.
 
@@ -34,7 +35,10 @@ async def resolve_names_and_ldaps(
         session: Active async session.
         user_ids: List or set of user IDs to resolve.
         users_repository: Repository providing get_all_by_ids.
-        user_emails_repository: Repository providing get_emails_by_user_ids.
+        user_emails_repository: Repository providing get_emails_by_user_ids
+            and get_primary_emails_by_user_ids.
+        directory_ldaps: The Azure directory's ldaps, lowercased, or None.
+            See ldap_from_addresses.
 
     Returns:
         A tuple of (name_by_id, ldap_by_id) mapping user IDs to their resolved values.
@@ -55,8 +59,15 @@ async def resolve_names_and_ldaps(
     addresses_by_id = await user_emails_repository.get_emails_by_user_ids(
         session, user_ids
     )
+    primary_by_id = await user_emails_repository.get_primary_emails_by_user_ids(
+        session, user_ids
+    )
     ldap_by_id = {
-        uid: ldap_from_addresses(addresses)
+        uid: ldap_from_addresses(
+            addresses,
+            primary=primary_by_id.get(uid),
+            directory_ldaps=directory_ldaps,
+        )
         for uid, addresses in addresses_by_id.items()
     }
 

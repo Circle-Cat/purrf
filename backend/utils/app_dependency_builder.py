@@ -2,6 +2,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from backend.common.logger import get_logger
 from backend.utils.retry_utils import RetryUtils
+from backend.common.email_sending import email_sending_enabled
 from backend.common.redis_client import RedisClient
 from backend.common.google_client import GoogleClient
 from backend.common.jira_client import JiraClient
@@ -379,6 +380,9 @@ class AppDependencyBuilder:
         user_email = os.getenv(USER_EMAIL)
 
         self.logger = get_logger()
+
+        # False on test and staging: no email leaves them. Unset (prod) is on.
+        self.email_sending_enabled = email_sending_enabled()
         self.retry_utils = RetryUtils()
 
         self.launchdarkly_client = LaunchDarklyClient(logger=self.logger)
@@ -1032,6 +1036,7 @@ class AppDependencyBuilder:
                 self.notification_sender_address,
                 *self.inbox_aliases.addresses(),
             ],
+            sending_enabled=self.email_sending_enabled,
         )
         self.application_submission_repository = ApplicationSubmissionRepository()
         self.recruiting_notification_service = RecruitingNotificationService(
@@ -1070,6 +1075,7 @@ class AppDependencyBuilder:
                 logger=self.logger,
                 user_emails_repository=self.user_emails_repository,
                 redis_client=self.redis_client,
+                ldap_service=self.ldap_service,
                 compose=self.notification_event_email_service.compose,
             ),
         )
@@ -1564,6 +1570,7 @@ class AppDependencyBuilder:
             retry_utils=self.retry_utils,
             participant_resolver=self.leave_participant_resolver,
             approval_service=self.approval_service,
+            ldap_service=self.ldap_service,
         )
         self.leave_request_controller = LeaveRequestController(
             self.leave_request_service,
@@ -1574,6 +1581,7 @@ class AppDependencyBuilder:
             leave_ledger_repository=self.leave_ledger_repository,
             users_repository=self.users_repository,
             user_emails_repository=self.user_emails_repository,
+            ldap_service=self.ldap_service,
         )
         self.leave_balance_controller = LeaveBalanceController(
             leave_balance_service=self.leave_balance_service,
