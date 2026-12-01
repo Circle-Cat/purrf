@@ -31,6 +31,7 @@ class NotificationTeamsService:
         logger,
         user_emails_repository,
         redis_client,
+        ldap_service,
         compose,
         teams_message_service,
     ):
@@ -41,6 +42,8 @@ class NotificationTeamsService:
                 addresses.
             redis_client: Synchronous Redis client holding
                 ``MICROSOFT_AAD_ID_BY_LDAP_KEY``.
+            ldap_service (LdapService): The Azure directory, which tells the
+                recipient's ldap from another company address they hold.
             compose: async ``(session, notification) -> (subject, body)``,
                 the email's own rendering.
             teams_message_service (TeamsMessageService): Sends the message.
@@ -48,6 +51,7 @@ class NotificationTeamsService:
         self.logger = logger
         self.user_emails_repository = user_emails_repository
         self.redis_client = redis_client
+        self.ldap_service = ldap_service
         self.compose = compose
         self.teams_message_service = teams_message_service
 
@@ -67,7 +71,9 @@ class NotificationTeamsService:
         rows = await self.user_emails_repository.list_by_user_id(
             session, notification.user_id
         )
-        ldap = ldap_from_email_rows(rows)
+        ldap = ldap_from_email_rows(
+            rows, directory_ldaps=self.ldap_service.get_directory_ldaps()
+        )
         if ldap is None:
             return
 
@@ -90,7 +96,7 @@ class NotificationTeamsService:
 
 
 def build_notification_teams_service(
-    logger, user_emails_repository, redis_client, compose
+    logger, user_emails_repository, redis_client, ldap_service, compose
 ) -> NotificationTeamsService | None:
     """The Teams service for this environment, or None when it has no bot.
 
@@ -101,6 +107,7 @@ def build_notification_teams_service(
         logger: Logger instance.
         user_emails_repository (UserEmailsRepository): See NotificationTeamsService.
         redis_client: See NotificationTeamsService.
+        ldap_service: See NotificationTeamsService.
         compose: See NotificationTeamsService.
 
     Returns:
@@ -120,6 +127,7 @@ def build_notification_teams_service(
         logger=logger,
         user_emails_repository=user_emails_repository,
         redis_client=redis_client,
+        ldap_service=ldap_service,
         compose=compose,
         teams_message_service=sender,
     )

@@ -78,50 +78,68 @@ def is_company_email(email: str) -> bool:
     )
 
 
-def ldap_from_addresses(addresses, primary: str | None = None) -> str | None:
+def ldap_from_addresses(
+    addresses, primary: str | None = None, directory_ldaps: set[str] | None = None
+) -> str | None:
     """The ldap an account's addresses carry, or None if they carry none.
 
     The activity data and the directory know people by ldap, and the company
     address is the whole of the join to an account, so the ldap is read off it
     rather than stored a second time.
 
-    One person can hold two company addresses -- a Workspace admin account
-    merged into their own, say -- and only one of them is an Azure ldap. The
-    primary address is the one they chose to be known by, so it wins when it
-    is a company address. Otherwise the addresses are sorted, so the answer at
-    least does not move around between requests.
+    A company address is not always an ldap: a standalone Workspace account
+    such as admin@ has no Azure user behind it, and can end up on the same
+    account as the person's own address. So when the caller has the Azure
+    directory, only the addresses Azure knows are candidates. Among the
+    candidates the primary wins, then the alphabetically first, so the answer
+    does not move around between requests. Without the directory, or when it
+    knows none of the addresses -- someone who joined since the last sync --
+    every company address is a candidate.
 
     Args:
         addresses: Email addresses, in any order. The caller decides which
             count, e.g. only confirmed ones.
         primary: The account's primary address, if the caller knows it.
+        directory_ldaps: Every ldap in the Azure directory copy, lowercased,
+            or None when it could not be read.
 
     Returns:
-        The local part of the company address, or None.
+        The local part of the chosen company address, or None.
     """
+    candidates = {a for a in addresses if a.endswith(INTERNAL_GOOGLE_ACCOUNT_DOMAIN)}
     if primary and primary.endswith(INTERNAL_GOOGLE_ACCOUNT_DOMAIN):
-        return primary.split("@")[0]
-    for address in sorted(addresses):
-        if address.endswith(INTERNAL_GOOGLE_ACCOUNT_DOMAIN):
-            return address.split("@")[0]
-    return None
+        candidates.add(primary)
+    if directory_ldaps:
+        known = {a for a in candidates if a.split("@")[0].lower() in directory_ldaps}
+        if known:
+            candidates = known
+    if not candidates:
+        return None
+    chosen = primary if primary in candidates else min(candidates)
+    return chosen.split("@")[0]
 
 
-def ldap_from_email_rows(rows) -> str | None:
-    """The ldap an account's confirmed addresses carry, primary first.
+def ldap_from_email_rows(rows, directory_ldaps: set[str] | None = None) -> str | None:
+    """The ldap an account's confirmed addresses carry. See
+    :func:`ldap_from_addresses`.
 
     Unconfirmed addresses do not count: anyone can add one they do not own,
     and read as theirs they would act as that employee.
 
     Args:
         rows: The account's user_emails rows.
+        directory_ldaps: As for :func:`ldap_from_addresses`.
 
     Returns:
         The ldap, or None without a confirmed company address.
     """
     confirmed = [row for row in rows if row.otp_confirmed]
     primary = next((row.email for row in confirmed if row.is_primary), None)
-    return ldap_from_addresses((row.email for row in confirmed), primary=primary)
+    return ldap_from_addresses(
+        (row.email for row in confirmed),
+        primary=primary,
+        directory_ldaps=directory_ldaps,
+    )
 
 
 class MicrosoftAccountStatus(str, Enum):
