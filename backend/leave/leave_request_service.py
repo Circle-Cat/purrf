@@ -382,6 +382,7 @@ class LeaveRequestService:
         retry_utils,
         participant_resolver,
         approval_service,
+        ldap_service,
     ):
         """
         Args:
@@ -398,6 +399,8 @@ class LeaveRequestService:
                 ldap into the account that will approve.
             approval_service (ApprovalService): Runs deciding and withdrawing,
                 through the ``leave_approval`` handler.
+            ldap_service (LdapService): The Azure directory, which tells an
+                account's ldap from another company address it holds.
         """
         self.logger = logger
         self.leave_request_repository = leave_request_repository
@@ -409,6 +412,7 @@ class LeaveRequestService:
         self.retry_utils = retry_utils
         self.participant_resolver = participant_resolver
         self.approval_service = approval_service
+        self.ldap_service = ldap_service
 
     async def submit(
         self,
@@ -859,6 +863,7 @@ class LeaveRequestService:
             user_ids,
             self.users_repository,
             self.user_emails_repository,
+            directory_ldaps=self.ldap_service.get_directory_ldaps(),
         )
 
         # Only for what is still waiting: a decided request has already moved
@@ -1326,7 +1331,9 @@ class LeaveRequestService:
         and read as theirs they would act as that employee.
         """
         rows = await self.user_emails_repository.list_by_user_id(session, user_id)
-        return ldap_from_email_rows(rows)
+        return ldap_from_email_rows(
+            rows, directory_ldaps=self.ldap_service.get_directory_ldaps()
+        )
 
     async def _ldap_of(self, session: AsyncSession, user_id: int) -> str:
         """This account's Azure ldap, taken from its confirmed corporate address."""

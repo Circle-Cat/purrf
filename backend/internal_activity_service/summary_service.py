@@ -213,7 +213,9 @@ class SummaryService:
             if user.user_id is not None
             else []
         )
-        ldap = ldap_from_email_rows(rows)
+        ldap = ldap_from_email_rows(
+            rows, directory_ldaps=self.ldap_service.get_directory_ldaps()
+        )
         if ldap is None:
             raise PermissionError(
                 "The activity summary needs a confirmed CircleCat address on the account."

@@ -15,6 +15,7 @@ SEPT_END = datetime(2025, 9, 30, 23, 59, 59, tzinfo=timezone.utc)
 class TestSummaryService(TestCase):
     def setUp(self):
         self.mock_ldap_service = Mock()
+        self.mock_ldap_service.get_directory_ldaps.return_value = None
         self.mock_ms_chat_service = Mock()
         self.mock_calendar_service = Mock()
         self.mock_google_chat_service = Mock()
@@ -303,8 +304,10 @@ class TestGetMySummary(IsolatedAsyncioTestCase):
         self.session = Mock()
         self.user_emails_repository = Mock()
         self.user_emails_repository.list_by_user_id = AsyncMock(return_value=[])
+        self.ldap_service = Mock()
+        self.ldap_service.get_directory_ldaps.return_value = None
         self.service = SummaryService(
-            ldap_service=Mock(),
+            ldap_service=self.ldap_service,
             microsoft_chat_analytics_service=Mock(),
             google_calendar_analytics_service=Mock(),
             google_chat_analytics_service=Mock(),
@@ -320,6 +323,19 @@ class TestGetMySummary(IsolatedAsyncioTestCase):
         return await self.service.get_my_summary(
             self.session, user, start_date="2025-09-01", end_date="2025-09-30"
         )
+
+    async def test_reads_the_ldap_the_azure_directory_knows(self):
+        """A Workspace admin address on the same account is not an ldap."""
+        self.user_emails_repository.list_by_user_id.return_value = [
+            _email("admin@circlecat.org"),
+            _email("alice@circlecat.org"),
+        ]
+        self.ldap_service.get_directory_ldaps.return_value = {"alice"}
+        user = UserContextDto(sub="s", primary_email="admin@circlecat.org", user_id=7)
+
+        await self._get(user)
+
+        self.assertEqual(self.service._search_summary_data.call_args.args[0], ["alice"])
 
     async def test_reads_the_ldap_off_the_confirmed_company_address(self):
         # Signed in with a personal address; the company address on the same

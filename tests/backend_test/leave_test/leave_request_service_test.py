@@ -299,6 +299,8 @@ class LeaveRequestServiceTest(IsolatedAsyncioTestCase):
                 )
             ],
         )
+        self.ldap_service = MagicMock()
+        self.ldap_service.get_directory_ldaps.return_value = None
         self.service = LeaveRequestService(
             logger=self.logger,
             leave_request_repository=self.requests,
@@ -310,6 +312,7 @@ class LeaveRequestServiceTest(IsolatedAsyncioTestCase):
             retry_utils=self.retry_utils,
             participant_resolver=self.resolver,
             approval_service=self.approval_service,
+            ldap_service=self.ldap_service,
         )
         self._set_today(TODAY)
 
@@ -1401,6 +1404,22 @@ class TestLists(LeaveRequestServiceTest):
 
         self.assertEqual(queue[0].employee_ldap, "zzz")
 
+    async def test_the_azure_directory_names_the_employee_over_the_primary(self):
+        """A company address Azure does not know -- a Workspace admin
+        account -- is passed over even when it is the primary."""
+        self.requests.list_for_approver.return_value = [self._row()]
+        self.emails.get_emails_by_user_ids.return_value = {
+            EMPLOYEE: ["admin@circlecat.org", "ann@circlecat.org"]
+        }
+        self.emails.get_primary_emails_by_user_ids.return_value = {
+            EMPLOYEE: "admin@circlecat.org"
+        }
+        self.ldap_service.get_directory_ldaps.return_value = {"ann", "bob"}
+
+        queue = await self.service.list_for_approver(self.session, MANAGER)
+
+        self.assertEqual(queue[0].employee_ldap, "ann")
+
     async def test_a_pending_request_says_where_the_balance_lands(self):
         """The number an approver is actually deciding on. Paid leave spends
         the balance, so approving takes it down by the hours asked for."""
@@ -2021,6 +2040,20 @@ class TestCoverage(LeaveRequestServiceTest):
         covered = await self.service.coverage(self.session, EMPLOYEE)
 
         self.assertFalse(covered)
+
+    async def test_a_company_address_azure_does_not_know_is_passed_over(self):
+        """Their own profile is found under the address Azure knows, even with
+        a Workspace admin address as the primary."""
+        self.emails.list_by_user_id.return_value = [
+            _email("admin@circlecat.org", primary=True),
+            _email("ann@circlecat.org"),
+        ]
+        self.ledger.balances_by_user_ids.return_value = {}
+        self.ldap_service.get_directory_ldaps.return_value = {"ann"}
+
+        covered = await self.service.coverage(self.session, EMPLOYEE)
+
+        self.assertTrue(covered)
 
     async def test_an_unconfirmed_corporate_address_is_not_covered(self):
         self.emails.list_by_user_id.return_value = [
