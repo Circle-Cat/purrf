@@ -35,7 +35,7 @@ async def resolve_names_and_ldaps(
         user_ids: List or set of user IDs to resolve.
         users_repository: Repository providing get_all_by_ids.
         user_emails_repository: Repository providing get_emails_by_user_ids
-            and get_contact_emails_by_user_ids.
+            and get_primary_emails_by_user_ids.
 
     Returns:
         A tuple of (name_by_id, ldap_by_id) mapping user IDs to their resolved values.
@@ -56,7 +56,7 @@ async def resolve_names_and_ldaps(
     addresses_by_id = await user_emails_repository.get_emails_by_user_ids(
         session, user_ids
     )
-    primary_by_id = await user_emails_repository.get_contact_emails_by_user_ids(
+    primary_by_id = await user_emails_repository.get_primary_emails_by_user_ids(
         session, user_ids
     )
     ldap_by_id = {

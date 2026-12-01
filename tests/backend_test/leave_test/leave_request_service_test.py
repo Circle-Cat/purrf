@@ -233,7 +233,7 @@ class LeaveRequestServiceTest(IsolatedAsyncioTestCase):
             return_value=[_email("ann@circlecat.org")]
         )
         self.emails.get_emails_by_user_ids = AsyncMock(return_value={})
-        self.emails.get_contact_emails_by_user_ids = AsyncMock(return_value={})
+        self.emails.get_primary_emails_by_user_ids = AsyncMock(return_value={})
         self.ledger.balances_by_user_ids = AsyncMock(return_value={})
         self.ledger.sum_deductions_for_year = AsyncMock(return_value=Decimal("0.00"))
         self.people = {
@@ -1393,7 +1393,7 @@ class TestLists(LeaveRequestServiceTest):
         self.emails.get_emails_by_user_ids.return_value = {
             EMPLOYEE: ["aaa@circlecat.org", "zzz@circlecat.org"]
         }
-        self.emails.get_contact_emails_by_user_ids.return_value = {
+        self.emails.get_primary_emails_by_user_ids.return_value = {
             EMPLOYEE: "zzz@circlecat.org"
         }
 

@@ -159,7 +159,7 @@ class LeaveParticipantResolverTest(IsolatedAsyncioTestCase):
         self.user_emails_repository.get_emails_by_user_ids = AsyncMock(
             return_value={44: ["wen.zhang@circlecat.org"]}
         )
-        self.user_emails_repository.get_contact_emails_by_user_ids = AsyncMock(
+        self.user_emails_repository.get_primary_emails_by_user_ids = AsyncMock(
             return_value={44: "wen.zhang@circlecat.org"}
         )
 
@@ -185,7 +185,7 @@ class LeaveParticipantResolverTest(IsolatedAsyncioTestCase):
         self.user_emails_repository.get_emails_by_user_ids = AsyncMock(
             return_value={180: ["admin@circlecat.org", "catflirter@circlecat.org"]}
         )
-        self.user_emails_repository.get_contact_emails_by_user_ids = AsyncMock(
+        self.user_emails_repository.get_primary_emails_by_user_ids = AsyncMock(
             return_value={180: "catflirter@circlecat.org"}
         )
 
@@ -197,6 +197,36 @@ class LeaveParticipantResolverTest(IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(ldap_by_id, {180: "catflirter"})
+
+    async def test_resolve_names_and_ldaps_without_a_primary_falls_back_to_the_sort(
+        self,
+    ):
+        """No primary row means no primary is passed -- not the oldest address
+        standing in for one -- so the alphabetical rule decides."""
+        user_mock = MagicMock()
+        user_mock.user_id = 44
+        user_mock.first_name = "Wen"
+        user_mock.last_name = "Zhang"
+        user_mock.preferred_name = None
+        self.users_repository.get_all_by_ids = AsyncMock(return_value=[user_mock])
+        self.user_emails_repository.get_emails_by_user_ids = AsyncMock(
+            return_value={44: ["zzz@circlecat.org", "aaa@circlecat.org"]}
+        )
+        self.user_emails_repository.get_primary_emails_by_user_ids = AsyncMock(
+            return_value={}
+        )
+
+        _, ldap_by_id = await resolve_names_and_ldaps(
+            self.session,
+            [44],
+            self.users_repository,
+            self.user_emails_repository,
+        )
+
+        self.assertEqual(ldap_by_id, {44: "aaa"})
+        self.user_emails_repository.get_primary_emails_by_user_ids.assert_awaited_once_with(
+            self.session, [44]
+        )
 
 
 if __name__ == "__main__":

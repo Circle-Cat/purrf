@@ -89,7 +89,7 @@ class LeaveRequestFlowTest(BaseRepositoryTestLib):
             ]
         )
         emails.get_emails_by_user_ids = AsyncMock(return_value={})
-        emails.get_contact_emails_by_user_ids = AsyncMock(return_value={})
+        emails.get_primary_emails_by_user_ids = AsyncMock(return_value={})
         redis = MagicMock()
         redis.hgetall = MagicMock(
             return_value={"lin": json.dumps({"manager_ldap": "mei"})}
