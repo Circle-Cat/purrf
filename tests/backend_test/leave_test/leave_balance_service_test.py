@@ -43,6 +43,9 @@ class LeaveBalanceServiceTest(IsolatedAsyncioTestCase):
         self.users_repository.get_all_by_ids = AsyncMock(return_value=[])
         self.user_emails_repository = MagicMock()
         self.user_emails_repository.get_emails_by_user_ids = AsyncMock(return_value={})
+        self.user_emails_repository.get_primary_emails_by_user_ids = AsyncMock(
+            return_value={}
+        )
 
         self.session = MagicMock()
         self.session.commit = AsyncMock()

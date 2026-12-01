@@ -17,7 +17,7 @@ class NotificationTeamsServiceTest(unittest.IsolatedAsyncioTestCase):
         """``addresses`` is a list of (email, otp_confirmed)."""
         self.user_emails_repository = AsyncMock()
         self.user_emails_repository.list_by_user_id.return_value = [
-            SimpleNamespace(email=email, otp_confirmed=confirmed)
+            SimpleNamespace(email=email, otp_confirmed=confirmed, is_primary=False)
             for email, confirmed in addresses
         ]
         self.redis_client = MagicMock()
@@ -60,6 +60,21 @@ class NotificationTeamsServiceTest(unittest.IsolatedAsyncioTestCase):
         await service.send(object(), SimpleNamespace(user_id=7, notification_id=11))
 
         self.assertEqual(self.teams.send.await_args.args[0], "aad-1")
+
+    async def test_send_goes_to_the_primary_company_address(self):
+        """A merged account can also hold a Workspace admin address; the
+        message goes to the person's own Teams, named by the primary one."""
+        service = self._service([
+            ("admin@circlecat.org", True),
+            ("catflirter@circlecat.org", True),
+        ])
+        self.user_emails_repository.list_by_user_id.return_value[1].is_primary = True
+
+        await service.send(object(), SimpleNamespace(user_id=7, notification_id=11))
+
+        self.redis_client.hget.assert_called_once_with(
+            MICROSOFT_AAD_ID_BY_LDAP_KEY, "catflirter"
+        )
 
     async def test_send_skips_unconfirmed_company_address(self):
         service = self._service([("alice@circlecat.org", False)])
