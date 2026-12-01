@@ -1,4 +1,5 @@
 import unittest
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 from backend.common.permissions import INTERNAL_EMPLOYEE_PERMISSIONS
@@ -51,6 +52,47 @@ class TestAbsorbInternalIdentity(unittest.IsolatedAsyncioTestCase):
         await self._absorb()
 
         self.session.commit.assert_not_awaited()
+
+    def _confirmed_row(self):
+        row = SimpleNamespace(
+            email_id=42, email=_EMAIL, otp_confirmed=True, is_primary=False
+        )
+        self.emails_repo.get_by_user_and_email.return_value = row
+        return row
+
+    async def test_promotes_over_a_personal_primary(self):
+        self._confirmed_row()
+        self.emails_repo.get_primary.return_value = SimpleNamespace(
+            email="ada@gmail.com"
+        )
+
+        await self._absorb()
+
+        self.emails_repo.set_primary.assert_awaited_once_with(
+            self.session, _USER_ID, 42
+        )
+
+    async def test_promotes_when_there_is_no_primary(self):
+        self._confirmed_row()
+        self.emails_repo.get_primary.return_value = None
+
+        await self._absorb()
+
+        self.emails_repo.set_primary.assert_awaited_once_with(
+            self.session, _USER_ID, 42
+        )
+
+    async def test_a_second_company_address_does_not_take_over_the_primary(self):
+        """The primary names the person's ldap; a Workspace admin address
+        confirmed later must not replace their own."""
+        self._confirmed_row()
+        self.emails_repo.get_primary.return_value = SimpleNamespace(
+            email="ada.lovelace@circlecat.org"
+        )
+
+        await self._absorb()
+
+        self.emails_repo.set_primary.assert_not_awaited()
 
 
 if __name__ == "__main__":

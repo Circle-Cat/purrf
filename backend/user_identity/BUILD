@@ -18,6 +18,7 @@ py_library(
     name = "internal_lifecycle",
     srcs = ["internal_lifecycle.py"],
     deps = [
+        "//backend/common:constants",
         "//backend/common:permissions",
     ],
 )

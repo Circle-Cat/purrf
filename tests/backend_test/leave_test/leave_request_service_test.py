@@ -95,10 +95,11 @@ def _user(user_id, first_name, last_name, is_active=True):
     return row
 
 
-def _email(address, confirmed=True):
+def _email(address, confirmed=True, primary=False):
     row = MagicMock()
     row.email = address
     row.otp_confirmed = confirmed
+    row.is_primary = primary
     return row
 
 
@@ -232,6 +233,7 @@ class LeaveRequestServiceTest(IsolatedAsyncioTestCase):
             return_value=[_email("ann@circlecat.org")]
         )
         self.emails.get_emails_by_user_ids = AsyncMock(return_value={})
+        self.emails.get_primary_emails_by_user_ids = AsyncMock(return_value={})
         self.ledger.balances_by_user_ids = AsyncMock(return_value={})
         self.ledger.sum_deductions_for_year = AsyncMock(return_value=Decimal("0.00"))
         self.people = {
@@ -1373,8 +1375,8 @@ class TestLists(LeaveRequestServiceTest):
         self.assertIsNone(queue[0].employee_ldap)
 
     async def test_two_corporate_addresses_resolve_the_same_way_every_time(self):
-        """The directory join says this cannot happen. If it does, two reads of
-        the same account must still agree."""
+        """Without a primary company address to go by, two reads of the same
+        account must still agree."""
         self.requests.list_for_approver.return_value = [self._row()]
         self.emails.get_emails_by_user_ids.return_value = {
             EMPLOYEE: ["zzz@circlecat.org", "aaa@circlecat.org"]
@@ -1383,6 +1385,21 @@ class TestLists(LeaveRequestServiceTest):
         queue = await self.service.list_for_approver(self.session, MANAGER)
 
         self.assertEqual(queue[0].employee_ldap, "aaa")
+
+    async def test_the_primary_corporate_address_names_the_employee(self):
+        """A merged account can hold a second company address that is not an
+        Azure ldap; the primary one is who the person is."""
+        self.requests.list_for_approver.return_value = [self._row()]
+        self.emails.get_emails_by_user_ids.return_value = {
+            EMPLOYEE: ["aaa@circlecat.org", "zzz@circlecat.org"]
+        }
+        self.emails.get_primary_emails_by_user_ids.return_value = {
+            EMPLOYEE: "zzz@circlecat.org"
+        }
+
+        queue = await self.service.list_for_approver(self.session, MANAGER)
+
+        self.assertEqual(queue[0].employee_ldap, "zzz")
 
     async def test_a_pending_request_says_where_the_balance_lands(self):
         """The number an approver is actually deciding on. Paid leave spends

@@ -119,6 +119,36 @@ class UserEmailsRepository:
         )
         return {user_id: email for user_id, email in result.all()}
 
+    async def get_primary_emails_by_user_ids(
+        self, session: AsyncSession, user_ids: list[int]
+    ) -> dict[int, str]:
+        """
+        Map each user_id to its primary address, for users that have one.
+
+        Unlike :meth:`get_contact_emails_by_user_ids` there is no fallback: a
+        user without a primary row is omitted. The primary names a person's
+        ldap, so a stand-in address must not. A primary is always confirmed
+        (CHECK ``NOT is_primary OR otp_confirmed``) and unique per user
+        (``user_emails_primary_idx``). An empty input short-circuits without a
+        query.
+
+        Args:
+            session (AsyncSession): The active async database session.
+            user_ids (list[int]): user_ids whose primary address to fetch.
+
+        Returns:
+            dict[int, str]: {user_id: email} for users with a primary row.
+        """
+        if not user_ids:
+            return {}
+        result = await session.execute(
+            select(UserEmailsEntity.user_id, UserEmailsEntity.email).where(
+                UserEmailsEntity.user_id.in_(user_ids),
+                UserEmailsEntity.is_primary.is_(True),
+            )
+        )
+        return {user_id: email for user_id, email in result.all()}
+
     async def get_contact_email(
         self, session: AsyncSession, user_id: int
     ) -> str | None:

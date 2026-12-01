@@ -327,6 +327,9 @@ class TestEmailManagementService(unittest.IsolatedAsyncioTestCase):
         # The account already has a personal primary; the corp row is created
         # by _confirm_email (first lookup None), then re-read by the hook.
         self.user_emails.has_primary.return_value = True
+        self.user_emails.get_primary.return_value = self._email_row(
+            "bob@gmail.com", otp_confirmed=True, is_primary=True
+        )
         corp_row = self._email_row(corp_email, otp_confirmed=True)
         corp_row.email_id = 31
         self.user_emails.get_by_user_and_email.side_effect = [None, corp_row]

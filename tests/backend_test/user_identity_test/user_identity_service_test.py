@@ -867,6 +867,10 @@ class TestUserIdentityService(unittest.IsolatedAsyncioTestCase):
         self.emails_repo.get_by_user_and_email.return_value = MagicMock(
             spec=UserEmailsEntity, email_id=7, otp_confirmed=True, is_primary=False
         )
+        # The existing account's primary is a personal address.
+        self.emails_repo.get_primary.return_value = MagicMock(
+            spec=UserEmailsEntity, email="emp@gmail.com", is_primary=True
+        )
 
         result = await self.service.create_or_swap_user(self.session, user_info)
 
