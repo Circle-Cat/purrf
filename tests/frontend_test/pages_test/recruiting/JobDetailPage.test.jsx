@@ -60,6 +60,7 @@ const renderAt = (path) => {
         path: "/recruiting/jobs/:jobId/application",
         element: <p>My application</p>,
       },
+      { path: "/dashboard/me", element: <p>Personal Dashboard</p> },
     ],
     { initialEntries: [path] },
   );
@@ -178,6 +179,34 @@ describe("JobDetailPage", () => {
     expect(
       screen.queryByRole("button", { name: /submit application/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it("sends somebody hired for this posting to the Personal Dashboard from the apply route", async () => {
+    api.getMyApplication.mockResolvedValue({
+      data: { id: 7, stage: "hired" },
+    });
+    const { router } = renderAt("/recruiting/jobs/5/apply");
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/dashboard/me"),
+    );
+    expect(
+      screen.queryByRole("button", { name: /submit application/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("still leads somebody hired to their application from the summary route", async () => {
+    api.getMyApplication.mockResolvedValue({
+      data: { id: 7, stage: "hired" },
+    });
+    const { router } = renderAt("/recruiting/jobs/5");
+    fireEvent.click(
+      await screen.findByRole("button", { name: /view your application/i }),
+    );
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(
+        "/recruiting/jobs/5/application",
+      ),
+    );
   });
 
   it("shows the ApplicationForm at the apply route when no application exists yet", async () => {

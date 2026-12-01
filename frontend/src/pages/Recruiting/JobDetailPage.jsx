@@ -20,9 +20,11 @@ import LoadGate from "@/pages/Recruiting/components/LoadGate";
  * the error and shows an inline retryable error state.
  *
  * `getMyApplication` is checked on both routes: on the apply route, a
- * candidate who already has an application is redirected to the
- * my-application route instead of dead-ending on a blank form that would
- * 422 on submit; on the summary route, an existing application swaps the
+ * candidate who already has an application is redirected instead of
+ * dead-ending on a blank form that would 422 on submit -- to the Personal
+ * Dashboard when they were hired for this posting, where a returning
+ * mentorship participant registers for the next round, and to the
+ * my-application route otherwise; on the summary route, an existing application swaps the
  * "Apply" action for "View your application" so a
  * returning candidate can find their submission instead of only ever
  * seeing "Apply" again. A failed check falls back to the no-application
@@ -102,7 +104,12 @@ const JobDetailPage = () => {
 
   useEffect(() => {
     if (isApplying && application) {
-      navigate(ROUTE_PATHS.RECRUITING_MY_APPLICATION(jobId), { replace: true });
+      navigate(
+        application.stage === "hired"
+          ? ROUTE_PATHS.PERSONAL_DASHBOARD
+          : ROUTE_PATHS.RECRUITING_MY_APPLICATION(jobId),
+        { replace: true },
+      );
     }
   }, [isApplying, application, jobId, navigate]);
 
