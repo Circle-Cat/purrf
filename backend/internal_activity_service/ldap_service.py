@@ -157,6 +157,32 @@ class LdapService:
 
         return list(ldap_set)
 
+    def get_directory_ldaps(self) -> set[str] | None:
+        """Every ldap in the Azure directory copy, lowercased, for telling an
+        account's real ldap from a company address Azure does not know.
+
+        A failed read returns None rather than raising: the callers -- the
+        activity summary, Teams delivery, leave -- then fall back to reading
+        the ldap off the addresses alone, which is right for everyone but the
+        rare account holding a second company address.
+
+        Returns:
+            set[str] | None: The ldaps, or None when Redis could not be read.
+        """
+        try:
+            ldaps = self.get_all_ldaps()
+        except Exception:
+            self.logger.warning(
+                "[LdapService] could not read the Azure directory copy; "
+                "ldaps are read off the addresses alone",
+                exc_info=True,
+            )
+            return None
+        return {
+            (ldap.decode() if isinstance(ldap, bytes) else ldap).lower()
+            for ldap in ldaps
+        }
+
     def get_active_interns_ldaps(self) -> list[str]:
         """
         Retrieve all LDAPs for active interns directly from Redis.

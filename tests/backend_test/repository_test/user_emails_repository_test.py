@@ -451,6 +451,40 @@ class TestUserEmailsRepository(BaseRepositoryTestLib):
         result = await self.repo.get_contact_emails_by_user_ids(self.session, [])
         self.assertEqual(result, {})
 
+    async def test_get_primary_emails_by_user_ids_reads_only_the_primary(self):
+        other = _make_user()
+        await self.insert_entities([other])
+        await self.insert_entities([
+            UserEmailsEntity(
+                user_id=self.user.user_id,
+                email="aaa@example.com",
+                otp_confirmed=True,
+                is_primary=False,
+            ),
+            UserEmailsEntity(
+                user_id=self.user.user_id,
+                email="zzz@example.com",
+                otp_confirmed=True,
+                is_primary=True,
+            ),
+            UserEmailsEntity(
+                user_id=other.user_id,
+                email="no-primary@example.com",
+                otp_confirmed=True,
+                is_primary=False,
+            ),
+        ])
+
+        result = await self.repo.get_primary_emails_by_user_ids(
+            self.session, [self.user.user_id, other.user_id]
+        )
+
+        self.assertEqual(result, {self.user.user_id: "zzz@example.com"})
+
+    async def test_get_primary_emails_by_user_ids_empty_input(self):
+        result = await self.repo.get_primary_emails_by_user_ids(self.session, [])
+        self.assertEqual(result, {})
+
     async def test_get_contact_email_single_user(self):
         await self.insert_entities([
             UserEmailsEntity(

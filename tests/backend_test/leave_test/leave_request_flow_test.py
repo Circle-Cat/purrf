@@ -83,10 +83,13 @@ class LeaveRequestFlowTest(BaseRepositoryTestLib):
         emails = MagicMock()
         emails.list_by_user_id = AsyncMock(
             return_value=[
-                SimpleNamespace(email="lin@circlecat.org", otp_confirmed=True)
+                SimpleNamespace(
+                    email="lin@circlecat.org", otp_confirmed=True, is_primary=True
+                )
             ]
         )
         emails.get_emails_by_user_ids = AsyncMock(return_value={})
+        emails.get_primary_emails_by_user_ids = AsyncMock(return_value={})
         redis = MagicMock()
         redis.hgetall = MagicMock(
             return_value={"lin": json.dumps({"manager_ldap": "mei"})}
@@ -120,6 +123,7 @@ class LeaveRequestFlowTest(BaseRepositoryTestLib):
             retry_utils=retry,
             participant_resolver=participants,
             approval_service=approvals,
+            ldap_service=MagicMock(get_directory_ldaps=MagicMock(return_value=None)),
         )
         for target in (
             "backend.leave.leave_request_service.business_today",

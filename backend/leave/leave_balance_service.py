@@ -22,6 +22,7 @@ class LeaveBalanceService:
         leave_ledger_repository,
         users_repository,
         user_emails_repository,
+        ldap_service,
     ):
         """
         Args:
@@ -29,11 +30,14 @@ class LeaveBalanceService:
             leave_ledger_repository (LeaveLedgerRepository): Append-only leave ledger.
             users_repository (UsersRepository): Internal employee profiles and names.
             user_emails_repository (UserEmailsRepository): Email addresses to resolve Azure ldaps.
+            ldap_service (LdapService): The Azure directory, which tells an
+                account's ldap from another company address it holds.
         """
         self.logger = logger
         self.leave_ledger_repository = leave_ledger_repository
         self.users_repository = users_repository
         self.user_emails_repository = user_emails_repository
+        self.ldap_service = ldap_service
 
     async def get_leave_balance(
         self, session: AsyncSession, user_id: int
@@ -106,6 +110,7 @@ class LeaveBalanceService:
             ledger_user_ids,
             self.users_repository,
             self.user_emails_repository,
+            directory_ldaps=self.ldap_service.get_directory_ldaps(),
         )
         people = sorted(
             (
