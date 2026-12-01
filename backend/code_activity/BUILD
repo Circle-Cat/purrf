@@ -11,3 +11,24 @@ py_library(
         "@pypi//pydantic",
     ],
 )
+
+py_library(
+    name = "github_sync_service",
+    srcs = ["github_sync_service.py"],
+    deps = [
+        ":github_counting",
+        "@pypi//sqlalchemy",
+    ],
+)
+
+py_library(
+    name = "github_sync_controller",
+    srcs = ["github_sync_controller.py"],
+    deps = [
+        "//backend/common:api_endpoints",
+        "//backend/common:fast_api_response_wrapper",
+        "//backend/common:permissions",
+        "//backend/utils:permission_decorators",
+        "@pypi//fastapi",
+    ],
+)
