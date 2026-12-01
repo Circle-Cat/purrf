@@ -52,6 +52,8 @@ GOOGLE_CALENDAR_EVENTS_ENDPOINT = "/calendar/events"
 
 GERRIT_STATS_ENDPOINT = "/gerrit/stats"
 GERRIT_PROJECTS_ENDPOINT = "/gerrit/projects"
+CODE_STATS_ENDPOINT = "/code/stats"
+CODE_REPOS_ENDPOINT = "/code/repos"
 
 GOOGLE_CHAT_COUNT_ENDPOINT = "/google/chat/count"
 GOOGLE_CHAT_SPACES_ENDPOINT = "/google/chat/spaces"

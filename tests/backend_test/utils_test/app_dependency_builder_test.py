@@ -746,6 +746,7 @@ class TestAppDependencyBuilder(TestCase):
             training_content_host=ANY,
             leave_job_controller=ANY,
             github_sync_controller=ANY,
+            code_activity_controller=ANY,
             leave_request_controller=ANY,
             leave_calendar_controller=ANY,
             leave_balance_controller=ANY,
