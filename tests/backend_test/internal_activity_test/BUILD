@@ -96,6 +96,7 @@ py_test(
         "//backend/dto",
         "//backend/internal_activity_service:activity_query_cache",
         "//backend/internal_activity_service:summary_service",
+        "//backend/repository:repositories",
     ],
 )
 

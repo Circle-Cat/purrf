@@ -672,6 +672,7 @@ class AppDependencyBuilder:
             google_chat_analytics_service=self.google_chat_analytics_service,
             gerrit_analytics_service=self.gerrit_analytics_service,
             jira_analytics_service=self.jira_analytics_service,
+            code_activity_service=self.code_activity_service,
             date_time_util=self.date_time_util,
             user_emails_repository=self.user_emails_repository,
             activity_query_cache=self.activity_query_cache,
