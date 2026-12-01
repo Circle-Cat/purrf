@@ -78,27 +78,50 @@ def is_company_email(email: str) -> bool:
     )
 
 
-def ldap_from_addresses(addresses) -> str | None:
+def ldap_from_addresses(addresses, primary: str | None = None) -> str | None:
     """The ldap an account's addresses carry, or None if they carry none.
 
     The activity data and the directory know people by ldap, and the company
     address is the whole of the join to an account, so the ldap is read off it
-    rather than stored a second time. Sorted, so that an account somehow holding
-    two company addresses still reads the same way every time -- the directory
-    join says that cannot happen, and if it does the answer must at least not
-    move around between requests.
+    rather than stored a second time.
+
+    One person can hold two company addresses -- a Workspace admin account
+    merged into their own, say -- and only one of them is an Azure ldap. The
+    primary address is the one they chose to be known by, so it wins when it
+    is a company address. Otherwise the addresses are sorted, so the answer at
+    least does not move around between requests.
 
     Args:
         addresses: Email addresses, in any order. The caller decides which
             count, e.g. only confirmed ones.
+        primary: The account's primary address, if the caller knows it.
 
     Returns:
         The local part of the company address, or None.
     """
+    if primary and primary.endswith(INTERNAL_GOOGLE_ACCOUNT_DOMAIN):
+        return primary.split("@")[0]
     for address in sorted(addresses):
         if address.endswith(INTERNAL_GOOGLE_ACCOUNT_DOMAIN):
             return address.split("@")[0]
     return None
+
+
+def ldap_from_email_rows(rows) -> str | None:
+    """The ldap an account's confirmed addresses carry, primary first.
+
+    Unconfirmed addresses do not count: anyone can add one they do not own,
+    and read as theirs they would act as that employee.
+
+    Args:
+        rows: The account's user_emails rows.
+
+    Returns:
+        The ldap, or None without a confirmed company address.
+    """
+    confirmed = [row for row in rows if row.otp_confirmed]
+    primary = next((row.email for row in confirmed if row.is_primary), None)
+    return ldap_from_addresses((row.email for row in confirmed), primary=primary)
 
 
 class MicrosoftAccountStatus(str, Enum):

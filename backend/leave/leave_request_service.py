@@ -28,7 +28,7 @@ from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.common.constants import ldap_from_addresses
+from backend.common.constants import ldap_from_email_rows
 from backend.common.exceptions import ConflictError
 from backend.common.leave_enums import (
     LEAVE_APPROVAL,
@@ -1326,7 +1326,7 @@ class LeaveRequestService:
         and read as theirs they would act as that employee.
         """
         rows = await self.user_emails_repository.list_by_user_id(session, user_id)
-        return ldap_from_addresses(row.email for row in rows if row.otp_confirmed)
+        return ldap_from_email_rows(rows)
 
     async def _ldap_of(self, session: AsyncSession, user_id: int) -> str:
         """This account's Azure ldap, taken from its confirmed corporate address."""

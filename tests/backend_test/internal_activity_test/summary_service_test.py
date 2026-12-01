@@ -279,7 +279,9 @@ class TestSummaryService(TestCase):
     def test_my_summary_is_cached_by_ldap_not_by_user(self):
         self._stub_empty_analytics()
         self.service.user_emails_repository.list_by_user_id = AsyncMock(
-            return_value=[Mock(email="alice@circlecat.org", otp_confirmed=True)]
+            return_value=[
+                Mock(email="alice@circlecat.org", otp_confirmed=True, is_primary=False)
+            ]
         )
         first_account = UserContextDto(user_id=1, sub="a", primary_email="a@x.org")
         second_account = UserContextDto(user_id=2, sub="b", primary_email="b@x.org")
@@ -293,7 +295,7 @@ class TestSummaryService(TestCase):
 
 
 def _email(address, confirmed=True):
-    return Mock(email=address, otp_confirmed=confirmed)
+    return Mock(email=address, otp_confirmed=confirmed, is_primary=False)
 
 
 class TestGetMySummary(IsolatedAsyncioTestCase):

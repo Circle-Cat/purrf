@@ -159,6 +159,9 @@ class LeaveParticipantResolverTest(IsolatedAsyncioTestCase):
         self.user_emails_repository.get_emails_by_user_ids = AsyncMock(
             return_value={44: ["wen.zhang@circlecat.org"]}
         )
+        self.user_emails_repository.get_contact_emails_by_user_ids = AsyncMock(
+            return_value={44: "wen.zhang@circlecat.org"}
+        )
 
         name_by_id, ldap_by_id = await resolve_names_and_ldaps(
             self.session,
@@ -169,6 +172,31 @@ class LeaveParticipantResolverTest(IsolatedAsyncioTestCase):
 
         self.assertEqual(name_by_id, {44: "Wen Zhang"})
         self.assertEqual(ldap_by_id, {44: "wen.zhang"})
+
+    async def test_resolve_names_and_ldaps_reads_the_primary_company_address(self):
+        """An account holding two company addresses is known by its primary
+        one, not by whichever sorts first."""
+        user_mock = MagicMock()
+        user_mock.user_id = 180
+        user_mock.first_name = "Bo"
+        user_mock.last_name = "Chen"
+        user_mock.preferred_name = None
+        self.users_repository.get_all_by_ids = AsyncMock(return_value=[user_mock])
+        self.user_emails_repository.get_emails_by_user_ids = AsyncMock(
+            return_value={180: ["admin@circlecat.org", "catflirter@circlecat.org"]}
+        )
+        self.user_emails_repository.get_contact_emails_by_user_ids = AsyncMock(
+            return_value={180: "catflirter@circlecat.org"}
+        )
+
+        _, ldap_by_id = await resolve_names_and_ldaps(
+            self.session,
+            [180],
+            self.users_repository,
+            self.user_emails_repository,
+        )
+
+        self.assertEqual(ldap_by_id, {180: "catflirter"})
 
 
 if __name__ == "__main__":
