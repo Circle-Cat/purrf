@@ -141,6 +141,18 @@ py_library(
 )
 
 py_library(
+    name = "github_client",
+    srcs = [
+        "github_client.py",
+    ],
+    deps = [
+        ":environment_constants",
+        "@pypi//pyjwt",
+        "@pypi//requests",
+    ],
+)
+
+py_library(
     name = "jira_client",
     srcs = [
         "jira_client.py",
