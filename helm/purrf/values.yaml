@@ -236,6 +236,17 @@ cronjobs:
     url: "/api/notifications/chat-subscriptions/check"
     # Prod only: prod holds the real chat subscriptions. test and staging list
     # it in suspendCronjobs.
+  - name: update-github-activity
+    schedule: "0 11 * * *"    # 11:00 UTC daily
+    url: "/api/github/sync"
+    # Suspended everywhere until the sync has been checked on test, where it
+    # is run by hand. To turn it on in prod, delete `suspend: true`; test and
+    # staging still list it in suspendCronjobs (staging has no GitHub App and
+    # the endpoint answers 503 there).
+    suspend: true
+    concurrencyPolicy: Forbid
+    # The first run reads every pull request ever made.
+    activeDeadlineSeconds: 3600
 
 # Names of cronjobs this environment keeps suspended, set in that
 # environment's values file. A suspended job still exists and can be started
