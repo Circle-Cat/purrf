@@ -115,6 +115,8 @@ py_library(
         "//backend/authentication:authentication_service",
         "//backend/authentication:email_management_controller",
         "//backend/authentication:email_management_service",
+        "//backend/code_activity:code_activity_controller",
+        "//backend/code_activity:code_activity_service",
         "//backend/code_activity:github_sync_controller",
         "//backend/code_activity:github_sync_service",
         "//backend/common:auth0_client",

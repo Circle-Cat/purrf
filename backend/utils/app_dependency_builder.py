@@ -165,6 +165,8 @@ from backend.training.training_progress_service import TrainingProgressService
 from backend.training.training_storage import CONCURRENT_READS, TrainingStorage
 from backend.leave.leave_engine_service import LeaveEngineService
 from backend.leave.leave_job_controller import LeaveJobController
+from backend.code_activity.code_activity_controller import CodeActivityController
+from backend.code_activity.code_activity_service import CodeActivityService
 from backend.code_activity.github_sync_controller import GitHubSyncController
 from backend.code_activity.github_sync_service import GitHubSyncService
 from backend.common.github_client import GitHubClient
@@ -652,6 +654,17 @@ class AppDependencyBuilder:
             activity_query_cache=self.activity_query_cache,
         )
         self.code_weekly_stats_repository = CodeWeeklyStatsRepository()
+        self.code_activity_service = CodeActivityService(
+            logger=self.logger,
+            database=self.database,
+            code_weekly_stats_repository=self.code_weekly_stats_repository,
+            redis_client=self.redis_client,
+            ldap_service=self.ldap_service,
+            date_time_util=self.date_time_util,
+        )
+        self.code_activity_controller = CodeActivityController(
+            code_activity_service=self.code_activity_service,
+        )
         self.summary_service = SummaryService(
             ldap_service=self.ldap_service,
             microsoft_chat_analytics_service=self.microsoft_chat_analytics_service,
@@ -1648,6 +1661,7 @@ class AppDependencyBuilder:
             training_content_host=self.training_content_host,
             leave_job_controller=self.leave_job_controller,
             github_sync_controller=self.github_sync_controller,
+            code_activity_controller=self.code_activity_controller,
             leave_request_controller=self.leave_request_controller,
             leave_calendar_controller=self.leave_calendar_controller,
             leave_balance_controller=self.leave_balance_controller,

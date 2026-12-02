@@ -65,6 +65,7 @@ class FastAppFactory:
         training_content_host,
         leave_job_controller,
         github_sync_controller,
+        code_activity_controller,
         leave_request_controller,
         leave_calendar_controller,
         leave_balance_controller,
@@ -108,6 +109,7 @@ class FastAppFactory:
             training_content_host: Hostname course files are served from, or None where content hosting is not configured.
             leave_job_controller: An instance of LeaveJobController that exposes the two scheduled leave jobs to the CronJobs that call them.
             github_sync_controller: An instance of GitHubSyncController that exposes the daily GitHub activity sync to its CronJob.
+            code_activity_controller: An instance of CodeActivityController that serves the Code report, Gerrit and GitHub together.
             leave_request_controller: An instance of LeaveRequestController that manages the routes employees file leave through and managers decide on.
             leave_calendar_controller: An instance of LeaveCalendarController that manages API routes for the company holiday calendar and the read-only leave policy.
             notification_delivery_controller: An instance of NotificationDeliveryController that manages the Pub/Sub push endpoint which sends notification emails.
@@ -152,6 +154,7 @@ class FastAppFactory:
         self.training_content_host = training_content_host
         self.leave_job_controller = leave_job_controller
         self.github_sync_controller = github_sync_controller
+        self.code_activity_controller = code_activity_controller
         self.leave_request_controller = leave_request_controller
         self.leave_calendar_controller = leave_calendar_controller
         self.leave_balance_controller = leave_balance_controller
@@ -267,6 +270,7 @@ class FastAppFactory:
         app.include_router(self.training_content_controller.router)
         app.include_router(self.leave_job_controller.router, prefix="/api")
         app.include_router(self.github_sync_controller.router, prefix="/api")
+        app.include_router(self.code_activity_controller.router, prefix="/api")
         app.include_router(self.leave_request_controller.router, prefix="/api")
         app.include_router(self.leave_balance_controller.router, prefix="/api")
         # Deliberately NOT authenticate()-gated -- this route has no Auth0
