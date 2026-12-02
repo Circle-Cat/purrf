@@ -16,6 +16,7 @@ class SummaryService:
         google_chat_analytics_service,
         gerrit_analytics_service,
         jira_analytics_service,
+        code_activity_service,
         date_time_util,
         user_emails_repository,
         activity_query_cache,
@@ -30,6 +31,8 @@ class SummaryService:
             google_chat_analytics_service: GoogleChatAnalyticsService instance.
             date_time_util: DateTimeUtil instance.
             gerrit_analytics_service: GerritAnalyticsService instance.
+            code_activity_service: CodeActivityService, for merged pull requests
+                and lines, Gerrit and GitHub together.
             date_time_util: DateTimeUtil instance.
             user_emails_repository: UserEmailsRepository instance.
             activity_query_cache: ActivityQueryCache shared by the activity read paths.
@@ -40,17 +43,27 @@ class SummaryService:
         self.google_chat_analytics_service = google_chat_analytics_service
         self.gerrit_analytics_service = gerrit_analytics_service
         self.jira_analytics_service = jira_analytics_service
+        self.code_activity_service = code_activity_service
         self.date_time_util = date_time_util
         self.user_emails_repository = user_emails_repository
         self.activity_query_cache = activity_query_cache
 
-    def _search_summary_data(self, ldaps: list[str], start_date, end_date) -> list:
-        """Private method to fetch summary data for given LDAPs"""
+    async def _search_summary_data(
+        self, ldaps: list[str], start_date, end_date
+    ) -> list:
+        """Private method to fetch summary data for given LDAPs.
+
+        Code counts come from Postgres, which is read asynchronously, so they
+        are read before the cached computation rather than inside it.
+        """
         if not ldaps:
             return []
 
         start_dt, end_dt = self.date_time_util.get_start_end_timestamps(
             start_date, end_date
+        )
+        code_totals = await self.code_activity_service.totals_by_ldap(
+            ldaps, start_date, end_date
         )
         return self.activity_query_cache.get_or_compute(
             SUMMARY_QUERY,
@@ -62,12 +75,12 @@ class SummaryService:
             ),
             end_dt,
             lambda: self._compute_summary_data(
-                ldaps, start_date, end_date, start_dt, end_dt
+                ldaps, start_date, end_date, start_dt, end_dt, code_totals
             ),
         )
 
     def _compute_summary_data(
-        self, ldaps: list[str], start_date, end_date, start_dt, end_dt
+        self, ldaps: list[str], start_date, end_date, start_dt, end_dt, code_totals
     ) -> list:
         """Uncached body of _search_summary_data."""
         ms_chat_data = self.microsoft_chat_analytics_service.count_microsoft_chat_messages_in_date_range(
@@ -92,12 +105,6 @@ class SummaryService:
                 start_date=start_dt,
                 end_date=end_dt,
             )
-        )
-
-        gerrit_stats = self.gerrit_analytics_service.get_gerrit_stats(
-            ldap_list=ldaps,
-            start_date_str=start_date,
-            end_date_str=end_date,
         )
 
         jira_summary = self.jira_analytics_service.get_issues_summary(
@@ -127,9 +134,10 @@ class SummaryService:
                 else 0
             )
 
-            stats_for_user = gerrit_stats.get(ldap_user, {})
-            cl_merged = stats_for_user.get("cl_merged", 0)
-            loc_merged = stats_for_user.get("loc_merged", 0)
+            # Gerrit changes and GitHub pull requests, added together.
+            code = code_totals.get(ldap_user)
+            cl_merged = code.merged if code else 0
+            loc_merged = code.loc_merged if code else 0
 
             jira_done_issues = jira_summary.get(ldap_user, {}).get("done", [])
             jira_done_count = len(jira_done_issues)
@@ -161,7 +169,7 @@ class SummaryService:
             jira_issue_done=summary_dict.get("jira_issue_done", 0),
         )
 
-    def get_summary(self, start_date, end_date, groups_list, include_terminated):
+    async def get_summary(self, start_date, end_date, groups_list, include_terminated):
         """
         Get summary data for a list of groups, optionally including terminated users.
         Delegates actual data aggregation to _search_summary_data.
@@ -183,7 +191,7 @@ class SummaryService:
                 user_ldaps.extend(status_data.keys())
 
         # Call private method to aggregate summary data
-        return self._search_summary_data(user_ldaps, start_date, end_date)
+        return await self._search_summary_data(user_ldaps, start_date, end_date)
 
     async def get_my_summary(
         self, session, user: UserContextDto, start_date=None, end_date=None
@@ -221,7 +229,7 @@ class SummaryService:
                 "The activity summary needs a confirmed CircleCat address on the account."
             )
 
-        data = self._search_summary_data([ldap], start_date, end_date)
+        data = await self._search_summary_data([ldap], start_date, end_date)
 
         if not data:
             return ActivitySummaryDto(ldap=ldap)
