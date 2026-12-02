@@ -29,6 +29,7 @@ export const optionKey = (questionId, index) =>
 export const ruleKey = (ruleId, field) => `rule:${ruleId}:${field}`;
 
 const CHOICE_TYPES = new Set(["single_choice", "multi_choice"]);
+const TEXT_TYPES = new Set(["short_text", "long_text"]);
 
 /** Blank, or nothing but whitespace. */
 const isBlank = (value) => !value || !String(value).trim();
@@ -171,6 +172,19 @@ export const validatePosting = (draft) => {
     const question = byId.get(condition.questionId);
     if (question === undefined) {
       errors[ruleKey(rule.id, "questionId")] = "This question no longer exists";
+      return;
+    }
+    // JobCreateDto: "email_domain_in needs a text question". Reachable when
+    // the question's type changes after the rule was set up.
+    if (condition.operator === "email_domain_in") {
+      if (!TEXT_TYPES.has(question.type)) {
+        errors[ruleKey(rule.id, "questionId")] =
+          `"${nameOf(question)}" is no longer a text question`;
+        return;
+      }
+      if (values.every(isBlank)) {
+        errors[ruleKey(rule.id, "value")] = "Enter at least one domain";
+      }
       return;
     }
     // A freshly added rule starts blank. Matched to the server's own

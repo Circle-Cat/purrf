@@ -52,6 +52,34 @@ const domainsToCondition = (domains, mode) => ({
 const conditionToDomains = (cond) =>
   Array.isArray(cond.value) ? cond.value : cond.value ? [cond.value] : [];
 
+/**
+ * Question types an answer rule can point at. A choice question is matched
+ * on one of its options; a text question on the email domain of what the
+ * candidate typed (`email_domain_in`).
+ */
+const TEXT_TYPES = new Set(["short_text", "long_text"]);
+const isRuleQuestion = (q) =>
+  q.type === "single_choice" || TEXT_TYPES.has(q.type);
+
+/**
+ * The blank condition for an answer rule on `question`: its operator follows
+ * the question's type, and switching question resets the value.
+ */
+const answerCondition = (question) =>
+  TEXT_TYPES.has(question?.type)
+    ? {
+        source: "answer",
+        operator: "email_domain_in",
+        questionId: question.id,
+        value: [],
+      }
+    : {
+        source: "answer",
+        operator: "equals",
+        questionId: question?.id ?? "",
+        value: "",
+      };
+
 /** Whether a condition's operator represents "include" or "exclude". */
 const conditionMode = (cond) =>
   cond.operator === "not_in" ? "exclude" : "include";
@@ -73,7 +101,9 @@ const ActionSelect = ({ label, value, onChange }) => (
 
 /**
  * Machine-screening rules editor: a list of email-domain rules plus a list
- * of single_choice answer rules. Produces backend-shaped screen_rules.
+ * of answer rules. An answer rule on a single_choice question matches one of
+ * its options; on a short or long text question, the email domain of the
+ * address the candidate typed. Produces backend-shaped screen_rules.
  *
  * @param {{value: {rules: object[]}, onChange: (next: object) => void,
  *          questions: object[]}} props
@@ -91,7 +121,7 @@ const ScreenRulesEditor = ({
 
   const emailRules = rules.filter((r) => r.condition.source === "email_domain");
   const answerRules = rules.filter((r) => r.condition.source === "answer");
-  const singleChoice = questions.filter((q) => q.type === "single_choice");
+  const ruleQuestions = questions.filter(isRuleQuestion);
 
   const emit = (nextRules) => onChange({ ...value, rules: nextRules });
 
@@ -212,9 +242,10 @@ const ScreenRulesEditor = ({
 
       <div className="space-y-2">
         {answerRules.map((rule) => {
-          const q = singleChoice.find(
+          const q = ruleQuestions.find(
             (x) => x.id === rule.condition.questionId,
           );
+          const isDomainRule = rule.condition.operator === "email_domain_in";
           return (
             <div
               key={rule.id}
@@ -224,11 +255,9 @@ const ScreenRulesEditor = ({
                 value={rule.condition.questionId || undefined}
                 onValueChange={(qid) =>
                   patchAnswer(rule, {
-                    condition: {
-                      ...rule.condition,
-                      questionId: qid,
-                      value: "",
-                    },
+                    condition: answerCondition(
+                      ruleQuestions.find((x) => x.id === qid),
+                    ),
                   })
                 }
               >
@@ -239,35 +268,50 @@ const ScreenRulesEditor = ({
                   <SelectValue placeholder="Question" />
                 </SelectTrigger>
                 <SelectContent>
-                  {singleChoice.map((sc) => (
-                    <SelectItem key={sc.id} value={sc.id}>
-                      {sc.label || sc.id}
+                  {ruleQuestions.map((rq) => (
+                    <SelectItem key={rq.id} value={rq.id}>
+                      {rq.label || rq.id}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              <Select
-                value={rule.condition.value || undefined}
-                onValueChange={(val) =>
-                  patchAnswer(rule, {
-                    condition: { ...rule.condition, value: val },
-                  })
-                }
-              >
-                <SelectTrigger
-                  aria-label="Answer rule value"
-                  className={`max-w-xs${errorBorder(errors, ruleKey(rule.id, "value"))}`}
+              {isDomainRule ? (
+                <div className="flex items-start gap-2 text-sm">
+                  <span className="pt-2">Email domain</span>
+                  <DomainsInput
+                    value={conditionToDomains(rule.condition)}
+                    invalid={Boolean(errors?.[ruleKey(rule.id, "value")])}
+                    onChange={(domains) =>
+                      patchAnswer(rule, {
+                        condition: { ...rule.condition, value: domains },
+                      })
+                    }
+                  />
+                </div>
+              ) : (
+                <Select
+                  value={rule.condition.value || undefined}
+                  onValueChange={(val) =>
+                    patchAnswer(rule, {
+                      condition: { ...rule.condition, value: val },
+                    })
+                  }
                 >
-                  <SelectValue placeholder="Value" />
-                </SelectTrigger>
-                <SelectContent>
-                  {(q?.options ?? []).map((opt) => (
-                    <SelectItem key={opt} value={opt}>
-                      {opt}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                  <SelectTrigger
+                    aria-label="Answer rule value"
+                    className={`max-w-xs${errorBorder(errors, ruleKey(rule.id, "value"))}`}
+                  >
+                    <SelectValue placeholder="Value" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(q?.options ?? []).map((opt) => (
+                      <SelectItem key={opt} value={opt}>
+                        {opt}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
               <ActionSelect
                 label="Answer rule action"
                 value={rule.action}
