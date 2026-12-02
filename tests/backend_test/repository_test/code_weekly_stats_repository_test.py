@@ -20,9 +20,9 @@ WEEK_1 = date(2026, 6, 8)
 WEEK_2 = date(2026, 6, 15)
 WEEK_3 = date(2026, 6, 22)
 # Distinct values so a column read in the wrong place shows up.
-ANQI_GITHUB_ID = 103280095
+ALICE_GITHUB_ID = 4242
 NOBODY_GITHUB_ID = 555
-BO_GITHUB_ID = 7731
+BOB_GITHUB_ID = 7731
 
 
 def _make_user(first_name: str, github_user_id: int | None = None) -> UsersEntity:
@@ -55,16 +55,16 @@ class TestCodeWeeklyStatsRepository(BaseRepositoryTestLib):
     async def asyncSetUp(self):
         await super().asyncSetUp()
         self.repo = CodeWeeklyStatsRepository()
-        self.anqi = _make_user("Anqi", github_user_id=ANQI_GITHUB_ID)
+        self.alice = _make_user("Alice", github_user_id=ALICE_GITHUB_ID)
         self.personal_only = _make_user("Personal", github_user_id=NOBODY_GITHUB_ID)
-        # Two company addresses on one account: a Workspace admin address,
-        # primary and first alphabetically, and the person's own ldap.
-        self.bo = _make_user("Bo", github_user_id=BO_GITHUB_ID)
-        await self.insert_entities([self.anqi, self.personal_only, self.bo])
+        # Two company addresses on one account: bob@, primary and first
+        # alphabetically, and robert@.
+        self.bob = _make_user("Bob", github_user_id=BOB_GITHUB_ID)
+        await self.insert_entities([self.alice, self.personal_only, self.bob])
         await self.insert_entities([
             UserEmailsEntity(
-                user_id=self.anqi.user_id,
-                email="aqli@circlecat.org",
+                user_id=self.alice.user_id,
+                email="alice@circlecat.org",
                 otp_confirmed=True,
                 is_primary=True,
             ),
@@ -82,14 +82,14 @@ class TestCodeWeeklyStatsRepository(BaseRepositoryTestLib):
                 is_primary=True,
             ),
             UserEmailsEntity(
-                user_id=self.bo.user_id,
-                email="admin@circlecat.org",
+                user_id=self.bob.user_id,
+                email="bob@circlecat.org",
                 otp_confirmed=True,
                 is_primary=True,
             ),
             UserEmailsEntity(
-                user_id=self.bo.user_id,
-                email="catflirter@circlecat.org",
+                user_id=self.bob.user_id,
+                email="robert@circlecat.org",
                 otp_confirmed=True,
                 is_primary=False,
             ),
@@ -111,14 +111,14 @@ class TestCodeWeeklyStatsRepository(BaseRepositoryTestLib):
             self.session,
             {WEEK_1},
             [
-                CodeWeekCounts(str(ANQI_GITHUB_ID), "purrf", WEEK_1, 2, 50, 3, 1),
+                CodeWeekCounts(str(ALICE_GITHUB_ID), "purrf", WEEK_1, 2, 50, 3, 1),
                 CodeWeekCounts("42", "purrf", WEEK_1),
             ],
         )
 
         self.assertEqual(
             await self._github_rows(),
-            [(str(ANQI_GITHUB_ID), "purrf", WEEK_1, 2, 50, 3, 1)],
+            [(str(ALICE_GITHUB_ID), "purrf", WEEK_1, 2, 50, 3, 1)],
         )
 
     async def test_replace_clears_only_the_given_github_weeks(self):
@@ -130,7 +130,7 @@ class TestCodeWeeklyStatsRepository(BaseRepositoryTestLib):
                 CodeWeekCounts("1", "purrf", WEEK_2, merged=1),
             ],
         )
-        await self.insert_entities([_gerrit("aqli", "purrf", WEEK_2, merged=9)])
+        await self.insert_entities([_gerrit("alice", "purrf", WEEK_2, merged=9)])
 
         # A recount of week 2 in which account 1 no longer has anything.
         await self.repo.replace_github_weeks(
@@ -157,37 +157,37 @@ class TestCodeWeeklyStatsRepository(BaseRepositoryTestLib):
 
     async def test_totals_add_gerrit_and_github_for_the_same_person(self):
         await self.insert_entities([
-            _gerrit("aqli", "purrf", WEEK_1, merged=3, loc=120, reviewed=1),
+            _gerrit("alice", "purrf", WEEK_1, merged=3, loc=120, reviewed=1),
             _gerrit("someone", "purrf", WEEK_1, merged=7),
         ])
         await self.repo.replace_github_weeks(
             self.session,
             {WEEK_2},
             [
-                CodeWeekCounts(str(ANQI_GITHUB_ID), "purrf", WEEK_2, 2, 50, 4, 1),
-                CodeWeekCounts(str(ANQI_GITHUB_ID), "admin", WEEK_2, 1, 5, 0, 0),
+                CodeWeekCounts(str(ALICE_GITHUB_ID), "purrf", WEEK_2, 2, 50, 4, 1),
+                CodeWeekCounts(str(ALICE_GITHUB_ID), "admin", WEEK_2, 1, 5, 0, 0),
             ],
         )
 
         totals = await self.repo.totals_by_ldap(
-            self.session, ["aqli", "absent"], WEEK_1, WEEK_2
+            self.session, ["alice", "absent"], WEEK_1, WEEK_2
         )
 
-        self.assertEqual(totals, {"aqli": CodeTotals(6, 175, 5, 1)})
+        self.assertEqual(totals, {"alice": CodeTotals(6, 175, 5, 1)})
 
     async def test_totals_respect_the_week_range_and_repos(self):
         await self.insert_entities([
-            _gerrit("aqli", "purrf", WEEK_1, merged=1),
-            _gerrit("aqli", "purrf", WEEK_2, merged=10),
-            _gerrit("aqli", "admin", WEEK_2, merged=100),
-            _gerrit("aqli", "purrf", WEEK_3, merged=1000),
+            _gerrit("alice", "purrf", WEEK_1, merged=1),
+            _gerrit("alice", "purrf", WEEK_2, merged=10),
+            _gerrit("alice", "admin", WEEK_2, merged=100),
+            _gerrit("alice", "purrf", WEEK_3, merged=1000),
         ])
 
         totals = await self.repo.totals_by_ldap(
-            self.session, ["aqli"], WEEK_2, WEEK_2, repos=["purrf"]
+            self.session, ["alice"], WEEK_2, WEEK_2, repos=["purrf"]
         )
 
-        self.assertEqual(totals["aqli"].merged, 10)
+        self.assertEqual(totals["alice"].merged, 10)
 
     async def test_unmatched_lists_github_accounts_no_user_has_claimed(self):
         await self.repo.replace_github_weeks(
@@ -197,39 +197,39 @@ class TestCodeWeeklyStatsRepository(BaseRepositoryTestLib):
                 CodeWeekCounts(str(NOBODY_GITHUB_ID), "purrf", WEEK_1, merged=5),
                 CodeWeekCounts("999", "purrf", WEEK_1, merged=2),
                 CodeWeekCounts("998", "purrf", WEEK_1, merged=9),
-                CodeWeekCounts(str(ANQI_GITHUB_ID), "purrf", WEEK_1, merged=1),
+                CodeWeekCounts(str(ALICE_GITHUB_ID), "purrf", WEEK_1, merged=1),
             ],
         )
 
         totals = await self.repo.totals_by_ldap(
-            self.session, ["personal", "aqli"], WEEK_1, WEEK_1
+            self.session, ["personal", "alice"], WEEK_1, WEEK_1
         )
         unmatched = await self.repo.list_unmatched_github_accounts(self.session)
 
         # personal claimed their account but has no confirmed company
         # address, so no ldap stands for them; the account is still claimed.
-        self.assertEqual(totals, {"aqli": CodeTotals(merged=1)})
+        self.assertEqual(totals, {"alice": CodeTotals(merged=1)})
         self.assertEqual(list(unmatched.items()), [("998", 9), ("999", 2)])
 
     async def test_totals_count_every_row_of_a_person_with_two_company_addresses(self):
         await self.insert_entities([
-            _gerrit("catflirter", "purrf", WEEK_1, merged=3),
-            _gerrit("admin", "purrf", WEEK_1, merged=20),
+            _gerrit("robert", "purrf", WEEK_1, merged=3),
+            _gerrit("bob", "purrf", WEEK_1, merged=20),
         ])
         await self.repo.replace_github_weeks(
             self.session,
             {WEEK_2},
-            [CodeWeekCounts(str(BO_GITHUB_ID), "purrf", WEEK_2, merged=400)],
+            [CodeWeekCounts(str(BOB_GITHUB_ID), "purrf", WEEK_2, merged=400)],
         )
 
         totals = await self.repo.totals_by_ldap(
-            self.session, ["catflirter", "admin"], WEEK_1, WEEK_2
+            self.session, ["robert", "bob"], WEEK_1, WEEK_2
         )
 
         # Either ldap stands for the same person, who holds all three rows.
         self.assertEqual(
             totals,
-            {"catflirter": CodeTotals(merged=423), "admin": CodeTotals(merged=423)},
+            {"robert": CodeTotals(merged=423), "bob": CodeTotals(merged=423)},
         )
 
     async def test_totals_keep_a_leavers_gerrit_rows_without_a_purrf_account(self):
@@ -261,7 +261,7 @@ class TestCodeWeeklyStatsRepository(BaseRepositoryTestLib):
         self.assertEqual(totals, {"personal": CodeTotals(merged=6)})
 
     async def test_list_repos_merges_names_across_sources(self):
-        await self.insert_entities([_gerrit("aqli", "purrf", WEEK_1, merged=1)])
+        await self.insert_entities([_gerrit("alice", "purrf", WEEK_1, merged=1)])
         await self.repo.replace_github_weeks(
             self.session,
             {WEEK_2},
@@ -275,21 +275,21 @@ class TestCodeWeeklyStatsRepository(BaseRepositoryTestLib):
 
     async def test_github_ids_by_ldap_reads_the_confirmed_company_address(self):
         ids = await self.repo.github_ids_by_ldap(
-            self.session, ["aqli", "personal", "absent"]
+            self.session, ["alice", "personal", "absent"]
         )
 
         # personal's company address is unconfirmed, so it gives no ldap.
-        self.assertEqual(ids, {"aqli": ANQI_GITHUB_ID})
+        self.assertEqual(ids, {"alice": ALICE_GITHUB_ID})
 
     async def test_github_ids_by_ldap_answers_for_either_address_of_one_person(self):
-        ids = await self.repo.github_ids_by_ldap(self.session, ["catflirter", "Admin"])
+        ids = await self.repo.github_ids_by_ldap(self.session, ["robert", "Bob"])
 
-        self.assertEqual(ids, {"catflirter": BO_GITHUB_ID, "Admin": BO_GITHUB_ID})
+        self.assertEqual(ids, {"robert": BOB_GITHUB_ID, "Bob": BOB_GITHUB_ID})
 
     async def test_week_start_must_be_a_monday(self):
         with self.assertRaises(Exception):
             await self.insert_entities([
-                _gerrit("aqli", "purrf", date(2026, 6, 9), merged=1)
+                _gerrit("alice", "purrf", date(2026, 6, 9), merged=1)
             ])
 
 
