@@ -21,6 +21,7 @@ class ProfileService:
         query_service,
         command_service,
         users_repository,
+        github_identity_service=None,
     ):
         """
         Initialize the ProfileService with its dependencies.
@@ -29,10 +30,14 @@ class ProfileService:
             query_service (ProfileQueryService): Service responsible for reading profile data from the database.
             command_service (ProfileCommandService): Service responsible for writing/updating profile data in the database.
             users_repository (UsersRepository): Repository handling UsersEntity.
+            github_identity_service (GitHubIdentityService | None): Turns the
+                GitHub profile URL into the stored id and back; None leaves the
+                GitHub field out.
         """
         self.query_service = query_service
         self.command_service = command_service
         self.users_repository = users_repository
+        self.github_identity_service = github_identity_service
 
     async def get_profile(
         self,
@@ -61,11 +66,12 @@ class ProfileService:
             "include_education": ProfileField.EDUCATION in fields,
         }
 
-        return await self.query_service.get_profile(
+        profile = await self.query_service.get_profile(
             session=session,
             user_context=user_context,
             **includes,
         )
+        return await self._with_github_url(profile)
 
     async def update_profile(
         self,
@@ -103,6 +109,11 @@ class ProfileService:
             session=session, user_id=user_context.user_id
         )
 
+        if profile.user and "github_url" in profile.user.model_fields_set:
+            await self._claim_github_account(
+                session, users_entity, profile.user.github_url
+            )
+
         if profile.user:
             await self.command_service.update_users(
                 session=session, latest_profile=profile, users=users_entity
@@ -131,4 +142,39 @@ class ProfileService:
 
         await session.commit()
 
-        return updated_profile
+        return await self._with_github_url(updated_profile)
+
+    async def _claim_github_account(self, session, users_entity, url: str | None):
+        """Point the user at the GitHub account behind ``url``; empty releases it.
+
+        Raises:
+            ValueError: If the URL is not a GitHub profile, the account does not
+                exist, GitHub is not configured here, or someone else has
+                already claimed it.
+        """
+        if not url or not url.strip():
+            users_entity.github_user_id = None
+            return
+        if self.github_identity_service is None:
+            raise ValueError("GitHub is not configured in this environment.")
+        github_user_id = await self.github_identity_service.resolve_profile_url(url)
+        holder = await self.users_repository.get_user_by_github_user_id(
+            session, github_user_id
+        )
+        if holder is not None and holder.user_id != users_entity.user_id:
+            raise ValueError(
+                "This GitHub account is already linked to another Purrf account."
+            )
+        users_entity.github_user_id = github_user_id
+
+    async def _with_github_url(self, profile: ProfileDto) -> ProfileDto:
+        """Fill in the GitHub profile URL from the stored id."""
+        if (
+            self.github_identity_service is not None
+            and profile.user is not None
+            and profile.user.github_user_id is not None
+        ):
+            profile.user.github_url = await self.github_identity_service.profile_url(
+                profile.user.github_user_id
+            )
+        return profile

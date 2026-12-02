@@ -531,6 +531,7 @@ class TestAppDependencyBuilder(TestCase):
             query_service=mock_profile_query_service_cls.return_value,
             command_service=mock_profile_command_service_cls.return_value,
             users_repository=mock_users_repo_cls.return_value,
+            github_identity_service=ANY,
         )
         mock_profile_controller_cls.assert_called_once_with(
             profile_service=mock_profile_service_cls.return_value,
