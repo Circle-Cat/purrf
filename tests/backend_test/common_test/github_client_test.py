@@ -213,19 +213,19 @@ class TestGitHubClient(unittest.TestCase):
             "2026-11-20T00:00:00Z",
             merged_at="2026-11-19T00:00:00Z",
             additions=42,
-            author=_author("Yanpei-Wang", 146617342),
+            author=_author("author-one", 1001),
             reviews=[
                 {
                     "submittedAt": "2026-11-18T00:00:00Z",
-                    "author": _author("wy0464", 189329286),
+                    "author": _author("reviewer-two", 1002),
                 },
                 # A pending review has no submission time and is left out.
-                {"submittedAt": None, "author": _author("jxie", 5)},
+                {"submittedAt": None, "author": _author("commenter-five", 5)},
             ],
             comments=[
                 {
                     "createdAt": "2026-11-17T00:00:00Z",
-                    "author": _author("purrf-bot", 9, "Bot"),
+                    "author": _author("helper-bot", 9, "Bot"),
                 },
                 {"createdAt": "2026-11-16T00:00:00Z", "author": None},
             ],
@@ -239,13 +239,13 @@ class TestGitHubClient(unittest.TestCase):
         self.assertEqual(pull.merged_at, datetime(2026, 11, 19, tzinfo=timezone.utc))
         # GitHub also closes a pull request when it merges it.
         self.assertEqual(pull.closed_at, pull.merged_at)
-        self.assertEqual(pull.author, Actor(146617342, "Yanpei-Wang", False))
+        self.assertEqual(pull.author, Actor(1001, "author-one", False))
         self.assertEqual(
             pull.reviews,
             [
                 Activity(
                     datetime(2026, 11, 18, tzinfo=timezone.utc),
-                    Actor(189329286, "wy0464", False),
+                    Actor(1002, "reviewer-two", False),
                 )
             ],
         )
@@ -254,7 +254,7 @@ class TestGitHubClient(unittest.TestCase):
             [
                 Activity(
                     datetime(2026, 11, 17, tzinfo=timezone.utc),
-                    Actor(9, "purrf-bot", True),
+                    Actor(9, "helper-bot", True),
                 ),
                 Activity(datetime(2026, 11, 16, tzinfo=timezone.utc), None),
             ],
@@ -327,17 +327,17 @@ class TestGitHubClient(unittest.TestCase):
 
     def test_user_lookups_both_ways(self):
         self.session.get.side_effect = [
-            _response({"login": "iqna126", "id": 103280095}),
-            _response({"login": "iqna126", "id": 103280095}),
+            _response({"login": "octo-alice", "id": 4242}),
+            _response({"login": "octo-alice", "id": 4242}),
         ]
 
-        self.assertEqual(self.client.get_user_id("iqna126"), 103280095)
+        self.assertEqual(self.client.get_user_id("octo-alice"), 4242)
         self.assertEqual(
-            self.session.get.call_args.args[0], f"{GITHUB_API_URL}/users/iqna126"
+            self.session.get.call_args.args[0], f"{GITHUB_API_URL}/users/octo-alice"
         )
-        self.assertEqual(self.client.get_user_login(103280095), "iqna126")
+        self.assertEqual(self.client.get_user_login(4242), "octo-alice")
         self.assertEqual(
-            self.session.get.call_args.args[0], f"{GITHUB_API_URL}/user/103280095"
+            self.session.get.call_args.args[0], f"{GITHUB_API_URL}/user/4242"
         )
 
     def test_user_lookup_returns_none_for_an_unknown_user(self):
