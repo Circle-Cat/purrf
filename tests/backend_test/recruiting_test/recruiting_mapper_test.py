@@ -29,14 +29,16 @@ class TestRecruitingMapper(unittest.TestCase):
         return job
 
     def test_to_public_job_summary_dto_exposes_only_card_fields(self):
-        job = self._make_job_entity()
+        job = self._make_job_entity(mentorship_role=ParticipantRole.MENTEE)
         dto = self.mapper.to_public_job_summary_dto(job)
         self.assertEqual(dto.id, job.job_id)
         self.assertEqual(dto.title, job.title)
         self.assertEqual(dto.kind, job.kind)
+        self.assertEqual(dto.mentorship_role, ParticipantRole.MENTEE)
         self.assertEqual(dto.description, job.description)
         self.assertEqual(
-            set(type(dto).model_fields.keys()), {"id", "title", "kind", "description"}
+            set(type(dto).model_fields.keys()),
+            {"id", "title", "kind", "mentorship_role", "description"},
         )
 
     def test_to_public_job_dto_reports_whether_the_posting_still_takes_applications(

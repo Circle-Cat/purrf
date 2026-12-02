@@ -14,6 +14,7 @@ from backend.common.constants import (
     LDAP_KEY_TEMPLATE,
     MicrosoftAccountStatus,
     MicrosoftGroups,
+    is_company_email,
 )
 from backend.common.mentorship_enums import TrainingCategory
 
@@ -77,6 +78,22 @@ class InternalOnboardingTrainingService:
                 category=TrainingCategory.RESIDENCY_PROGRAM_ONBOARDING,
                 require_live_package=True,
             )
+
+    def is_intern_address(self, email: str | None) -> bool:
+        """Whether this address is a company account in the active interns.
+
+        A non-company address never is: only a corp account has an ldap the
+        snapshot could list.
+
+        Args:
+            email (str | None): The address to check, normally the primary.
+
+        Returns:
+            bool: True only for a company address the snapshot lists.
+        """
+        if not email or not is_company_email(email):
+            return False
+        return self.is_intern(_ldap_of(email))
 
     def is_intern(self, ldap: str) -> bool:
         """Whether the Azure snapshot holds this ldap in the active interns.

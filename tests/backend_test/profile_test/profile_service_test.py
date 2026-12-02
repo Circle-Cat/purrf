@@ -380,5 +380,69 @@ class TestProfileServiceGitHub(unittest.IsolatedAsyncioTestCase):
         self.session.commit.assert_not_awaited()
 
 
+class TestProfileServiceIntern(unittest.IsolatedAsyncioTestCase):
+    """isIntern: read off the profile's primary address, only on request."""
+
+    async def asyncSetUp(self):
+        self.query_service = AsyncMock()
+        self.session = AsyncMock()
+        self.interns = MagicMock()
+        self.interns.is_intern_address.return_value = True
+        self.service = ProfileService(
+            query_service=self.query_service,
+            command_service=AsyncMock(),
+            users_repository=AsyncMock(),
+            internal_onboarding_training_service=self.interns,
+        )
+        # The session's address differs from the profile's primary, so a
+        # lookup on the wrong one shows up in the assertion.
+        self.user_context = UserContextDto(
+            sub="s",
+            primary_email="session.addr@example.com",
+            identity_type="internal",
+            user_id=7,
+        )
+        self.query_service.get_profile.return_value = ProfileDto(
+            id=7,
+            user=UsersDto(
+                id=7,
+                first_name="Kit",
+                last_name="Example",
+                timezone="UTC",
+                communication_method=CommunicationMethod.EMAIL,
+                timezone_updated_at=datetime.now(),
+                updated_timestamp=datetime.now(),
+                primary_email="kit.example@u.circlecat.org",
+            ),
+        )
+
+    async def test_requested_reads_the_primary_address(self):
+        profile = await self.service.get_profile(
+            self.session, self.user_context, fields={ProfileField.IS_INTERN}
+        )
+
+        self.assertTrue(profile.is_intern)
+        self.interns.is_intern_address.assert_called_once_with(
+            "kit.example@u.circlecat.org"
+        )
+
+    async def test_not_an_intern_reads_false(self):
+        self.interns.is_intern_address.return_value = False
+
+        profile = await self.service.get_profile(
+            self.session, self.user_context, fields={ProfileField.IS_INTERN}
+        )
+
+        self.assertIs(profile.is_intern, False)
+
+    async def test_not_requested_is_left_out(self):
+        profile = await self.service.get_profile(
+            self.session, self.user_context, fields={ProfileField.TRAINING}
+        )
+
+        self.assertIsNone(profile.is_intern)
+        self.interns.is_intern_address.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -182,4 +182,5 @@ class PublicJobSummaryDto(BaseDto):
     id: int
     title: str
     kind: JobKind
+    mentorship_role: ParticipantRole | None = None
     description: str | None = None
