@@ -1,14 +1,12 @@
 """What a Google Chat, Microsoft Teams or Gerrit event arriving by Pub/Sub push means.
 
-These are the same events the hourly sync pull drains; push delivers each one
-as it is published. The Cloudflare Worker verifies the Google OIDC token at the
-edge; it is verified again here because the routes are exempt from the session
-middleware.
+Pub/Sub pushes each event as it is published. The Cloudflare Worker verifies
+the Google OIDC token at the edge; it is verified again here because the routes
+are exempt from the session middleware.
 
 Any failure past the caller check answers RETRY, including a payload that
-cannot be decoded. That matches the sync pull, which nacks such a message: the
-subscription's dead-letter policy is what finally sets a poison message aside
-where someone can inspect it.
+cannot be decoded: the subscription's dead-letter policy is what finally sets
+a poison message aside where someone can inspect it.
 """
 
 import asyncio
