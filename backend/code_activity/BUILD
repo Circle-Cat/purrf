@@ -32,3 +32,25 @@ py_library(
         "@pypi//fastapi",
     ],
 )
+
+py_library(
+    name = "code_activity_service",
+    srcs = ["code_activity_service.py"],
+    deps = [
+        ":github_sync_service",
+        "//backend/repository:repositories",
+    ],
+)
+
+py_library(
+    name = "code_activity_controller",
+    srcs = ["code_activity_controller.py"],
+    deps = [
+        "//backend/common:api_endpoints",
+        "//backend/common:fast_api_response_wrapper",
+        "//backend/common:permissions",
+        "//backend/utils:permission_decorators",
+        "@pypi//fastapi",
+        "@pypi//pydantic",
+    ],
+)
