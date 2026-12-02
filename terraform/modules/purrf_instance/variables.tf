@@ -326,6 +326,40 @@ variable "kit_api_key" {
   }
 }
 
+variable "github_app_id" {
+  description = "ID of the GitHub App that reads code activity. Empty, with the other two github_app_ values, leaves GitHub sync off."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^[0-9]*$", var.github_app_id))
+    error_message = "github_app_id must be digits only."
+  }
+}
+
+variable "github_app_installation_id" {
+  description = "ID of that App's installation on the Circle-Cat organization."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^[0-9]*$", var.github_app_installation_id))
+    error_message = "github_app_installation_id must be digits only."
+  }
+}
+
+variable "github_app_private_key" {
+  description = "That App's PEM private key, the whole file content."
+  type        = string
+  sensitive   = true
+  default     = ""
+
+  validation {
+    condition     = var.github_app_private_key == "" || startswith(var.github_app_private_key, "-----BEGIN")
+    error_message = "github_app_private_key must be the PEM file content, starting with -----BEGIN. Pass it as \"$(cat key.pem)\"."
+  }
+}
+
 variable "alerting" {
   description = "Where Cloud Monitoring alerts go: a mailbox, and the ID of a Google Chat space that has the Google Cloud Monitoring app installed (empty: email only). Null creates no alerting at all. Policies are made in the GCP project and, for the backend's pods and logs, in k8s_project_id."
   type = object({
