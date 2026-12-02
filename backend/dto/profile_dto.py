@@ -12,3 +12,6 @@ class ProfileDto(BaseDto):
     work_history: list[WorkHistoryDto] = Field(default_factory=list)
     education: list[EducationDto] = Field(default_factory=list)
     training: list[TrainingDto] = Field(default_factory=list)
+    # Whether the user is in the active Azure interns group; None unless
+    # requested with the isIntern field.
+    is_intern: bool | None = None

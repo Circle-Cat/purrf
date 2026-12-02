@@ -2761,7 +2761,7 @@ class TestJobService(unittest.IsolatedAsyncioTestCase):
         for d in result:
             self.assertEqual(
                 set(type(d).model_fields.keys()),
-                {"id", "title", "kind", "description"},
+                {"id", "title", "kind", "mentorship_role", "description"},
             )
 
 

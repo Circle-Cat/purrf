@@ -169,12 +169,14 @@ class RecruitingMapper:
             job (JobEntity): The published posting entity to convert.
 
         Returns:
-            PublicJobSummaryDto: id/title/kind/description only.
+            PublicJobSummaryDto: id/title/kind/mentorship role/description
+                only.
         """
         return PublicJobSummaryDto(
             id=job.job_id,
             title=job.title,
             kind=job.kind,
+            mentorship_role=job.mentorship_role,
             description=job.description,
         )
 
