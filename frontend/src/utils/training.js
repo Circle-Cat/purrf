@@ -38,3 +38,18 @@ export const isOnboardingDoneForRoles = (training, roles) =>
         row.status === "done",
     ),
   );
+
+/**
+ * Each role's mentorship onboarding course, done or not. A role with no
+ * onboarding row counts as not done.
+ *
+ * @param {Array<{category: string, status: string}>} training - Training
+ *   rows from the profile API.
+ * @param {Array<"mentor"|"mentee">} roles - Roles to report on, in order.
+ * @returns {Array<{role: "mentor"|"mentee", isDone: boolean}>}
+ */
+export const onboardingStatusByRole = (training, roles) =>
+  roles.map((role) => ({
+    role,
+    isDone: isOnboardingDoneForRoles(training, [role]),
+  }));

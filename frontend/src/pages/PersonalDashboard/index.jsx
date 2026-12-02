@@ -6,7 +6,7 @@ import { useWorkActivityData } from "@/pages/PersonalDashboard/hooks/useWorkActi
 import MyApplicationsCard from "@/pages/PersonalDashboard/components/MyApplicationsCard";
 import { useMyApplications } from "@/hooks/useMyApplications";
 import { useOnboardingTraining } from "@/pages/PersonalDashboard/hooks/useOnboardingTraining";
-import { isOnboardingDoneForRoles } from "@/utils/training";
+import { onboardingStatusByRole } from "@/utils/training";
 import { useAuth } from "@/context/auth";
 import { PERMISSIONS } from "@/constants/Permissions";
 import { useLeaveApprovals } from "@/pages/Leave/hooks/useLeaveApprovals";
@@ -85,11 +85,13 @@ const PersonalDashboard = () => {
   });
 
   // A registration settles which role's onboarding course counts; before
-  // that, every role the user was admitted as.
-  const isTrainingDone = isOnboardingDoneForRoles(
+  // that, every role the user was admitted as, one checklist row each.
+  const trainingRoles = onboardingStatusByRole(
     training,
     registeredRole ? [registeredRole] : hiredMentorshipRoles,
   );
+  const isTrainingDone =
+    trainingRoles.length > 0 && trainingRoles.every((r) => r.isDone);
 
   const { permissions } = useAuth();
   const canViewActivitySummary = permissions?.includes(
@@ -153,6 +155,7 @@ const PersonalDashboard = () => {
             isRegistrationOpen={isRegistrationOpen}
             registrationDeadlineAt={registrationDeadlineAt}
             isTrainingDone={isTrainingDone}
+            trainingRoles={trainingRoles}
             roundSelectionData={roundSelectionData}
             userTimezone={userTimezone}
             registrationEntries={registrationEntries}

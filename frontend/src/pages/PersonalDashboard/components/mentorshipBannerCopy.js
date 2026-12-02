@@ -5,13 +5,20 @@
 export const MENTORSHIP_BANNER_COPY = {
   fallbackTitle: "Mentorship",
   goalLabel: "Your goal:",
-  steps: {
-    register: "Register",
-    training: "Training",
-    matching: "Matching",
+  rows: {
+    register: "Register for this round",
+    training: (role) =>
+      `Complete the ${role === "mentor" ? "Mentor" : "Mentee"} onboarding training`,
+    registered: "Registered",
+    done: "Done",
+    registrationClosed: "Registration closed",
+    registerBy: (date) => `Register by ${date}`,
+    registerBySoon: (date, inDays) => `Register by ${date} (${inDays})`,
+    trainingDue: (date) => `Due ${date}`,
+    trainingDueSoon: (date, inDays) => `Due ${date} (${inDays})`,
+    trainingWasDue: (date) => `Was due ${date}`,
   },
-  progressLabel: "Mentorship progress",
-  narrowStep: (label, index, total) => `${label} · step ${index} of ${total}`,
+  checklistLabel: "Mentorship checklist",
   leadNext: "Next:",
   leadOverdue: "Overdue:",
   goToTraining: "Go to training",
@@ -21,21 +28,16 @@ export const MENTORSHIP_BANNER_COPY = {
     `registration for ${roundName} opens ${date}. We'll email you when it does.`,
   nextRoundUnscheduled:
     "register when the next round opens. We'll email you when it does.",
-  registerBy: (date) => `register by ${date}.`,
-  registerNoDate: "register for this round.",
-  registerBySoon: (date, inDays) => `register by ${date} (${inDays}).`,
   registrationClosed: (roundName) =>
     `Registration for ${roundName} has closed. You can register when the next round opens. We'll email you when it does.`,
-  trainingBy: (date) => `finish your onboarding training by ${date}.`,
-  trainingNoDate: "finish your onboarding training.",
-  trainingBySoon: (date, inDays) =>
-    `finish your onboarding training by ${date} (${inDays}).`,
+  trainingDueSoonWarning:
+    "Finish your training before matching, or you can't be matched this round.",
   trainingOverdue: (dueDate, matchDate) =>
     matchDate
       ? `your onboarding training was due ${dueDate}. Finish it before matches are made on ${matchDate}, or you can't be matched this round.`
       : `your onboarding training was due ${dueDate}. Finish it before matches are made, or you can't be matched this round.`,
-  matchesAnnouncedOn: (date) => `matches are announced ${date}.`,
-  matchesAnnouncedSoon: "matches will be announced soon.",
+  allSetMatchesOn: (date) => `You're all set. Matches are announced ${date}.`,
+  allSetMatchesSoon: "You're all set. Matches will be announced soon.",
   matched:
     "see who you're matched with. Your meetings for this round are in Mentorship Participation below.",
   unmatched:
