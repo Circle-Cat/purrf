@@ -11,7 +11,7 @@ import { Card, CardHeader, CardContent, CardTitle } from "@/components/ui/card";
  * @typedef {Object} SummaryData
  * @property {number} totalMembers - The total number of members.
  * @property {number} totalCompletedTickets - The total count of completed Jira tickets.
- * @property {number} totalMergedCls - The total count of merged CLs (Gerrit Change Lists).
+ * @property {number} totalMergedCls - The total count of merged pull requests, Gerrit changes included.
  * @property {number} totalMergedLoc - The total count of merged LOCs (Lines of Code).
  * @property {number} totalMeetingHours - The total hours of Google meetings attended.
  * @property {number} totalMessagesSent - The total count of chat messages sent (Google Chat and Teams Chat).
@@ -21,7 +21,7 @@ import { Card, CardHeader, CardContent, CardTitle } from "@/components/ui/card";
  * @typedef {Object} TableMemberData
  * @property {string} ldap - The LDAP of the member.
  * @property {number} jiraTicketsDone - Number of Jira tickets completed.
- * @property {number} mergedCls - Number of CLs merged.
+ * @property {number} mergedCls - Number of pull requests merged, Gerrit changes included.
  * @property {number} mergedLoc - Number of LOCs merged.
  * @property {number} meetingHours - Total duration (in hours) of meetings attended.
  * @property {number} chatMessagesSent - Number of chat messages sent.
@@ -122,7 +122,7 @@ const Dashboard = () => {
       accessor: "jiraTicketsDone",
       sortable: true,
     },
-    { header: "Merged CLs", accessor: "mergedCls", sortable: true },
+    { header: "Merged PRs", accessor: "mergedCls", sortable: true },
     { header: "Merged LOC", accessor: "mergedLoc", sortable: true },
     { header: "Meeting Hours", accessor: "meetingHours", sortable: true },
     {
@@ -330,7 +330,7 @@ const Dashboard = () => {
             title: "Jira Tickets (Done)",
             value: summaryData.totalCompletedTickets,
           },
-          { title: "Merged CLs", value: summaryData.totalMergedCls },
+          { title: "Merged PRs", value: summaryData.totalMergedCls },
           { title: "Merged LOC", value: summaryData.totalMergedLoc },
           { title: "Meeting Hours", value: summaryData.totalMeetingHours },
           { title: "Chat Messages Sent", value: summaryData.totalMessagesSent },
