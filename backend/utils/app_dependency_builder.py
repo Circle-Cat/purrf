@@ -167,6 +167,7 @@ from backend.leave.leave_engine_service import LeaveEngineService
 from backend.leave.leave_job_controller import LeaveJobController
 from backend.code_activity.code_activity_controller import CodeActivityController
 from backend.code_activity.code_activity_service import CodeActivityService
+from backend.code_activity.github_identity_service import GitHubIdentityService
 from backend.code_activity.github_sync_controller import GitHubSyncController
 from backend.code_activity.github_sync_service import GitHubSyncService
 from backend.common.github_client import GitHubClient
@@ -1011,10 +1012,16 @@ class AppDependencyBuilder:
             experience_repository=self.experience_repository,
             logger=self.logger,
         )
+        self.github_identity_service = GitHubIdentityService(
+            logger=self.logger,
+            github_client=self.github_client,
+            redis_client=self.redis_client,
+        )
         self.profile_service = ProfileService(
             query_service=self.profile_query_service,
             command_service=self.profile_command_service,
             users_repository=self.users_repository,
+            github_identity_service=self.github_identity_service,
         )
         self.profile_controller = ProfileController(
             profile_service=self.profile_service,

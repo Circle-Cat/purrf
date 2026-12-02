@@ -54,6 +54,7 @@ class ProfileMapper:
             communication_method=entity.communication_channel,
             primary_email=primary_email,
             linkedin_link=entity.linkedin_link,
+            github_user_id=entity.github_user_id,
             updated_timestamp=entity.updated_timestamp,
         )
 
