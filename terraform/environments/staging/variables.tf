@@ -8,6 +8,12 @@ variable "gerrit_http_pass" {
   sensitive = true
 }
 
+variable "github_app_private_key" {
+  description = "PEM private key of the GitHub App that reads code activity; supply via TF_VAR_github_app_private_key=\"$(cat key.pem)\"."
+  type        = string
+  sensitive   = true
+}
+
 variable "auth0_google_client_id" {
   description = "OAuth 2.0 Web Client ID from the purrf-auth GCP project, backing the Auth0 Google social connection."
   type        = string
