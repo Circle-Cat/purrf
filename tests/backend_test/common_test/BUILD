@@ -133,6 +133,17 @@ py_test(
 )
 
 py_test(
+    name = "github_client_test",
+    srcs = ["github_client_test.py"],
+    deps = [
+        "//backend/common:github_client",
+        "@pypi//cryptography",
+        "@pypi//pyjwt",
+        "@pypi//requests",
+    ],
+)
+
+py_test(
     name = "jira_client_test",
     srcs = ["jira_client_test.py"],
     deps = [
