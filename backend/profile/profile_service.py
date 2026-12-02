@@ -22,6 +22,7 @@ class ProfileService:
         command_service,
         users_repository,
         github_identity_service=None,
+        internal_onboarding_training_service=None,
     ):
         """
         Initialize the ProfileService with its dependencies.
@@ -33,11 +34,15 @@ class ProfileService:
             github_identity_service (GitHubIdentityService | None): Turns the
                 GitHub profile URL into the stored id and back; None leaves the
                 GitHub field out.
+            internal_onboarding_training_service
+                (InternalOnboardingTrainingService | None): Answers whether
+                an address is in the interns group; None leaves isIntern out.
         """
         self.query_service = query_service
         self.command_service = command_service
         self.users_repository = users_repository
         self.github_identity_service = github_identity_service
+        self.internal_onboarding_training_service = internal_onboarding_training_service
 
     async def get_profile(
         self,
@@ -47,8 +52,9 @@ class ProfileService:
     ) -> ProfileDto:
         """
         Retrieve a user profile. When `fields` is omitted, only the base
-        user record is returned. Training, work history, and education
-        are included only when explicitly requested in `fields`.
+        user record is returned. Training, work history, education and
+        whether the user is an intern are included only when explicitly
+        requested in `fields`.
 
         Args:
             session (AsyncSession): Active DB session.
@@ -71,6 +77,8 @@ class ProfileService:
             user_context=user_context,
             **includes,
         )
+        if ProfileField.IS_INTERN in fields:
+            profile = self._with_is_intern(profile)
         return await self._with_github_url(profile)
 
     async def update_profile(
@@ -166,6 +174,16 @@ class ProfileService:
                 "This GitHub account is already linked to another Purrf account."
             )
         users_entity.github_user_id = github_user_id
+
+    def _with_is_intern(self, profile: ProfileDto) -> ProfileDto:
+        """Fill in whether the user is an intern, read off their primary
+        address, which for an employee is the corp account."""
+        if self.internal_onboarding_training_service is not None:
+            email = profile.user.primary_email if profile.user else None
+            profile.is_intern = (
+                self.internal_onboarding_training_service.is_intern_address(email)
+            )
+        return profile
 
     async def _with_github_url(self, profile: ProfileDto) -> ProfileDto:
         """Fill in the GitHub profile URL from the stored id."""
