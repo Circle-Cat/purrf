@@ -332,7 +332,9 @@ class ScreenRuleConditionDto(BaseRequestDto):
     """The matching condition of a machine-screening rule."""
 
     source: Literal["email_domain", "answer"]
-    operator: Literal["equals", "in", "not_in"]
+    # ``email_domain_in`` is answer-only: it reads a free-text answer as an
+    # email address and compares its domain against the listed ones.
+    operator: Literal["equals", "in", "not_in", "email_domain_in"]
     value: str | list[str]
     question_id: str | None = None
 
