@@ -269,8 +269,6 @@ GERRIT_PROJECTS_KEY = "gerrit:projects"
 GERRIT_UNMERGED_CL_KEY_BY_PROJECT = "gerrit:cl:{ldap}:{project}:{cl_status}"
 GERRIT_UNMERGED_CL_KEY_GLOBAL = "gerrit:cl:{ldap}:{cl_status}"
 
-ZSET_MIN_SCORE = "-inf"
-
 
 # Constants for Jira
 class JiraIssueStatus(str, Enum):

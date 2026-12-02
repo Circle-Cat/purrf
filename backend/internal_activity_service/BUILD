@@ -38,18 +38,6 @@ py_library(
 )
 
 py_library(
-    name = "gerrit_analytics_service",
-    srcs = [
-        "gerrit_analytics_service.py",
-    ],
-    deps = [
-        ":activity_query_cache",
-        ":pipeline_results",
-        "//backend/common:constants",
-    ],
-)
-
-py_library(
     name = "google_calendar_analytics_service",
     srcs = [
         "google_calendar_analytics_service.py",

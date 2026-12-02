@@ -50,8 +50,6 @@ JIRA_DETAIL_BATCH_ENDPOINT = "/jira/detail/batch"
 GOOGLE_CALENDAR_LIST_ENDPOINT = "/calendar/calendars"
 GOOGLE_CALENDAR_EVENTS_ENDPOINT = "/calendar/events"
 
-GERRIT_STATS_ENDPOINT = "/gerrit/stats"
-GERRIT_PROJECTS_ENDPOINT = "/gerrit/projects"
 CODE_STATS_ENDPOINT = "/code/stats"
 CODE_REPOS_ENDPOINT = "/code/repos"
 

@@ -19,7 +19,6 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         self.mock_ms_chat_service = Mock()
         self.mock_calendar_service = Mock()
         self.mock_google_chat_service = Mock()
-        self.mock_gerrit_service = Mock()
         self.mock_jira_service = Mock()
         self.mock_code_service = Mock()
         self.mock_code_service.totals_by_ldap = AsyncMock(return_value={})
@@ -30,7 +29,6 @@ class TestSummaryService(IsolatedAsyncioTestCase):
             microsoft_chat_analytics_service=self.mock_ms_chat_service,
             google_calendar_analytics_service=self.mock_calendar_service,
             google_chat_analytics_service=self.mock_google_chat_service,
-            gerrit_analytics_service=self.mock_gerrit_service,
             jira_analytics_service=self.mock_jira_service,
             code_activity_service=self.mock_code_service,
             date_time_util=self.mock_date_time_util,
@@ -109,7 +107,6 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         self.mock_code_service.totals_by_ldap.assert_awaited_once_with(
             [ldap_user], "2025-09-01", "2025-09-30"
         )
-        self.mock_gerrit_service.get_gerrit_stats.assert_not_called()
         self.mock_jira_service.get_issues_summary.assert_called_once()
 
     async def test_get_summary_multiple_users(self):
@@ -316,7 +313,6 @@ class TestGetMySummary(IsolatedAsyncioTestCase):
             microsoft_chat_analytics_service=Mock(),
             google_calendar_analytics_service=Mock(),
             google_chat_analytics_service=Mock(),
-            gerrit_analytics_service=Mock(),
             jira_analytics_service=Mock(),
             code_activity_service=Mock(),
             date_time_util=Mock(),
