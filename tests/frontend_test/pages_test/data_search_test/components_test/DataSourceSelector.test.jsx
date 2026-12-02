@@ -5,7 +5,7 @@ import {
   getGoogleChatSpaces,
   getGoogleCalendars,
   getJiraProjects,
-  getGerritProjects,
+  getCodeRepos,
 } from "@/api/dataSearchApi";
 import { ChatProvider, DataSourceNames } from "@/constants/Groups";
 import { DataSourceSelector } from "@/pages/DataSearch/components/DataSourceSelector";
@@ -15,7 +15,7 @@ vi.mock("@/api/dataSearchApi", () => ({
   getGoogleChatSpaces: vi.fn(),
   getGoogleCalendars: vi.fn(),
   getJiraProjects: vi.fn(),
-  getGerritProjects: vi.fn(),
+  getCodeRepos: vi.fn(),
 }));
 
 describe("DataSourceSelector", () => {
@@ -56,8 +56,8 @@ describe("DataSourceSelector", () => {
         JIRA2: "Jira Project Beta",
       },
     });
-    getGerritProjects.mockResolvedValue({
-      data: ["gerrit/project/foo", "gerrit/project/bar"],
+    getCodeRepos.mockResolvedValue({
+      data: ["circlecat/purrf", "gerrit/project/bar"],
     });
     getGoogleCalendars.mockResolvedValue({
       data: [
@@ -77,7 +77,7 @@ describe("DataSourceSelector", () => {
     getMicrosoftChatTopics.mockReturnValue(new Promise(() => {}));
     getGoogleChatSpaces.mockReturnValue(new Promise(() => {}));
     getJiraProjects.mockReturnValue(new Promise(() => {}));
-    getGerritProjects.mockReturnValue(new Promise(() => {}));
+    getCodeRepos.mockReturnValue(new Promise(() => {}));
     getGoogleCalendars.mockReturnValue(new Promise(() => {}));
 
     renderDataSourceSelector();
@@ -90,7 +90,7 @@ describe("DataSourceSelector", () => {
     await waitFor(() => {
       expect(screen.getByText(DataSourceNames.CHAT)).toBeInTheDocument();
       expect(screen.getByText(DataSourceNames.JIRA)).toBeInTheDocument();
-      expect(screen.getByText(DataSourceNames.GERRIT)).toBeInTheDocument();
+      expect(screen.getByText(DataSourceNames.CODE)).toBeInTheDocument();
       expect(screen.getByText(DataSourceNames.CALENDAR)).toBeInTheDocument();
 
       expect(screen.getByText("Microsoft Chat 1")).toBeInTheDocument();
@@ -240,8 +240,8 @@ describe("DataSourceSelector", () => {
     expect(screen.getByLabelText("Jira Project Alpha")).toBeChecked();
     expect(screen.getByLabelText("Jira Project Beta")).toBeChecked();
 
-    fireEvent.click(screen.getByText(DataSourceNames.GERRIT));
-    expect(screen.getByLabelText("gerrit/project/foo")).toBeChecked();
+    fireEvent.click(screen.getByText(DataSourceNames.CODE));
+    expect(screen.getByLabelText("circlecat/purrf")).toBeChecked();
     expect(screen.getByLabelText("gerrit/project/bar")).toBeChecked();
 
     fireEvent.click(screen.getByText(DataSourceNames.CALENDAR));
@@ -272,7 +272,7 @@ describe("DataSourceSelector", () => {
     fireEvent.click(screen.getByText(DataSourceNames.JIRA));
     fireEvent.click(screen.getByLabelText("Jira Project Alpha"));
 
-    fireEvent.click(screen.getByText(DataSourceNames.GERRIT));
+    fireEvent.click(screen.getByText(DataSourceNames.CODE));
     fireEvent.click(screen.getByLabelText("gerrit/project/bar"));
 
     fireEvent.click(screen.getByText(DataSourceNames.CALENDAR));
@@ -296,7 +296,7 @@ describe("DataSourceSelector", () => {
           },
         ],
         Jira: ["JIRA1"],
-        Gerrit: {
+        Code: {
           projectList: ["gerrit/project/bar"],
           includeAllProjects: false,
         },
@@ -318,7 +318,7 @@ describe("DataSourceSelector", () => {
     getMicrosoftChatTopics.mockResolvedValue({ data: {} });
     getGoogleChatSpaces.mockResolvedValue({ data: {} });
     getJiraProjects.mockResolvedValue({ data: {} });
-    getGerritProjects.mockResolvedValue({ data: [] });
+    getCodeRepos.mockResolvedValue({ data: [] });
     getGoogleCalendars.mockResolvedValue({ data: [] });
 
     renderDataSourceSelector();

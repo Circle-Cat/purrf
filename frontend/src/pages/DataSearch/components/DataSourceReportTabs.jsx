@@ -3,7 +3,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CalendarReportTable } from "@/pages/DataSearch/components/CalendarReportTable";
 import { ChatReportTable } from "@/pages/DataSearch/components/ChatReportTable";
 import JiraReportTable from "@/pages/DataSearch/components/JiraReportTable";
-import GerritReportTable from "@/pages/DataSearch/components/GerritReportTable";
+import CodeReportTable from "@/pages/DataSearch/components/CodeReportTable";
 import {
   ChatProvider,
   DataSourceNames,
@@ -28,7 +28,7 @@ const IconJira = (props) => (
     />
   </svg>
 );
-const IconGerrit = (props) => (
+const IconCode = (props) => (
   <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" {...props}>
     <path
       fill="currentColor"
@@ -150,17 +150,17 @@ const getReportTableProps = (sourceName, committedSearchParams) => {
         },
       };
     }
-    case DataSourceNames.GERRIT: {
-      const gerritConfig = selectedDataSources[sourceName];
-      if (!gerritConfig) return null;
-      const { projectList, includeAllProjects } = gerritConfig;
+    case DataSourceNames.CODE: {
+      const codeConfig = selectedDataSources[sourceName];
+      if (!codeConfig) return null;
+      const { projectList, includeAllProjects } = codeConfig;
 
       return {
-        gerritReportProps: {
+        codeReportProps: {
           searchParams: {
             ...commonParams,
-            project: projectList,
-            includeAllProjects,
+            // Every repository selected reads as no filter at all.
+            repos: includeAllProjects ? undefined : projectList,
           },
         },
       };
@@ -210,11 +210,11 @@ export default function DataSourceReportTabs({ committedSearchParams }) {
         sourceName: DataSourceNames.JIRA,
       },
       {
-        id: "tab-gerrit",
-        label: DataSourceNames.GERRIT,
-        icon: <IconGerrit />,
-        component: GerritReportTable,
-        sourceName: DataSourceNames.GERRIT,
+        id: "tab-code",
+        label: DataSourceNames.CODE,
+        icon: <IconCode />,
+        component: CodeReportTable,
+        sourceName: DataSourceNames.CODE,
       },
       {
         id: "tab-calendar",
@@ -235,7 +235,7 @@ export default function DataSourceReportTabs({ committedSearchParams }) {
 
       if (!selectedSourceData) return false;
 
-      if (sourceName === DataSourceNames.GERRIT) {
+      if (sourceName === DataSourceNames.CODE) {
         return (
           Array.isArray(selectedSourceData.projectList) &&
           selectedSourceData.projectList.length > 0

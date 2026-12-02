@@ -148,6 +148,90 @@ describe("PersonalEditModal Component", () => {
     expect(mockOnClose).toHaveBeenCalled();
   });
 
+  it("sends the GitHub URL only when it was changed", async () => {
+    const user = userEvent.setup();
+    const withGitHub = { ...initialData, github: "https://github.com/johndoe" };
+    const { unmount } = render(
+      <PersonalEditModal
+        isOpen={true}
+        onClose={mockOnClose}
+        initialData={withGitHub}
+        onSave={mockOnSave}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /Save/i }));
+    await waitFor(() => expect(mockOnSave).toHaveBeenCalledTimes(1));
+    expect(mockOnSave.mock.calls[0][0].user).not.toHaveProperty("githubUrl");
+    unmount();
+
+    render(
+      <PersonalEditModal
+        isOpen={true}
+        onClose={mockOnClose}
+        initialData={withGitHub}
+        onSave={mockOnSave}
+      />,
+    );
+    const githubInput = screen.getByLabelText("GitHub");
+    await user.clear(githubInput);
+    await user.type(githubInput, "github.com/janedoe");
+    await user.click(screen.getByRole("button", { name: /Save/i }));
+
+    await waitFor(() => expect(mockOnSave).toHaveBeenCalledTimes(2));
+    expect(mockOnSave.mock.calls[1][0].user.githubUrl).toBe(
+      "github.com/janedoe",
+    );
+  });
+
+  it("sends an empty GitHub URL when the field is cleared", async () => {
+    const user = userEvent.setup();
+    render(
+      <PersonalEditModal
+        isOpen={true}
+        onClose={mockOnClose}
+        initialData={{ ...initialData, github: "https://github.com/johndoe" }}
+        onSave={mockOnSave}
+      />,
+    );
+
+    await user.clear(screen.getByLabelText("GitHub"));
+    await user.click(screen.getByRole("button", { name: /Save/i }));
+
+    await waitFor(() => expect(mockOnSave).toHaveBeenCalled());
+    expect(mockOnSave.mock.calls[0][0].user.githubUrl).toBe("");
+  });
+
+  it("shows the server's message when it refuses the save", async () => {
+    const user = userEvent.setup();
+    mockOnSave.mockRejectedValueOnce({
+      response: {
+        data: {
+          message:
+            "This GitHub account is already linked to another Purrf account.",
+        },
+      },
+    });
+    render(
+      <PersonalEditModal
+        isOpen={true}
+        onClose={mockOnClose}
+        initialData={initialData}
+        onSave={mockOnSave}
+      />,
+    );
+
+    await user.type(screen.getByLabelText("GitHub"), "github.com/taken");
+    await user.click(screen.getByRole("button", { name: /Save/i }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "This GitHub account is already linked to another Purrf account.",
+      ),
+    );
+    expect(mockOnClose).not.toHaveBeenCalled();
+  });
+
   it("shows an error toast and stays open when the save fails", async () => {
     const user = userEvent.setup();
     mockOnSave.mockRejectedValueOnce(new Error("boom"));

@@ -16,7 +16,7 @@ import {
 import { CalendarReportTable } from "@/pages/DataSearch/components/CalendarReportTable";
 import { ChatReportTable } from "@/pages/DataSearch/components/ChatReportTable";
 import JiraReportTable from "@/pages/DataSearch/components/JiraReportTable";
-import GerritReportTable from "@/pages/DataSearch/components/GerritReportTable";
+import CodeReportTable from "@/pages/DataSearch/components/CodeReportTable";
 
 // Mock the child report components
 // We use vi.fn() to allow checking calls and props later.
@@ -44,9 +44,9 @@ vi.mock("@/pages/DataSearch/components/JiraReportTable", () => ({
   )),
 }));
 
-vi.mock("@/pages/DataSearch/components/GerritReportTable", () => ({
+vi.mock("@/pages/DataSearch/components/CodeReportTable", () => ({
   default: vi.fn((props) => (
-    <div data-testid="GerritReportTable-mock">
+    <div data-testid="CodeReportTable-mock">
       {JSON.stringify(props, null, 2)}
     </div>
   )),
@@ -126,7 +126,7 @@ describe("DataSourceReportTabs Component", () => {
       screen.queryByRole("tab", { name: DataSourceNames.CALENDAR }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("tab", { name: DataSourceNames.GERRIT }),
+      screen.queryByRole("tab", { name: DataSourceNames.CODE }),
     ).not.toBeInTheDocument();
 
     // No report tables should be rendered
@@ -140,7 +140,7 @@ describe("DataSourceReportTabs Component", () => {
       screen.queryByTestId("CalendarReportTable-mock"),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByTestId("GerritReportTable-mock"),
+      screen.queryByTestId("CodeReportTable-mock"),
     ).not.toBeInTheDocument();
   });
 
@@ -207,7 +207,7 @@ describe("DataSourceReportTabs Component", () => {
         ],
         [DataSourceNames.JIRA]: ["jira-project-1"],
         [DataSourceNames.CALENDAR]: ["calendar-id-1"],
-        [DataSourceNames.GERRIT]: {
+        [DataSourceNames.CODE]: {
           projectList: ["mock/project-name"],
           includeAllProjects: false,
         },
@@ -229,7 +229,7 @@ describe("DataSourceReportTabs Component", () => {
       screen.getByRole("tab", { name: DataSourceNames.CALENDAR }),
     ).not.toBeDisabled();
     expect(
-      screen.getByRole("tab", { name: DataSourceNames.GERRIT }),
+      screen.getByRole("tab", { name: DataSourceNames.CODE }),
     ).not.toBeDisabled();
 
     // Chat tab should be active by default
@@ -378,6 +378,53 @@ describe("DataSourceReportTabs Component", () => {
     expect(
       screen.queryByTestId("ChatReportTable-mock"),
     ).not.toBeInTheDocument();
+  });
+
+  it("passes the chosen repositories to CodeReportTable, or none when all are chosen", async () => {
+    const codeSearchParams = (codeConfig) => ({
+      ...commonSearchParams,
+      selectedDataSources: { [DataSourceNames.CODE]: codeConfig },
+    });
+
+    render(
+      <DataSourceReportTabs
+        committedSearchParams={codeSearchParams({
+          projectList: ["circlecat/purrf", "purrf/backend"],
+          includeAllProjects: false,
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByRole("tab", { name: DataSourceNames.CODE }),
+    ).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(CodeReportTable).toHaveBeenCalled());
+    expect(CodeReportTable.mock.calls.at(-1)[0]).toEqual({
+      codeReportProps: {
+        searchParams: {
+          ...commonSearchParams,
+          repos: ["circlecat/purrf", "purrf/backend"],
+        },
+      },
+    });
+
+    cleanup();
+    vi.clearAllMocks();
+
+    render(
+      <DataSourceReportTabs
+        committedSearchParams={codeSearchParams({
+          projectList: ["circlecat/purrf", "purrf/backend"],
+          includeAllProjects: true,
+        })}
+      />,
+    );
+
+    await waitFor(() => expect(CodeReportTable).toHaveBeenCalled());
+    const allReposParams =
+      CodeReportTable.mock.calls.at(-1)[0].codeReportProps.searchParams;
+    expect(allReposParams).toEqual(commonSearchParams);
+    expect(allReposParams.repos).toBeUndefined();
   });
 
   it("should disable a tab if its data source is not selected", async () => {

@@ -143,7 +143,7 @@ describe("Dashboard", () => {
       expect(screen.getByTestId("card-Jira-Tickets-(Done)")).toHaveTextContent(
         "15",
       ); // 5+2+8
-      expect(screen.getByTestId("card-Merged-CLs")).toHaveTextContent("35"); // 10+20+5
+      expect(screen.getByTestId("card-Merged-PRs")).toHaveTextContent("35"); // 10+20+5
       expect(screen.getByTestId("card-Merged-LOC")).toHaveTextContent("350"); // 100+200+50
       expect(screen.getByTestId("card-Meeting-Hours")).toHaveTextContent("80"); // 50+20+10
       expect(screen.getByTestId("card-Chat-Messages-Sent")).toHaveTextContent(
@@ -169,7 +169,7 @@ describe("Dashboard", () => {
       const cards = [
         "Members",
         "Jira-Tickets-(Done)",
-        "Merged-CLs",
+        "Merged-PRs",
         "Merged-LOC",
         "Meeting-Hours",
         "Chat-Messages-Sent",
@@ -209,7 +209,7 @@ describe("Dashboard", () => {
     );
     expect(screen.queryByText("test.user1")).not.toBeInTheDocument();
     expect(screen.getByTestId("card-Members")).toHaveTextContent("—");
-    expect(screen.getByTestId("card-Merged-CLs")).toHaveTextContent("—");
+    expect(screen.getByTestId("card-Merged-PRs")).toHaveTextContent("—");
   });
 
   it("falls back to a general message when the server gives none", async () => {
