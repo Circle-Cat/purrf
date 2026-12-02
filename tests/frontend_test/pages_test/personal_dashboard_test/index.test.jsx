@@ -162,6 +162,9 @@ describe("PersonalDashboard", () => {
       expect(MentorshipInfoBanner.mock.calls[0][0].isLoading).toBe(true);
       await waitFor(() => expect(lastBannerProps().isLoading).toBe(false));
       expect(lastBannerProps().isTrainingDone).toBe(true);
+      expect(lastBannerProps().trainingRoles).toEqual([
+        { role: "mentee", isDone: true },
+      ]);
       expect(profileApi.getMyProfile).toHaveBeenCalledWith({
         fields: ["training"],
       });
@@ -196,6 +199,9 @@ describe("PersonalDashboard", () => {
 
       await waitFor(() => expect(lastBannerProps().isLoading).toBe(false));
       expect(lastBannerProps().isTrainingDone).toBe(false);
+      expect(lastBannerProps().trainingRoles).toEqual([
+        { role: "mentor", isDone: false },
+      ]);
     });
 
     it("holds the banner back while the mentorship data is loading", () => {

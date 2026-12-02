@@ -4,7 +4,7 @@ import {
   BannerAction,
   BannerKind,
   BannerTone,
-  StepState,
+  RowState,
   mentorshipBannerState,
 } from "@/pages/PersonalDashboard/utils/mentorshipBannerState";
 
@@ -66,8 +66,13 @@ const ROUNDS = [
 
 const OPEN_NOW = new Date("2027-01-05T15:00:00Z");
 
+// One mentee course unless a test says otherwise, done exactly when
+// isTrainingDone says so -- the page derives the two together.
 const build = (overrides = {}) =>
   mentorshipBannerState({
+    trainingRoles: [
+      { role: "mentee", isDone: Boolean(overrides.isTrainingDone) },
+    ],
     now: OPEN_NOW,
     timezone: TZ,
     regRoundId: REG_ROUND.id,
@@ -83,7 +88,8 @@ const build = (overrides = {}) =>
     ...overrides,
   });
 
-const stepStates = (state) => state.steps?.map((s) => s.state);
+const rowsOf = (state) =>
+  state.rows?.map((r) => [r.key, r.state, r.hint, r.tone]);
 
 describe("mentorshipBannerState", () => {
   describe("no round open", () => {
@@ -92,7 +98,7 @@ describe("mentorshipBannerState", () => {
 
       expect(state.kind).toBe(BannerKind.NO_ROUND);
       expect(state.title).toBe("Mentorship");
-      expect(state.steps).toBeNull();
+      expect(state.rows).toBeNull();
       expect(state.lead).toBe("Next:");
       expect(state.next).toBe(
         "registration for 2027 Summer opens Apr 18. We'll email you when it does.",
@@ -157,40 +163,45 @@ describe("mentorshipBannerState", () => {
   });
 
   describe("registration open, not registered", () => {
-    it("asks for registration by the deadline in the viewer's zone", () => {
+    it("lists Register by the deadline in the viewer's zone, with no box", () => {
       const state = build();
 
       expect(state.kind).toBe(BannerKind.REGISTER);
       expect(state.title).toBe("2027 Spring");
       expect(state.tone).toBe(BannerTone.NORMAL);
-      expect(state.next).toBe("register by Jan 19.");
-      expect(state.action).toBe(BannerAction.REGISTER);
+      expect(state.next).toBeNull();
+      expect(state.action).toBeNull();
       expect(state.showProfileLine).toBe(true);
-      expect(stepStates(state)).toEqual([
-        StepState.CURRENT,
-        StepState.UPCOMING,
-        StepState.UPCOMING,
+      // Training has no due date until a registration stamps one.
+      expect(rowsOf(state)).toEqual([
+        ["register", RowState.TODO, "Register by Jan 19", BannerTone.NORMAL],
+        ["training-mentee", RowState.TODO, null, BannerTone.NORMAL],
       ]);
+      expect(state.rows[1].label).toBe(
+        "Complete the Mentee onboarding training",
+      );
     });
 
     it("is not amber with exactly 3 days left", () => {
       const state = build({ now: new Date("2027-01-17T03:00:00Z") });
 
       expect(state.tone).toBe(BannerTone.NORMAL);
-      expect(state.next).toBe("register by Jan 19.");
+      expect(state.rows[0].hint).toBe("Register by Jan 19");
     });
 
-    it("turns amber with under 3 days left and counts calendar days", () => {
+    it("turns the Register row amber with under 3 days left and counts calendar days", () => {
       const state = build({ now: new Date("2027-01-17T03:01:00Z") });
 
       expect(state.tone).toBe(BannerTone.AMBER);
-      expect(state.next).toBe("register by Jan 19 (in 3 days).");
+      expect(state.rows[0].hint).toBe("Register by Jan 19 (in 3 days)");
+      expect(state.rows[0].tone).toBe(BannerTone.AMBER);
+      expect(state.next).toBeNull();
     });
 
     it("says in 1 day the day before", () => {
       const state = build({ now: new Date("2027-01-19T02:00:00Z") });
 
-      expect(state.next).toBe("register by Jan 19 (in 1 day).");
+      expect(state.rows[0].hint).toBe("Register by Jan 19 (in 1 day)");
     });
 
     it("says today on the deadline's own day in the viewer's zone", () => {
@@ -198,28 +209,46 @@ describe("mentorshipBannerState", () => {
       const state = build({ now: new Date("2027-01-19T15:00:00Z") });
 
       expect(state.tone).toBe(BannerTone.AMBER);
-      expect(state.next).toBe("register by Jan 19 (today).");
+      expect(state.rows[0].hint).toBe("Register by Jan 19 (today)");
     });
 
-    it("ticks training done before registering while Register stays current", () => {
+    it("ticks training done before registering", () => {
       const state = build({ isTrainingDone: true });
 
-      expect(stepStates(state)).toEqual([
-        StepState.CURRENT,
-        StepState.DONE,
-        StepState.UPCOMING,
+      expect(rowsOf(state)).toEqual([
+        ["register", RowState.TODO, "Register by Jan 19", BannerTone.NORMAL],
+        ["training-mentee", RowState.DONE, "Done", BannerTone.NORMAL],
       ]);
+      expect(state.next).toBeNull();
+    });
+
+    it("lists one training row per admitted role, each ticked on its own", () => {
+      const state = build({
+        trainingRoles: [
+          { role: "mentor", isDone: true },
+          { role: "mentee", isDone: false },
+        ],
+      });
+
+      expect(rowsOf(state)).toEqual([
+        ["register", RowState.TODO, "Register by Jan 19", BannerTone.NORMAL],
+        ["training-mentor", RowState.DONE, "Done", BannerTone.NORMAL],
+        ["training-mentee", RowState.TODO, null, BannerTone.NORMAL],
+      ]);
+      expect(state.rows[1].label).toBe(
+        "Complete the Mentor onboarding training",
+      );
     });
 
     it("falls back to the round's onboarding deadline", () => {
       const state = build({ registrationDeadlineAt: null });
 
-      expect(state.next).toBe("register by Jan 19.");
+      expect(state.rows[0].hint).toBe("Register by Jan 19");
     });
   });
 
   describe("registration closed, not registered", () => {
-    it("marks Register missed and offers nothing", () => {
+    it("strikes Register and keeps training open", () => {
       const state = build({
         now: new Date("2027-01-25T00:00:00Z"),
         isRegistrationOpen: false,
@@ -233,10 +262,11 @@ describe("mentorshipBannerState", () => {
       );
       expect(state.action).toBeNull();
       expect(state.showProfileLine).toBe(false);
-      expect(stepStates(state)).toEqual([
-        StepState.FAILED,
-        StepState.UPCOMING,
-        StepState.UPCOMING,
+      // A finished course still counts next round, so training keeps its
+      // row, with no due date.
+      expect(rowsOf(state)).toEqual([
+        ["register", RowState.MISSED, "Registration closed", BannerTone.MUTED],
+        ["training-mentee", RowState.TODO, null, BannerTone.NORMAL],
       ]);
     });
   });
@@ -244,34 +274,36 @@ describe("mentorshipBannerState", () => {
   describe("registered, training not done", () => {
     const registered = { isRegistered: true };
 
-    it("points at training by the deadline", () => {
+    it("puts the due date on the training row, with no box", () => {
       const state = build(registered);
 
       expect(state.kind).toBe(BannerKind.TRAINING);
       expect(state.tone).toBe(BannerTone.NORMAL);
-      expect(state.next).toBe("finish your onboarding training by Jan 19.");
-      expect(state.action).toBe(BannerAction.TRAINING);
+      expect(state.next).toBeNull();
+      expect(state.action).toBeNull();
       expect(state.showProfileLine).toBe(true);
-      expect(stepStates(state)).toEqual([
-        StepState.DONE,
-        StepState.CURRENT,
-        StepState.UPCOMING,
+      expect(rowsOf(state)).toEqual([
+        ["register", RowState.DONE, "Registered", BannerTone.NORMAL],
+        ["training-mentee", RowState.TODO, "Due Jan 19", BannerTone.NORMAL],
       ]);
     });
 
-    it("turns amber within 3 days", () => {
+    it("turns amber within 3 days and warns in the box", () => {
       const state = build({
         ...registered,
         now: new Date("2027-01-18T12:00:00Z"),
       });
 
       expect(state.tone).toBe(BannerTone.AMBER);
+      expect(state.rows[1].hint).toBe("Due Jan 19 (in 1 day)");
+      expect(state.rows[1].tone).toBe(BannerTone.AMBER);
+      expect(state.lead).toBeNull();
       expect(state.next).toBe(
-        "finish your onboarding training by Jan 19 (in 1 day).",
+        "Finish your training before matching, or you can't be matched this round.",
       );
     });
 
-    it("stays on the training step once registration has closed", () => {
+    it("stays on training once registration has closed", () => {
       const state = build({
         ...registered,
         isRegistrationOpen: false,
@@ -279,9 +311,7 @@ describe("mentorshipBannerState", () => {
       });
 
       expect(state.kind).toBe(BannerKind.TRAINING);
-      expect(state.next).toBe(
-        "finish your onboarding training by Jan 19 (today).",
-      );
+      expect(state.rows[1].hint).toBe("Due Jan 19 (today)");
     });
 
     it("is overdue after the deadline and names the matching date", () => {
@@ -297,8 +327,14 @@ describe("mentorshipBannerState", () => {
       expect(state.next).toBe(
         "your onboarding training was due Jan 19. Finish it before matches are made on Feb 12, or you can't be matched this round.",
       );
-      expect(state.action).toBe(BannerAction.TRAINING);
+      expect(state.action).toBeNull();
       expect(state.showProfileLine).toBe(true);
+      expect(rowsOf(state)[1]).toEqual([
+        "training-mentee",
+        RowState.TODO,
+        "Was due Jan 19",
+        BannerTone.AMBER,
+      ]);
     });
 
     it("is overdue without a matching date when the round has none", () => {
@@ -316,18 +352,18 @@ describe("mentorshipBannerState", () => {
   });
 
   describe("registered and trained, before matches", () => {
-    it("names the announcement date", () => {
+    it("says all set and names the announcement date", () => {
       const state = build({ isRegistered: true, isTrainingDone: true });
 
       expect(state.kind).toBe(BannerKind.AWAITING_MATCHES);
       expect(state.tone).toBe(BannerTone.NORMAL);
-      expect(state.next).toBe("matches are announced Feb 12.");
+      expect(state.lead).toBeNull();
+      expect(state.next).toBe("You're all set. Matches are announced Feb 12.");
       expect(state.action).toBeNull();
       expect(state.showProfileLine).toBe(true);
-      expect(stepStates(state)).toEqual([
-        StepState.DONE,
-        StepState.DONE,
-        StepState.CURRENT,
+      expect(rowsOf(state)).toEqual([
+        ["register", RowState.DONE, "Registered", BannerTone.NORMAL],
+        ["training-mentee", RowState.DONE, "Done", BannerTone.NORMAL],
       ]);
     });
 
@@ -338,7 +374,9 @@ describe("mentorshipBannerState", () => {
         regTimeline: { ...REG_ROUND.timeline, matchNotificationAt: null },
       });
 
-      expect(state.next).toBe("matches will be announced soon.");
+      expect(state.next).toBe(
+        "You're all set. Matches will be announced soon.",
+      );
     });
   });
 
@@ -351,11 +389,11 @@ describe("mentorshipBannerState", () => {
       canViewMatch: true,
     };
 
-    it("points a matched viewer at the result with no bar", () => {
+    it("points a matched viewer at the result with no checklist", () => {
       const state = build({ ...announced, matchStatus: "matched" });
 
       expect(state.kind).toBe(BannerKind.MATCHED);
-      expect(state.steps).toBeNull();
+      expect(state.rows).toBeNull();
       expect(state.next).toBe(
         "see who you're matched with. Your meetings for this round are in Mentorship Participation below.",
       );
@@ -367,7 +405,7 @@ describe("mentorshipBannerState", () => {
       const state = build({ ...announced, matchStatus: "unmatched" });
 
       expect(state.kind).toBe(BannerKind.UNMATCHED);
-      expect(state.steps).toBeNull();
+      expect(state.rows).toBeNull();
       expect(state.tone).toBe(BannerTone.MUTED);
       expect(state.lead).toBeNull();
       expect(state.next).toBe(
@@ -385,7 +423,7 @@ describe("mentorshipBannerState", () => {
 
     /** Asserts the shape every finished status shares. */
     const expectFinished = (state) => {
-      expect(state.steps).toBeNull();
+      expect(state.rows).toBeNull();
       expect(state.tone).toBe(BannerTone.MUTED);
       expect(state.lead).toBeNull();
       expect(state.action).toBeNull();
@@ -519,7 +557,7 @@ describe("mentorshipBannerState", () => {
       const state = build({ isRegistered: true, matchStatus: "rejected" });
 
       expect(state.kind).toBe(BannerKind.NOT_TAKING_PART);
-      expect(state.steps).toBeNull();
+      expect(state.rows).toBeNull();
       expect(state.action).toBeNull();
       expect(state.showProfileLine).toBe(false);
       expect(state.showRegistrationEntry).toBe(false);

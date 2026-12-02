@@ -23,8 +23,6 @@ export const BannerKind = Object.freeze({
 });
 
 export const BannerAction = Object.freeze({
-  REGISTER: "register",
-  TRAINING: "training",
   MATCH_RESULT: "matchResult",
 });
 
@@ -34,11 +32,15 @@ export const BannerTone = Object.freeze({
   MUTED: "muted",
 });
 
-export const StepState = Object.freeze({
+export const RowKind = Object.freeze({
+  REGISTER: "register",
+  TRAINING: "training",
+});
+
+export const RowState = Object.freeze({
   DONE: "done",
-  CURRENT: "current",
-  FAILED: "failed",
-  UPCOMING: "upcoming",
+  TODO: "todo",
+  MISSED: "missed",
 });
 
 const toTime = (iso) => {
@@ -77,30 +79,39 @@ const findNextRound = (rounds, nowMs) =>
         toTime(b.timeline.promotionStartAt),
     )[0] ?? null;
 
-const buildSteps = ({ registerState, isRegistered, isTrainingDone }) => {
-  const steps = [
-    {
-      key: "register",
-      label: COPY.steps.register,
-      state: registerState ?? (isRegistered ? StepState.DONE : null),
-    },
-    {
-      key: "training",
-      label: COPY.steps.training,
-      state: isTrainingDone ? StepState.DONE : null,
-    },
-    { key: "matching", label: COPY.steps.matching, state: null },
-  ];
-  const hasFailed = steps.some((s) => s.state === StepState.FAILED);
-  let currentAssigned = hasFailed;
-  return steps.map((step) => {
-    if (step.state) return step;
-    if (!currentAssigned) {
-      currentAssigned = true;
-      return { ...step, state: StepState.CURRENT };
-    }
-    return { ...step, state: StepState.UPCOMING };
-  });
+/**
+ * The checklist: a Register row, then one training row per role whose
+ * onboarding course counts. The rows are independent; any can be done
+ * first. `hint` is the line under an open row, or the word on the right of
+ * a done one.
+ */
+const buildRows = ({
+  register,
+  trainingRoles,
+  trainingHint = null,
+  trainingTone = BannerTone.NORMAL,
+}) => [
+  {
+    key: "register",
+    kind: RowKind.REGISTER,
+    label: COPY.rows.register,
+    ...register,
+  },
+  ...trainingRoles.map(({ role, isDone }) => ({
+    key: `training-${role}`,
+    kind: RowKind.TRAINING,
+    role,
+    label: COPY.rows.training(role),
+    state: isDone ? RowState.DONE : RowState.TODO,
+    hint: isDone ? COPY.rows.done : trainingHint,
+    tone: isDone ? BannerTone.NORMAL : trainingTone,
+  })),
+];
+
+const REGISTERED = {
+  state: RowState.DONE,
+  hint: COPY.rows.registered,
+  tone: BannerTone.NORMAL,
 };
 
 const noRound = ({ rounds, nowMs, tz }) => {
@@ -108,7 +119,7 @@ const noRound = ({ rounds, nowMs, tz }) => {
   return {
     kind: BannerKind.NO_ROUND,
     title: COPY.fallbackTitle,
-    steps: null,
+    rows: null,
     tone: BannerTone.NORMAL,
     lead: COPY.leadNext,
     next: next
@@ -139,7 +150,11 @@ const noRound = ({ rounds, nowMs, tz }) => {
  *   registration and onboarding training.
  * @param {boolean} params.isRegistered - Whether the viewer registered.
  * @param {boolean} params.isTrainingDone - Whether their onboarding training
- *   is done.
+ *   is done, for every role in `trainingRoles`.
+ * @param {Array<{role: "mentor"|"mentee", isDone: boolean}>} [params.trainingRoles] -
+ *   The roles whose onboarding course counts: the registered role, or every
+ *   role the viewer was admitted as before they register. One training row
+ *   each.
  * @param {boolean} params.canViewMatch - Whether matches are viewable now.
  * @param {string|null} params.matchStatus - The viewer's match status.
  * @param {Array<{isActive?: boolean|null}>} [params.partners] - The viewer's
@@ -148,10 +163,11 @@ const noRound = ({ rounds, nowMs, tz }) => {
  * @returns {{
  *   kind: string,
  *   title: string,
- *   steps: Array<{key: string, label: string, state: string}>|null,
+ *   rows: Array<{key: string, kind: string, role?: string, label: string,
+ *     state: string, hint: string|null, tone: string}>|null,
  *   tone: string,
  *   lead: string|null,
- *   next: string,
+ *   next: string|null,
  *   action: string|null,
  *   showProfileLine: boolean,
  *   showRegistrationEntry: boolean,
@@ -167,6 +183,7 @@ export function mentorshipBannerState({
   registrationDeadlineAt,
   isRegistered,
   isTrainingDone,
+  trainingRoles = [],
   canViewMatch,
   matchStatus,
   partners = [],
@@ -215,7 +232,7 @@ export function mentorshipBannerState({
   const finished = (kind, next) => ({
     ...base,
     kind,
-    steps: null,
+    rows: null,
     tone: BannerTone.MUTED,
     lead: null,
     next,
@@ -226,30 +243,41 @@ export function mentorshipBannerState({
     finished(BannerKind.NOT_TAKING_PART, COPY.notTakingPart(title));
   const withdrawn = () => finished(BannerKind.WITHDRAWN, COPY.withdrawn(title));
 
+  // Only once every row is done does the card say when matches come out.
   const awaitingMatches = () => ({
     ...base,
     kind: BannerKind.AWAITING_MATCHES,
-    steps: buildSteps({ isRegistered, isTrainingDone }),
+    rows: buildRows({ register: REGISTERED, trainingRoles }),
     tone: BannerTone.NORMAL,
+    lead: null,
     next:
       matchAtIso && !matchDatePassed
-        ? COPY.matchesAnnouncedOn(formatDay(matchAtIso, tz))
-        : COPY.matchesAnnouncedSoon,
+        ? COPY.allSetMatchesOn(formatDay(matchAtIso, tz))
+        : COPY.allSetMatchesSoon,
   });
 
   if (!isRegistered) {
     if (isRegistrationOpen) {
+      // Training has no due date until a registration stamps one.
+      const tone = isDueSoon ? BannerTone.AMBER : BannerTone.NORMAL;
       return {
         ...base,
         kind: BannerKind.REGISTER,
-        steps: buildSteps({ isRegistered, isTrainingDone }),
-        tone: isDueSoon ? BannerTone.AMBER : BannerTone.NORMAL,
-        next: !deadlineDay
-          ? COPY.registerNoDate
-          : isDueSoon
-            ? COPY.registerBySoon(deadlineDay, inDays())
-            : COPY.registerBy(deadlineDay),
-        action: BannerAction.REGISTER,
+        rows: buildRows({
+          register: {
+            state: RowState.TODO,
+            hint: !deadlineDay
+              ? null
+              : isDueSoon
+                ? COPY.rows.registerBySoon(deadlineDay, inDays())
+                : COPY.rows.registerBy(deadlineDay),
+            tone,
+          },
+          trainingRoles,
+        }),
+        tone,
+        lead: null,
+        next: null,
       };
     }
     if (canViewMatch || matchDatePassed) {
@@ -258,10 +286,15 @@ export function mentorshipBannerState({
     return {
       ...base,
       kind: BannerKind.REGISTRATION_CLOSED,
-      steps: buildSteps({
-        registerState: StepState.FAILED,
-        isRegistered,
-        isTrainingDone,
+      // Training keeps its button: a finished course still counts next
+      // round.
+      rows: buildRows({
+        register: {
+          state: RowState.MISSED,
+          hint: COPY.rows.registrationClosed,
+          tone: BannerTone.MUTED,
+        },
+        trainingRoles,
       }),
       tone: BannerTone.MUTED,
       lead: null,
@@ -287,7 +320,7 @@ export function mentorshipBannerState({
       return {
         ...base,
         kind: BannerKind.MATCHED,
-        steps: null,
+        rows: null,
         tone: BannerTone.NORMAL,
         next: COPY.matched,
         action: BannerAction.MATCH_RESULT,
@@ -302,7 +335,7 @@ export function mentorshipBannerState({
       return {
         ...base,
         kind: BannerKind.UNMATCHED,
-        steps: null,
+        rows: null,
         tone: BannerTone.MUTED,
         lead: null,
         next: COPY.unmatched,
@@ -348,33 +381,43 @@ export function mentorshipBannerState({
     return awaitingMatches();
   }
 
-  const steps = buildSteps({ isRegistered, isTrainingDone });
-
   if (deadlineMs !== null && nowMs >= deadlineMs) {
     return {
       ...base,
       kind: BannerKind.TRAINING_OVERDUE,
-      steps,
+      rows: buildRows({
+        register: REGISTERED,
+        trainingRoles,
+        trainingHint: COPY.rows.trainingWasDue(deadlineDay),
+        trainingTone: BannerTone.AMBER,
+      }),
       tone: BannerTone.AMBER,
       lead: COPY.leadOverdue,
       next: COPY.trainingOverdue(
         deadlineDay,
         matchAtIso ? formatDay(matchAtIso, tz) : null,
       ),
-      action: BannerAction.TRAINING,
     };
   }
 
+  // The row carries the due date; the box below speaks up only when it is
+  // close.
+  const tone = isDueSoon ? BannerTone.AMBER : BannerTone.NORMAL;
   return {
     ...base,
     kind: BannerKind.TRAINING,
-    steps,
-    tone: isDueSoon ? BannerTone.AMBER : BannerTone.NORMAL,
-    next: !deadlineDay
-      ? COPY.trainingNoDate
-      : isDueSoon
-        ? COPY.trainingBySoon(deadlineDay, inDays())
-        : COPY.trainingBy(deadlineDay),
-    action: BannerAction.TRAINING,
+    rows: buildRows({
+      register: REGISTERED,
+      trainingRoles,
+      trainingHint: !deadlineDay
+        ? null
+        : isDueSoon
+          ? COPY.rows.trainingDueSoon(deadlineDay, inDays())
+          : COPY.rows.trainingDue(deadlineDay),
+      trainingTone: tone,
+    }),
+    tone,
+    lead: null,
+    next: isDueSoon ? COPY.trainingDueSoonWarning : null,
   };
 }
