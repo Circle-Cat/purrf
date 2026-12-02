@@ -13,10 +13,10 @@ from backend.common.github_client import Activity, Actor, PullActivity
 from backend.repository.code_weekly_stats_repository import CodeWeekCounts
 
 UTC = timezone.utc
-AUTHOR = Actor(146617342, "Yanpei-Wang", False)
-REVIEWER = Actor(189329286, "wy0464", False)
-OTHER = Actor(203829070, "missying112", False)
-BOT = Actor(293028553, "purrf-bot", True)
+AUTHOR = Actor(1001, "author-one", False)
+REVIEWER = Actor(1002, "reviewer-two", False)
+OTHER = Actor(1003, "other-three", False)
+BOT = Actor(1009, "helper-bot", True)
 # Mondays.
 W1 = date(2026, 11, 2)
 W2 = date(2026, 11, 9)
