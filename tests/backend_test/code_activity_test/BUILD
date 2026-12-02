@@ -47,3 +47,11 @@ py_test(
         "//backend/common:permissions",
     ],
 )
+
+py_test(
+    name = "github_identity_service_test",
+    srcs = ["github_identity_service_test.py"],
+    deps = [
+        "//backend/code_activity:github_identity_service",
+    ],
+)
