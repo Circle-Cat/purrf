@@ -21,7 +21,6 @@ from backend.common.constants import (
     EXPIRATION_REMINDER_EVENT,
 )
 from backend.internal_activity_service.activity_query_cache import (
-    GERRIT_STATS_QUERY,
     GOOGLE_CHAT_COUNT_QUERY,
     MICROSOFT_CHAT_COUNT_QUERY,
     SUMMARY_QUERY,
@@ -234,7 +233,7 @@ class PubSubPushService:
             authorization,
             envelope,
             self._process_gerrit,
-            {GERRIT_STATS_QUERY, SUMMARY_QUERY},
+            {SUMMARY_QUERY},
             # Gerrit stats are stored per week, and a range that ended earlier
             # this week reads the same bucket this event just changed.
             clears_past_ranges=True,

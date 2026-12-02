@@ -10,7 +10,6 @@ from backend.common.constants import (
 )
 from backend.internal_activity_service.activity_query_cache import (
     ActivityQueryCache,
-    GERRIT_STATS_QUERY,
     GOOGLE_CHAT_COUNT_QUERY,
     MICROSOFT_CHAT_COUNT_QUERY,
     SUMMARY_QUERY,
@@ -240,18 +239,13 @@ class PubSubPushServiceTest(unittest.IsolatedAsyncioTestCase):
                 self.activity_query_cache.clear_current.assert_called_once_with(methods)
                 self.activity_query_cache.clear_methods.assert_not_called()
 
-    async def test_applied_gerrit_push_drops_every_cached_gerrit_and_summary_result(
-        self,
-    ):
+    async def test_applied_gerrit_push_drops_every_cached_summary_result(self):
         outcome = await self.service.receive_gerrit(
             _BEARER, _envelope({"type": "change-merged"})
         )
 
         self.assertEqual(outcome, PubSubPushOutcome.ACK)
-        self.activity_query_cache.clear_methods.assert_called_once_with({
-            GERRIT_STATS_QUERY,
-            SUMMARY_QUERY,
-        })
+        self.activity_query_cache.clear_methods.assert_called_once_with({SUMMARY_QUERY})
         self.activity_query_cache.clear_current.assert_not_called()
 
     async def test_gerrit_push_drops_past_ranges_but_chat_push_keeps_them(self):
@@ -265,7 +259,7 @@ class PubSubPushServiceTest(unittest.IsolatedAsyncioTestCase):
         )
         service = self._service(frozenset({"111-pusher"}))
         cache = self.activity_query_cache
-        for method in (GERRIT_STATS_QUERY, SUMMARY_QUERY, GOOGLE_CHAT_COUNT_QUERY):
+        for method in (SUMMARY_QUERY, GOOGLE_CHAT_COUNT_QUERY):
             cache.get_or_compute(method, ("past",), yesterday_end, lambda: "old")
             cache.get_or_compute(method, ("today",), today_end, lambda: "old")
 
@@ -278,23 +272,15 @@ class PubSubPushServiceTest(unittest.IsolatedAsyncioTestCase):
             ),
             "old",
         )
-        self.assertEqual(
-            cache.get_or_compute(
-                GERRIT_STATS_QUERY, ("past",), yesterday_end, lambda: "new"
-            ),
-            "old",
-        )
 
         await service.receive_gerrit(_BEARER, _envelope({"type": "change-merged"}))
 
-        for method in (GERRIT_STATS_QUERY, SUMMARY_QUERY):
-            with self.subTest(method=method):
-                self.assertEqual(
-                    cache.get_or_compute(
-                        method, ("past",), yesterday_end, lambda: "new"
-                    ),
-                    "new",
-                )
+        self.assertEqual(
+            cache.get_or_compute(
+                SUMMARY_QUERY, ("past",), yesterday_end, lambda: "new"
+            ),
+            "new",
+        )
         self.assertEqual(
             cache.get_or_compute(
                 GOOGLE_CHAT_COUNT_QUERY, ("past",), yesterday_end, lambda: "new"

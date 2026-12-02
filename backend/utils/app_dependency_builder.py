@@ -58,9 +58,6 @@ from backend.internal_activity_service.microsoft_chat_analytics_service import (
 from backend.internal_activity_service.microsoft_meeting_chat_topic_cache_service import (
     MicrosoftMeetingChatTopicCacheService,
 )
-from backend.internal_activity_service.gerrit_analytics_service import (
-    GerritAnalyticsService,
-)
 from backend.historical_data.microsoft_chat_history_sync_service import (
     MicrosoftChatHistorySyncService,
 )
@@ -636,15 +633,6 @@ class AppDependencyBuilder:
             ldap_service=self.ldap_service,
             activity_query_cache=self.activity_query_cache,
         )
-        self.gerrit_analytics_service = GerritAnalyticsService(
-            logger=self.logger,
-            redis_client=self.redis_client,
-            retry_utils=self.retry_utils,
-            ldap_service=self.ldap_service,
-            date_time_util=self.date_time_util,
-            gerrit_client=self.gerrit_client,
-            activity_query_cache=self.activity_query_cache,
-        )
         self.google_chat_analytics_service = GoogleChatAnalyticsService(
             logger=self.logger,
             redis_client=self.redis_client,
@@ -671,7 +659,6 @@ class AppDependencyBuilder:
             microsoft_chat_analytics_service=self.microsoft_chat_analytics_service,
             google_calendar_analytics_service=self.google_calendar_analytics_service,
             google_chat_analytics_service=self.google_chat_analytics_service,
-            gerrit_analytics_service=self.gerrit_analytics_service,
             jira_analytics_service=self.jira_analytics_service,
             code_activity_service=self.code_activity_service,
             date_time_util=self.date_time_util,
@@ -685,7 +672,6 @@ class AppDependencyBuilder:
             jira_analytics_service=self.jira_analytics_service,
             google_calendar_analytics_service=self.google_calendar_analytics_service,
             date_time_util=self.date_time_util,
-            gerrit_analytics_service=self.gerrit_analytics_service,
             google_chat_analytics_service=self.google_chat_analytics_service,
             summary_service=self.summary_service,
             launchdarkly_service=self.launchdarkly_service,

@@ -14,7 +14,6 @@ class SummaryService:
         microsoft_chat_analytics_service,
         google_calendar_analytics_service,
         google_chat_analytics_service,
-        gerrit_analytics_service,
         jira_analytics_service,
         code_activity_service,
         date_time_util,
@@ -30,7 +29,6 @@ class SummaryService:
             google_calendar_analytics_service: GoogleCalendarAnalyticsService instance.
             google_chat_analytics_service: GoogleChatAnalyticsService instance.
             date_time_util: DateTimeUtil instance.
-            gerrit_analytics_service: GerritAnalyticsService instance.
             code_activity_service: CodeActivityService, for merged pull requests
                 and lines, Gerrit and GitHub together.
             date_time_util: DateTimeUtil instance.
@@ -41,7 +39,6 @@ class SummaryService:
         self.microsoft_chat_analytics_service = microsoft_chat_analytics_service
         self.google_calendar_analytics_service = google_calendar_analytics_service
         self.google_chat_analytics_service = google_chat_analytics_service
-        self.gerrit_analytics_service = gerrit_analytics_service
         self.jira_analytics_service = jira_analytics_service
         self.code_activity_service = code_activity_service
         self.date_time_util = date_time_util
