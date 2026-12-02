@@ -402,7 +402,7 @@ class InternalActivityController:
 
     async def get_summary(self, body: SummaryRequest):
         """API endpoint to retrieve the summary on the dashboard."""
-        summary_data = self.summary_service.get_summary(
+        summary_data = await self.summary_service.get_summary(
             body.startDate, body.endDate, body.groups, body.includeTerminated
         )
         return api_response(

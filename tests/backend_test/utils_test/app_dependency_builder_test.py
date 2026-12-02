@@ -475,6 +475,7 @@ class TestAppDependencyBuilder(TestCase):
             google_chat_analytics_service=mock_google_chat_analytics_service_cls.return_value,
             gerrit_analytics_service=mock_gerrit_analytics_service_cls.return_value,
             jira_analytics_service=mock_jira_analytics_service_cls.return_value,
+            code_activity_service=ANY,
             date_time_util=mock_date_time_util_cls.return_value,
             user_emails_repository=mock_user_emails_repo_cls.return_value,
             activity_query_cache=activity_query_cache,
