@@ -4,6 +4,7 @@ import {
   ONBOARDING_TRAINING_CATEGORIES,
   isIncompleteOnboarding,
   isOnboardingDoneForRoles,
+  onboardingStatusByRole,
 } from "@/utils/training";
 
 describe("isIncompleteOnboarding", () => {
@@ -73,5 +74,29 @@ describe("isOnboardingDoneForRoles", () => {
 
   it("is false with no roles", () => {
     expect(isOnboardingDoneForRoles(rows, [])).toBe(false);
+  });
+});
+
+describe("onboardingStatusByRole", () => {
+  const rows = [
+    { id: 1, category: "mentorship_mentor_onboarding", status: "in_progress" },
+    { id: 2, category: "mentorship_mentee_onboarding", status: "done" },
+  ];
+
+  it("reports each role on its own, in the order given", () => {
+    expect(onboardingStatusByRole(rows, ["mentor", "mentee"])).toEqual([
+      { role: "mentor", isDone: false },
+      { role: "mentee", isDone: true },
+    ]);
+  });
+
+  it("counts a role with no onboarding row as not done", () => {
+    expect(onboardingStatusByRole([rows[1]], ["mentor"])).toEqual([
+      { role: "mentor", isDone: false },
+    ]);
+  });
+
+  it("is empty with no roles", () => {
+    expect(onboardingStatusByRole(rows, [])).toEqual([]);
   });
 });
