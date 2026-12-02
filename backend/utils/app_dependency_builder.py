@@ -1008,6 +1008,7 @@ class AppDependencyBuilder:
             command_service=self.profile_command_service,
             users_repository=self.users_repository,
             github_identity_service=self.github_identity_service,
+            internal_onboarding_training_service=self.internal_onboarding_training_service,
         )
         self.profile_controller = ProfileController(
             profile_service=self.profile_service,

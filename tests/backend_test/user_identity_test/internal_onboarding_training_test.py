@@ -119,6 +119,21 @@ class TestInternalOnboardingTrainingService(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(self.service.is_intern("ada"))
 
+    async def test_is_intern_address_looks_up_the_local_part(self):
+        self.redis.hexists = MagicMock(return_value=True)
+
+        self.assertTrue(self.service.is_intern_address("kit.example@u.circlecat.org"))
+        self.redis.hexists.assert_called_once_with(_INTERNS_KEY, "kit.example")
+
+    async def test_is_intern_address_skips_a_non_company_address(self):
+        """A personal address shares no ldap with the snapshot, even when its
+        local part happens to match one."""
+        self.redis.hexists = MagicMock(return_value=True)
+
+        self.assertFalse(self.service.is_intern_address("kit.example@gmail.com"))
+        self.assertFalse(self.service.is_intern_address(None))
+        self.redis.hexists.assert_not_called()
+
     async def test_does_not_commit(self):
         """The caller owns the transaction, so the training rows and the
         is_internal flag stand or fall together."""

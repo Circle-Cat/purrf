@@ -340,3 +340,4 @@ class ProfileField(Enum):
     TRAINING = "training"
     WORK_HISTORY = "workHistory"
     EDUCATION = "education"
+    IS_INTERN = "isIntern"
