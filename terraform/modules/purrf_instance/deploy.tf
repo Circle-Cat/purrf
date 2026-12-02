@@ -85,6 +85,12 @@ resource "kubernetes_secret" "purrf_app" {
     # in that Kit account.
     KIT_API_KEY = var.kit_api_key
 
+    # GitHub App for code activity. The backend leaves GitHub sync off when
+    # any of the three is empty, so an environment without an App boots fine.
+    GITHUB_APP_ID              = var.github_app_id
+    GITHUB_APP_INSTALLATION_ID = var.github_app_installation_id
+    GITHUB_APP_PRIVATE_KEY     = var.github_app_private_key
+
     # Where notification messages are published. The full
     # projects/<project>/topics/<topic> path, not the bare name, because that
     # is what the publisher takes. The backend refuses to start without it, so
