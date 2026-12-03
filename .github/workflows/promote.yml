@@ -212,12 +212,36 @@ jobs:
           fi
 
           git checkout -b "$BRANCH" "origin/$TARGET"
+          # What the loop below leaves out, listed in the PR body.
+          : > left_out.md
           for sha in $picks; do
-            if ! git cherry-pick -x "$sha"; then
-              git cherry-pick --abort
-              echo "::error::Cherry-pick of $sha conflicts on $TARGET. Either include the commits it depends on, or create the promotion branch locally, resolve, and push."
-              exit 1
+            if git cherry-pick -x "$sha"; then
+              continue
             fi
+            # A change to a values file the target branch does not have (prod
+            # has no values-test.yaml) conflicts as modify/delete. Leave those
+            # files out: no environment reads them from this branch. Any other
+            # conflict still stops the promotion.
+            unmerged=$(git diff --name-only --diff-filter=U)
+            absent=$(git status --porcelain | awk '$1 == "DU" { print $2 }')
+            if [ -n "$unmerged" ] && [ "$unmerged" = "$absent" ] \
+               && ! printf '%s\n' "$absent" | grep -qvE '^helm/purrf/values-[a-z]+\.yaml$'; then
+              git rm -q -- $absent
+              files=$(printf '`%s` ' $absent)
+              if git diff --cached --quiet; then
+                echo "Skipping $(git log -1 --format='%h %s' "$sha"): it only changes $(echo $absent), which $TARGET does not have."
+                echo "- $(git log -1 --format='%h %s' "$sha"): skipped, it only changes ${files% }" >> left_out.md
+                git cherry-pick --skip
+              else
+                echo "Leaving $(echo $absent), which $TARGET does not have, out of $(git log -1 --format='%h %s' "$sha")."
+                echo "- $(git log -1 --format='%h %s' "$sha"): promoted without ${files% }" >> left_out.md
+                git -c core.editor=true cherry-pick --continue
+              fi
+              continue
+            fi
+            git cherry-pick --abort
+            echo "::error::Cherry-pick of $sha conflicts on $TARGET. Either include the commits it depends on, or create the promotion branch locally, resolve, and push."
+            exit 1
           done
 
           # Prod: pin the reused, staging-tested image into values-prod.yaml and
@@ -277,6 +301,12 @@ jobs:
               fi
               echo "$line"
             done
+            if [ -s left_out.md ]; then
+              echo
+              echo "Left out, because \`$TARGET\` does not have these files:"
+              echo
+              cat left_out.md
+            fi
             echo
             echo "Created by promote.yml run ${{ github.run_id }}. Merge with a merge commit (never squash/rebase)."
           } > pr_body.md
