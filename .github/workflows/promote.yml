@@ -188,14 +188,18 @@ jobs:
           fi
 
           # Drop env-local image-pin commits: a single commit touching only some
-          # helm/purrf/values-*.yaml. They are created in-branch by the deploy
-          # workflows (no cherry-pick trailer), are specific to one environment,
-          # and would be rejected by promotion-guard on the target.
+          # helm/purrf/values-*.yaml, with the subject the deploy workflows give
+          # it ("chore(<env>): pin image to ..."). Each pins one environment's
+          # image and means nothing on another branch. Any other change to a
+          # values file, such as a test-only cronjob list, is promoted like
+          # code, so every branch's copy of that file keeps up with main and
+          # later commits touching it still apply.
           picks=""
           for sha in $candidates; do
             changed=$(git diff-tree --no-commit-id --name-only -r "$sha")
             if [ "$(printf '%s\n' "$changed" | grep -c .)" -eq 1 ] \
-               && printf '%s\n' "$changed" | grep -qE '^helm/purrf/values-[a-z]+\.yaml$'; then
+               && printf '%s\n' "$changed" | grep -qE '^helm/purrf/values-[a-z]+\.yaml$' \
+               && git log -1 --format=%s "$sha" | grep -qE '^chore\([a-z]+\): pin image to '; then
               echo "Skipping env image-pin commit: $(git log -1 --format='%h %s' "$sha")"
               continue
             fi

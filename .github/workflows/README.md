@@ -90,8 +90,11 @@ Run **Promote** (Actions → Promote → Run workflow):
 
 It cherry-picks the code oldest-first with `-x` (appending the
 `(cherry picked from commit <sha>)` trailer) onto `promote/staging-<run_id>`,
-**skipping env image-pin commits** (a commit touching only some
-`values-*.yaml`), and opens a PR. On the PR, `promotion-guard` (every code
+**skipping env image-pin commits** (a commit touching only one
+`values-*.yaml`, with the deploy workflows' `chore(<env>): pin image to ...`
+subject), and opens a PR. Other changes to a values file, such as test-only
+cronjob lists, are promoted like code, so every branch's copy keeps up with
+`main`. On the PR, `promotion-guard` (every code
 commit has a trailer tracing to `main`) and `lint-and-test` run. Review and
 merge **with a merge commit** — never squash/rebase (that strips the trailers
 the guard depends on).
