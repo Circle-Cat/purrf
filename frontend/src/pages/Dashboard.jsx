@@ -2,6 +2,12 @@ import { useState, useMemo, useEffect } from "react";
 import { formatLocalYmd } from "@/utils/dateTime";
 import { Group } from "@/constants/Groups";
 import DateRangePicker from "@/components/common/DateRangePicker";
+import {
+  CODE_WEEKS_MARK,
+  codeWeeksRange,
+  mergedCountsNote,
+} from "@/utils/codeWeeks";
+import { useViewerTimezone } from "@/hooks/useViewerTimezone";
 import Table from "@/components/common/Table";
 import { getSummary } from "@/api/dashboardApi";
 import { Button } from "@/components/ui/button";
@@ -106,6 +112,12 @@ const Dashboard = () => {
   const [queryError, setQueryError] = useState("");
 
   const [summaryData, setSummaryData] = useState(EMPTY_SUMMARY);
+  // The range last searched and the whole weeks its merged counts cover.
+  const [codeWeekInfo, setCodeWeekInfo] = useState(null);
+  const viewerTimezone = useViewerTimezone();
+  const codeWeeks =
+    codeWeekInfo && codeWeeksRange({ ...codeWeekInfo, tz: viewerTimezone });
+  const codeMark = codeWeeks ? CODE_WEEKS_MARK : "";
 
   const [sortColumn, setSortColumn] = useState(null);
   const [sortDirection, setSortDirection] = useState("asc");
@@ -122,8 +134,16 @@ const Dashboard = () => {
       accessor: "jiraTicketsDone",
       sortable: true,
     },
-    { header: "Merged PRs", accessor: "mergedCls", sortable: true },
-    { header: "Merged LOC", accessor: "mergedLoc", sortable: true },
+    {
+      header: `Merged PRs${codeMark}`,
+      accessor: "mergedCls",
+      sortable: true,
+    },
+    {
+      header: `Merged LOC${codeMark}`,
+      accessor: "mergedLoc",
+      sortable: true,
+    },
     { header: "Meeting Hours", accessor: "meetingHours", sortable: true },
     {
       header: "Chat Messages Sent",
@@ -217,6 +237,12 @@ const Dashboard = () => {
       }));
 
       setTableData(newTableData);
+      setCodeWeekInfo({
+        startDate,
+        endDate,
+        weekStart: summaryResult[0]?.code_week_start,
+        weekEnd: summaryResult[0]?.code_week_end,
+      });
 
       setSummaryData({
         totalCompletedTickets: accumulatedSummary.totalCompletedTickets,
@@ -230,6 +256,7 @@ const Dashboard = () => {
     } catch (err) {
       setTableData([]);
       setSummaryData(EMPTY_SUMMARY);
+      setCodeWeekInfo(null);
       setQueryError(
         err?.response?.data?.message || "Could not load the activity summary.",
       );
@@ -330,8 +357,16 @@ const Dashboard = () => {
             title: "Jira Tickets (Done)",
             value: summaryData.totalCompletedTickets,
           },
-          { title: "Merged PRs", value: summaryData.totalMergedCls },
-          { title: "Merged LOC", value: summaryData.totalMergedLoc },
+          {
+            title: "Merged PRs",
+            value: summaryData.totalMergedCls,
+            mark: codeMark,
+          },
+          {
+            title: "Merged LOC",
+            value: summaryData.totalMergedLoc,
+            mark: codeMark,
+          },
           { title: "Meeting Hours", value: summaryData.totalMeetingHours },
           { title: "Chat Messages Sent", value: summaryData.totalMessagesSent },
         ].map((item, index) => (
@@ -343,6 +378,7 @@ const Dashboard = () => {
             <CardHeader className="p-3 pb-0">
               <CardTitle className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
                 {item.title}
+                {item.mark}
               </CardTitle>
             </CardHeader>
             <CardContent className="p-3 pt-1">
@@ -353,6 +389,14 @@ const Dashboard = () => {
           </Card>
         ))}
       </div>
+      {codeWeeks && (
+        <p
+          className="m-0 mb-3 text-xs text-muted-foreground"
+          data-testid="code-weeks-note"
+        >
+          {mergedCountsNote(codeWeeks)}
+        </p>
+      )}
 
       <div className="relative mb-5 flex flex-wrap items-center gap-2.5">
         <DateRangePicker
