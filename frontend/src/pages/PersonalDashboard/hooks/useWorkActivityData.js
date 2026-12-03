@@ -5,6 +5,9 @@ import { formatLocalYmd } from "@/utils/dateTime";
 /**
  * Fetches and manages the current user's work activity summary for a given date range.
  *
+ * `codeWeekStart` and `codeWeekEnd` are the Monday and Sunday the merged
+ * counts really cover; see `codeWeeksRange`.
+ *
  * Defaults to the current calendar month (local time). The fetch is skipped
  * when `enabled` is false, avoiding unnecessary requests for non-internal users.
  *
@@ -15,6 +18,8 @@ import { formatLocalYmd } from "@/utils/dateTime";
  *   summary: {
  *     startDate: string,
  *     endDate: string,
+ *     codeWeekStart: string|null,
+ *     codeWeekEnd: string|null,
  *     summary: {
  *       jiraTickets: number,
  *       mergedCLs: number,
@@ -35,6 +40,8 @@ export const useWorkActivityData = ({ enabled = true } = {}) => {
     return {
       startDate: formatLocalYmd(firstOfMonth),
       endDate: formatLocalYmd(today),
+      codeWeekStart: null,
+      codeWeekEnd: null,
       summary: {
         jiraTickets: 0,
         mergedCLs: 0,
@@ -58,6 +65,8 @@ export const useWorkActivityData = ({ enabled = true } = {}) => {
       setSummary({
         startDate,
         endDate,
+        codeWeekStart: data.codeWeekStart ?? null,
+        codeWeekEnd: data.codeWeekEnd ?? null,
         summary: {
           jiraTickets: data.jiraIssueDone ?? 0,
           mergedCLs: data.clMerged ?? 0,
