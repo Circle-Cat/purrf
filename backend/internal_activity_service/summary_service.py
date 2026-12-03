@@ -51,7 +51,9 @@ class SummaryService:
         """Private method to fetch summary data for given LDAPs.
 
         Code counts come from Postgres, which is read asynchronously, so they
-        are read before the cached computation rather than inside it.
+        are read before the cached computation rather than inside it. Each row
+        also carries the whole weeks those counts cover, ``code_week_start``
+        and ``code_week_end``.
         """
         if not ldaps:
             return []
@@ -62,7 +64,10 @@ class SummaryService:
         code_totals = await self.code_activity_service.totals_by_ldap(
             ldaps, start_date, end_date
         )
-        return self.activity_query_cache.get_or_compute(
+        week_start, week_end = self.code_activity_service.week_range(
+            start_date, end_date
+        )
+        rows = self.activity_query_cache.get_or_compute(
             SUMMARY_QUERY,
             # One row per ldap, in the order given.
             (
@@ -75,6 +80,15 @@ class SummaryService:
                 ldaps, start_date, end_date, start_dt, end_dt, code_totals
             ),
         )
+        # New dicts, so the cached rows are left as they were.
+        return [
+            {
+                **row,
+                "code_week_start": week_start.isoformat(),
+                "code_week_end": week_end.isoformat(),
+            }
+            for row in rows
+        ]
 
     def _compute_summary_data(
         self, ldaps: list[str], start_date, end_date, start_dt, end_dt, code_totals
@@ -164,6 +178,8 @@ class SummaryService:
             cl_merged=summary_dict.get("cl_merged", 0),
             loc_merged=summary_dict.get("loc_merged", 0),
             jira_issue_done=summary_dict.get("jira_issue_done", 0),
+            code_week_start=summary_dict.get("code_week_start"),
+            code_week_end=summary_dict.get("code_week_end"),
         )
 
     async def get_summary(self, start_date, end_date, groups_list, include_terminated):

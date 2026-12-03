@@ -318,6 +318,8 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             cl_merged=0,
             loc_merged=0,
             jira_issue_done=0,
+            code_week_start="2024-12-30",
+            code_week_end="2026-02-01",
         )
 
         payload = {"startDate": "2025-01-01", "endDate": "2026-01-31"}
@@ -329,6 +331,9 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
+        data = response.json()["data"]
+        self.assertEqual(data["codeWeekStart"], "2024-12-30")
+        self.assertEqual(data["codeWeekEnd"], "2026-02-01")
         self.summary_service.get_my_summary.assert_awaited_once()
         self.assertIs(
             self.summary_service.get_my_summary.await_args.args[0], self.mock_session

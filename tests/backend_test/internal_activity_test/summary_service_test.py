@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from unittest import IsolatedAsyncioTestCase, main
 from unittest.mock import AsyncMock, Mock
 from backend.internal_activity_service.activity_query_cache import (
@@ -10,6 +10,8 @@ from backend.dto.user_context_dto import UserContextDto
 
 SEPT_START = datetime(2025, 9, 1, tzinfo=timezone.utc)
 SEPT_END = datetime(2025, 9, 30, 23, 59, 59, tzinfo=timezone.utc)
+# What the code service's week_range stub gives for September 2025.
+SEPT_WEEKS = {"code_week_start": "2025-09-01", "code_week_end": "2025-10-05"}
 
 
 class TestSummaryService(IsolatedAsyncioTestCase):
@@ -22,6 +24,11 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         self.mock_jira_service = Mock()
         self.mock_code_service = Mock()
         self.mock_code_service.totals_by_ldap = AsyncMock(return_value={})
+        # Mon 1 Sep 2025 to Sun 5 Oct 2025: the weeks September touches.
+        self.mock_code_service.week_range.return_value = (
+            date(2025, 9, 1),
+            date(2025, 10, 5),
+        )
         self.mock_date_time_util = Mock()
 
         self.service = SummaryService(
@@ -86,6 +93,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
                 "cl_merged": 10,
                 "loc_merged": 500,
                 "jira_issue_done": 2,
+                **SEPT_WEEKS,
             }
         ]
         self.assertEqual(result, expected)
@@ -106,6 +114,9 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         # Gerrit and GitHub come together from code_weekly_stats now.
         self.mock_code_service.totals_by_ldap.assert_awaited_once_with(
             [ldap_user], "2025-09-01", "2025-09-30"
+        )
+        self.mock_code_service.week_range.assert_called_once_with(
+            "2025-09-01", "2025-09-30"
         )
         self.mock_jira_service.get_issues_summary.assert_called_once()
 
@@ -161,6 +172,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
                 "cl_merged": 10,
                 "loc_merged": 500,
                 "jira_issue_done": 1,
+                **SEPT_WEEKS,
             },
             {
                 "ldap": "bob",
@@ -169,6 +181,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
                 "cl_merged": 5,
                 "loc_merged": 250,
                 "jira_issue_done": 2,
+                **SEPT_WEEKS,
             },
         ]
 
@@ -223,6 +236,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
                 "cl_merged": 0,
                 "loc_merged": 0,
                 "jira_issue_done": 0,
+                **SEPT_WEEKS,
             }
         ]
         self.assertEqual(result, expected)
@@ -354,6 +368,7 @@ class TestGetMySummary(IsolatedAsyncioTestCase):
                 "cl_merged": 10,
                 "loc_merged": 500,
                 "jira_issue_done": 2,
+                **SEPT_WEEKS,
             }
         ]
         user = UserContextDto(
@@ -374,6 +389,8 @@ class TestGetMySummary(IsolatedAsyncioTestCase):
         self.assertEqual(result.cl_merged, 10)
         self.assertEqual(result.loc_merged, 500)
         self.assertEqual(result.jira_issue_done, 2)
+        self.assertEqual(result.code_week_start, "2025-09-01")
+        self.assertEqual(result.code_week_end, "2025-10-05")
 
     async def test_zero_metrics_when_there_is_no_activity(self):
         self.user_emails_repository.list_by_user_id.return_value = [
