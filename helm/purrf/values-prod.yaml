@@ -31,4 +31,4 @@ ingress:
 # Deployment untouched. Lives on the prod branch only, like staging's.
 migrate:
   enabled: true
-releaseTag: release/2026.12.03
+releaseTag: release/2026.12.03.2
