@@ -75,6 +75,10 @@ vi.mock("@/components/common/Table", () => ({
   ),
 }));
 
+vi.mock("@/hooks/useViewerTimezone", () => ({
+  useViewerTimezone: () => "Asia/Shanghai",
+}));
+
 vi.mock("@/api/dashboardApi", () => ({
   getSummary: vi.fn(),
   getLdapsAndDisplayNames: vi.fn(),
@@ -156,6 +160,58 @@ describe("Dashboard", () => {
       expect(screen.getByText("test.user2")).toBeInTheDocument();
       expect(screen.getByText("test.user3")).toBeInTheDocument();
     });
+  });
+
+  it("marks the merged counts and footnotes the weeks they cover", async () => {
+    // The default range, 1 to 15 Feb 2024, reads as Mon 29 Jan to Sun 18 Feb.
+    getSummary.mockResolvedValue({
+      data: mockSummaryData.map((row) => ({
+        ...row,
+        code_week_start: "2024-01-29",
+        code_week_end: "2024-02-18",
+      })),
+    });
+
+    render(<Dashboard />);
+
+    await vi.waitFor(() => {
+      expect(screen.getByTestId("code-weeks-note")).toHaveTextContent(
+        "* Merged PRs and Merged LOC count whole weeks: Jan 29, 2024 08:00 – Feb 19, 2024 08:00 (Asia/Shanghai).",
+      );
+    });
+    expect(screen.getByTestId("card-Merged-PRs")).toHaveTextContent(
+      "Merged PRs*",
+    );
+    expect(screen.getByTestId("card-Merged-LOC")).toHaveTextContent(
+      "Merged LOC*",
+    );
+    expect(screen.getByTestId("card-Meeting-Hours")).not.toHaveTextContent("*");
+    expect(screen.getByTestId("table-header-mergedCls")).toHaveTextContent(
+      "Merged PRs*",
+    );
+    expect(screen.getByTestId("table-header-mergedLoc")).toHaveTextContent(
+      "Merged LOC*",
+    );
+  });
+
+  it("says nothing about weeks when the range is whole weeks", async () => {
+    getSummary.mockResolvedValue({
+      data: mockSummaryData.map((row) => ({
+        ...row,
+        code_week_start: formatDate(MOCK_FIRST_OF_MONTH),
+        code_week_end: formatDate(MOCK_TODAY),
+      })),
+    });
+
+    render(<Dashboard />);
+
+    await vi.waitFor(() => {
+      expect(screen.getByTestId("card-Merged-PRs")).toHaveTextContent("35");
+    });
+    expect(screen.queryByTestId("code-weeks-note")).not.toBeInTheDocument();
+    expect(screen.getByTestId("table-header-mergedCls")).toHaveTextContent(
+      /^Merged PRs$/,
+    );
   });
 
   it("handles empty API results gracefully", async () => {
