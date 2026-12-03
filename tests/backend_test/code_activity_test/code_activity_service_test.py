@@ -83,6 +83,8 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
                     "reviewed": 5,
                     "closed": 1,
                     "under_review": 2,
+                    "code_week_start": "2026-11-02",
+                    "code_week_end": "2026-11-29",
                 },
                 "carol": {
                     "merged": 0,
@@ -90,6 +92,8 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
                     "reviewed": 0,
                     "closed": 0,
                     "under_review": 0,
+                    "code_week_start": "2026-11-02",
+                    "code_week_end": "2026-11-29",
                 },
                 "nobody": {
                     "merged": 0,
@@ -97,6 +101,8 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
                     "reviewed": 0,
                     "closed": 0,
                     "under_review": 0,
+                    "code_week_start": "2026-11-02",
+                    "code_week_end": "2026-11-29",
                 },
             },
         )
@@ -112,6 +118,26 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(stats["alice"]["under_review"])
         self.redis.hgetall.assert_not_called()
         self.repo.github_ids_by_ldap.assert_not_awaited()
+
+    def test_week_range_runs_from_the_first_monday_to_the_last_sunday(self):
+        # Wednesday 4 Nov to Saturday 28 Nov.
+        self.assertEqual(
+            self.service.week_range("2026-11-04", "2026-11-28"),
+            (date(2026, 11, 2), date(2026, 11, 29)),
+        )
+        self.date_time_util.get_start_end_timestamps.assert_called_once_with(
+            "2026-11-04", "2026-11-28"
+        )
+
+    def test_week_range_of_whole_weeks_is_the_range_itself(self):
+        self.date_time_util.get_start_end_timestamps.return_value = _range(
+            date(2026, 11, 9), date(2026, 11, 22)
+        )
+
+        self.assertEqual(
+            self.service.week_range("2026-11-09", "2026-11-22"),
+            (date(2026, 11, 9), date(2026, 11, 22)),
+        )
 
     async def test_stats_default_to_every_active_intern_and_employee(self):
         self.ldap_service.get_all_active_interns_and_employees_ldaps.return_value = [
