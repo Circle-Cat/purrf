@@ -94,8 +94,12 @@ It cherry-picks the code oldest-first with `-x` (appending the
 `values-*.yaml`, with the deploy workflows' `chore(<env>): pin image to ...`
 subject), and opens a PR. Other changes to a values file, such as test-only
 cronjob lists, are promoted like code, so every branch's copy keeps up with
-`main`. On the PR, `promotion-guard` (every code
-commit has a trailer tracing to `main`) and `lint-and-test` run. Review and
+`main`. A values file the target branch does not have (`prod` has no
+`values-test.yaml`) is left out of the cherry-pick: a commit that changes only
+that file is skipped, and one that also changes other files keeps the rest;
+the PR body lists both.
+On the PR, `promotion-guard` (every code commit has a trailer tracing to
+`main`) and `lint-and-test` run. Review and
 merge **with a merge commit** — never squash/rebase (that strips the trailers
 the guard depends on).
 
