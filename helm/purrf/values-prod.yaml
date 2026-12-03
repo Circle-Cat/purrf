@@ -8,7 +8,7 @@ image:
   # CI-built image, promoted from staging (prod never rebuilds; the tag below
   # is pinned by the prod promotion to the staging-tested build).
   repository: ghcr.io/circle-cat/purrf
-  tag: "f6c507d9badfae9017a0c83d7761f84fce8ede27"
+  tag: "e27758bd016d78ec20acceae65efbb3b2570a7ad"
 envFrom:
   - secretRef:
       name: purrf-prod
@@ -31,4 +31,4 @@ ingress:
 # Deployment untouched. Lives on the prod branch only, like staging's.
 migrate:
   enabled: true
-releaseTag: release/2026.12.01
+releaseTag: release/2026.12.03
