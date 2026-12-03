@@ -6,7 +6,8 @@ import ScreenRulesEditor from "@/pages/Recruiting/postings/ScreenRulesEditor";
 
 const QUESTIONS = [
   { id: "q1", type: "single_choice", label: "Fluent?", options: ["Yes", "No"] },
-  { id: "q2", type: "short_text", label: "Name" },
+  { id: "q2", type: "short_text", label: "Internal email" },
+  { id: "q3", type: "multi_choice", label: "Languages", options: ["Go", "Py"] },
 ];
 
 /**
@@ -330,7 +331,7 @@ describe("ScreenRulesEditor", () => {
     ]);
   });
 
-  it("adds an answer rule limited to single_choice questions and their options", async () => {
+  it("adds an answer rule on a single_choice question limited to its options", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(
@@ -341,13 +342,16 @@ describe("ScreenRulesEditor", () => {
       />,
     );
     await user.click(screen.getByRole("button", { name: "Add answer rule" }));
-    // question dropdown lists q1 (single_choice) but not q2 (short_text)
+    // question dropdown lists single_choice and text questions, not multi_choice
     await user.click(
       screen.getByRole("combobox", { name: "Answer rule question" }),
     );
     expect(screen.getByRole("option", { name: "Fluent?" })).toBeInTheDocument();
     expect(
-      screen.queryByRole("option", { name: "Name" }),
+      screen.getByRole("option", { name: "Internal email" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("option", { name: "Languages" }),
     ).not.toBeInTheDocument();
     await user.click(screen.getByRole("option", { name: "Fluent?" }));
     // option dropdown limited to q1 options
@@ -369,6 +373,80 @@ describe("ScreenRulesEditor", () => {
         value: "No",
       },
       action: "reject",
+    });
+  });
+
+  it("matches a text question on the email domain of the typed address", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <ControlledScreenRules
+        initialRules={[]}
+        questions={QUESTIONS}
+        onChange={onChange}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Add answer rule" }));
+    await user.click(
+      screen.getByRole("combobox", { name: "Answer rule question" }),
+    );
+    await user.click(screen.getByRole("option", { name: "Internal email" }));
+    // A text question takes domains, not an option.
+    expect(
+      screen.queryByRole("combobox", { name: "Answer rule value" }),
+    ).not.toBeInTheDocument();
+    await user.type(
+      screen.getByLabelText("Email domains"),
+      "circlecat.org{Enter}u.circlecat.org{Enter}",
+    );
+    await user.click(
+      screen.getByRole("combobox", { name: "Answer rule action" }),
+    );
+    await user.click(screen.getByRole("option", { name: "auto_hire" }));
+    expect(onChange.mock.calls.at(-1)[0].rules).toEqual([
+      {
+        id: "r1",
+        condition: {
+          source: "answer",
+          operator: "email_domain_in",
+          questionId: "q2",
+          value: ["circlecat.org", "u.circlecat.org"],
+        },
+        action: "auto_hire",
+      },
+    ]);
+  });
+
+  it("resets the condition when an answer rule moves to a choice question", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <ControlledScreenRules
+        initialRules={[
+          {
+            id: "r1",
+            condition: {
+              source: "answer",
+              operator: "email_domain_in",
+              questionId: "q2",
+              value: ["circlecat.org"],
+            },
+            action: "auto_hire",
+          },
+        ]}
+        questions={QUESTIONS}
+        onChange={onChange}
+      />,
+    );
+    await user.click(
+      screen.getByRole("combobox", { name: "Answer rule question" }),
+    );
+    await user.click(screen.getByRole("option", { name: "Fluent?" }));
+    expect(onChange.mock.calls.at(-1)[0].rules[0].condition).toEqual({
+      source: "answer",
+      operator: "equals",
+      questionId: "q1",
+      value: "",
     });
   });
 });

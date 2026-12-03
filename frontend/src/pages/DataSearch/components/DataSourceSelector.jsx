@@ -4,7 +4,7 @@ import {
   getGoogleChatSpaces,
   getGoogleCalendars,
   getJiraProjects,
-  getGerritProjects,
+  getCodeRepos,
 } from "@/api/dataSearchApi";
 import { ChatProvider, DataSourceNames } from "@/constants/Groups";
 import handleMultiplePromises from "@/utils/promiseUtils";
@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
  * DataSourceSelector Component
  *
  * A UI component that allows users to select items from multiple data sources
- * (e.g., Microsoft Chat, Google Chat, Jira, Gerrit, Calendar). Supports per-source
+ * (e.g., Microsoft Chat, Google Chat, Jira, Code, Calendar). Supports per-source
  * selection, global selection, and final confirmation.
  *
  * @component
@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
  *                                     when the "OK" button is clicked. The object structure
  *                                     is { DataSourceNames.CHAT: Array<{provider: string, id: string, name: string}>,
  *                                           DataSourceNames.JIRA: Array<string>,
- *                                           DataSourceNames.GERRIT: Array<string>,
+ *                                           DataSourceNames.CODE: Array<string>,
  *                                           DataSourceNames.CALENDAR?: Array<{provider: string, id: string, name: string}>,
  *                                         },
  *                                     or null when nothing is ticked.
@@ -100,8 +100,8 @@ export const DataSourceSelector = ({ isOpen, onConfirm, onCancel }) => {
               name,
             })),
           })),
-          getGerritProjects().then((response) => ({
-            key: DataSourceNames.GERRIT,
+          getCodeRepos().then((response) => ({
+            key: DataSourceNames.CODE,
             items: (response.data || []).map((name) => ({
               id: name,
               name,
@@ -120,7 +120,7 @@ export const DataSourceSelector = ({ isOpen, onConfirm, onCancel }) => {
           "Microsoft Chat Topics",
           "Google Chat Spaces",
           "Jira Projects",
-          "Gerrit Projects",
+          "Code Repositories",
           "Google Calendars",
         ];
 
@@ -133,7 +133,7 @@ export const DataSourceSelector = ({ isOpen, onConfirm, onCancel }) => {
         const initialDataSources = {
           [DataSourceNames.CHAT]: [],
           [DataSourceNames.JIRA]: [],
-          [DataSourceNames.GERRIT]: [],
+          [DataSourceNames.CODE]: [],
           [DataSourceNames.CALENDAR]: [],
         };
 
@@ -300,17 +300,17 @@ export const DataSourceSelector = ({ isOpen, onConfirm, onCancel }) => {
         DataSourceNames.JIRA
       ].map((item) => item.id);
     }
-    if (selectedItems[DataSourceNames.GERRIT]) {
-      const gerritSelected = selectedItems[DataSourceNames.GERRIT].map(
+    if (selectedItems[DataSourceNames.CODE]) {
+      const codeSelected = selectedItems[DataSourceNames.CODE].map(
         (item) => item.name,
       );
-      const allGerritItems = dataSources[DataSourceNames.GERRIT] || [];
+      const allCodeItems = dataSources[DataSourceNames.CODE] || [];
 
-      finalSelection[DataSourceNames.GERRIT] = {
-        projectList: gerritSelected,
+      finalSelection[DataSourceNames.CODE] = {
+        projectList: codeSelected,
         includeAllProjects:
-          allGerritItems.length > 0 &&
-          gerritSelected.length === allGerritItems.length,
+          allCodeItems.length > 0 &&
+          codeSelected.length === allCodeItems.length,
       };
     }
     if (selectedItems[DataSourceNames.CALENDAR]) {

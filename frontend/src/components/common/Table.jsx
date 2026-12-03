@@ -8,7 +8,7 @@ import { ChevronUp, ChevronDown, ChevronsUpDown } from "lucide-react";
  * @component
  *
  * @param {Object} props
- * @param {Array<{ header: string, accessor: string, sortable?: boolean }>} props.columns - Array of column definitions.
+ * @param {Array<{ header: string, accessor: string, sortable?: boolean, title?: string }>} props.columns - Array of column definitions; `title` becomes the header's hover text.
  *        Each column can optionally be sortable.
  * @param {Array<Object>} props.data - Array of row data objects. Each object should have keys matching the column accessors.
  * @param {function} [props.onSort] - Optional callback triggered when a sortable column header is clicked. Receives the column accessor as argument.
@@ -57,6 +57,7 @@ const Table = ({ columns, data, onSort, sortColumn, sortDirection }) => {
                         : undefined
                   }
                   onClick={() => col.sortable && onSort && onSort(col.accessor)}
+                  title={col.title}
                 >
                   {col.header}
                   {col.sortable &&

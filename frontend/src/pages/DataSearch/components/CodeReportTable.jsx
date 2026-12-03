@@ -1,59 +1,78 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
-import { getGerritStats } from "@/api/dataSearchApi";
+import { getCodeStats } from "@/api/dataSearchApi";
 import Table from "@/components/common/Table";
+
+// Every count is Gerrit changes and GitHub pull requests added together.
+const INCLUDES_GERRIT = "Includes Gerrit CLs";
 
 const COLUMNS = [
   { header: "LDAP", accessor: "ldap", sortable: true },
-  { header: "CL MERGED", accessor: "cl_merged", sortable: true },
-  { header: "LOC MERGED", accessor: "loc_merged", sortable: true },
-  { header: "CL REVIEWED", accessor: "cl_reviewed", sortable: true },
   {
-    header: "CL UNDER REVIEW (TODAY)",
-    accessor: "cl_under_review",
+    header: "PR MERGED",
+    accessor: "merged",
     sortable: true,
+    title: INCLUDES_GERRIT,
   },
-  { header: "CL ABANDONED", accessor: "cl_abandoned", sortable: true },
+  {
+    header: "LOC MERGED",
+    accessor: "loc_merged",
+    sortable: true,
+    title: INCLUDES_GERRIT,
+  },
+  {
+    header: "PR REVIEWED",
+    accessor: "reviewed",
+    sortable: true,
+    title: INCLUDES_GERRIT,
+  },
+  {
+    header: "PR UNDER REVIEW (TODAY)",
+    accessor: "under_review",
+    sortable: true,
+    title: "GitHub only: open, non-draft pull requests right now",
+  },
+  {
+    header: "PR CLOSED",
+    accessor: "closed",
+    sortable: true,
+    title: INCLUDES_GERRIT,
+  },
 ];
 
 const toRows = (dict = {}) =>
   Object.entries(dict).map(([ldap, v]) => ({
     ldap,
-    cl_merged: Number(v?.cl_merged ?? 0),
-    cl_under_review:
-      v?.cl_under_review == null ? "N/A" : Number(v?.cl_under_review),
+    merged: Number(v?.merged ?? 0),
     loc_merged: Number(v?.loc_merged ?? 0),
-    cl_abandoned: Number(v?.cl_abandoned ?? 0),
-    cl_reviewed: Number(v?.cl_reviewed ?? 0),
+    reviewed: Number(v?.reviewed ?? 0),
+    under_review: v?.under_review == null ? "N/A" : Number(v?.under_review),
+    closed: Number(v?.closed ?? 0),
   }));
 
 /**
- * GerritReportTable
+ * CodeReportTable
  *
- * React component to fetch and display Gerrit stats in a sortable table.
+ * Code activity per person in a sortable table: Gerrit changes and GitHub
+ * pull requests counted together, labelled as pull requests.
  *
- * ### Behavior
- * - Fetches Gerrit stats only when:
- *   - `startDate` and `endDate` are both provided, AND
- *   - `ldaps` array is non-empty.
- * - Converts the backend response (dict keyed by LDAP) into an array of row objects.
- * - Supports sorting by clicking on table headers.
- * - Displays loading/error/empty states consistently.
+ * Fetches only when both dates are set and at least one ldap is chosen.
+ * "Under review" is a count of right now, so it reads N/A for a range that
+ * does not end today.
  *
- *  * @component
+ * @component
  * @param {Object} props - Component props
- * @param {Object} props.gerritReportProps - Wrapper object for Gerrit report parameters.
- * @param {Object} props.gerritReportProps.searchParams - Search parameters for fetching Gerrit stats.
- * @param {Array<string>} props.gerritReportProps.searchParams.
- *  - ldaps - Array of LDAP user identifiers.
+ * @param {Object} props.codeReportProps - Wrapper for the report parameters.
+ * @param {Object} props.codeReportProps.searchParams - What to fetch:
+ * - ldaps - LDAP identifiers.
  * - startDate - Start date (YYYY-MM-DD).
  * - endDate - End date (YYYY-MM-DD).
- * - project - Optional Gerrit project filter.
+ * - repos - Optional repositories; omitted for every repository.
  *
- * @returns {JSX.Element} Rendered Gerrit stats table or status message.
+ * @returns {JSX.Element} The table, or a loading, error or empty message.
  */
-export default function GerritReportTable({ gerritReportProps }) {
-  const sp = gerritReportProps?.searchParams ?? {};
-  const { ldaps = [], startDate, endDate, project, includeAllProjects } = sp;
+export default function CodeReportTable({ codeReportProps }) {
+  const sp = codeReportProps?.searchParams ?? {};
+  const { ldaps = [], startDate, endDate, repos } = sp;
 
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -79,13 +98,7 @@ export default function GerritReportTable({ gerritReportProps }) {
       setLoading(true);
       setError(null);
       try {
-        const resp = await getGerritStats({
-          ldaps,
-          startDate,
-          endDate,
-          project,
-          includeAllProjects,
-        });
+        const resp = await getCodeStats({ ldaps, startDate, endDate, repos });
         if (!alive) return;
         setRows(toRows(resp?.data));
       } catch (e) {
@@ -93,7 +106,7 @@ export default function GerritReportTable({ gerritReportProps }) {
         setError(
           e?.response?.data?.message ||
             e?.message ||
-            "Failed to fetch Gerrit stats",
+            "Failed to fetch code stats",
         );
       } finally {
         if (alive) setLoading(false);
@@ -103,7 +116,7 @@ export default function GerritReportTable({ gerritReportProps }) {
     return () => {
       alive = false;
     };
-  }, [startDate, endDate, project, ldaps, includeAllProjects]);
+  }, [startDate, endDate, repos, ldaps]);
 
   const handleSort = useCallback((key) => {
     setSort((prev) => ({
@@ -134,16 +147,16 @@ export default function GerritReportTable({ gerritReportProps }) {
     () =>
       sortedRows.map((r) => ({
         ...r,
-        cl_merged: r.cl_merged.toLocaleString(),
-        cl_under_review: r.cl_under_review.toLocaleString(),
+        merged: r.merged.toLocaleString(),
         loc_merged: r.loc_merged.toLocaleString(),
-        cl_abandoned: r.cl_abandoned.toLocaleString(),
-        cl_reviewed: r.cl_reviewed.toLocaleString(),
+        reviewed: r.reviewed.toLocaleString(),
+        under_review: r.under_review.toLocaleString(),
+        closed: r.closed.toLocaleString(),
       })),
     [sortedRows],
   );
 
-  if (loading) return <div className="loading">Loading Gerrit stats…</div>;
+  if (loading) return <div className="loading">Loading code stats…</div>;
   if (error) return <div className="error">{error}</div>;
   if (!rows.length) return <div className="no-data">No data.</div>;
 

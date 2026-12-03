@@ -142,6 +142,76 @@ class TestScreenRulesEvaluate(unittest.TestCase):
         result = screen_rules.evaluate(rules, ["a@b.com"], {"q1": "no"})
         self.assertEqual(result, {"action": "reject", "rule_id": "r1"})
 
+    def _answer_domain_rules(self):
+        return {
+            "rules": [
+                _rule(
+                    "r1",
+                    "answer",
+                    "email_domain_in",
+                    ["circlecat.org", "u.circlecat.org"],
+                    "auto_hire",
+                    question_id="q2",
+                )
+            ]
+        }
+
+    def test_answer_email_domain_in_matches_typed_address(self):
+        # The candidate's own addresses are elsewhere: only the answer counts.
+        result = screen_rules.evaluate(
+            self._answer_domain_rules(),
+            ["jane@gmail.com"],
+            {"q2": "  Jane.Doe@U.CircleCat.org "},
+        )
+        self.assertEqual(result, {"action": "auto_hire", "rule_id": "r1"})
+
+    def test_answer_email_domain_in_drops_whitespace_inside_the_address(self):
+        for answer in (
+            "jane @ circlecat.org",
+            "jane@circle cat.org",
+            "ja\tne@circlecat.org\n",
+        ):
+            with self.subTest(answer=answer):
+                result = screen_rules.evaluate(
+                    self._answer_domain_rules(), [], {"q2": answer}
+                )
+                self.assertEqual(result, {"action": "auto_hire", "rule_id": "r1"})
+
+    def test_answer_email_domain_in_ignores_candidate_emails(self):
+        result = screen_rules.evaluate(
+            self._answer_domain_rules(),
+            ["jane@circlecat.org"],
+            {"q2": "jane@gmail.com"},
+        )
+        self.assertEqual(result, {"action": None, "rule_id": None})
+
+    def test_answer_email_domain_in_compares_the_whole_domain(self):
+        result = screen_rules.evaluate(
+            self._answer_domain_rules(),
+            [],
+            {"q2": "jane@evilcirclecat.org"},
+        )
+        self.assertEqual(result, {"action": None, "rule_id": None})
+
+    def test_answer_email_domain_in_matches_only_a_single_address(self):
+        for answer in (
+            "jane",
+            "circlecat.org",
+            "@circlecat.org",
+            "",
+            # One address only: two never match, whichever comes last.
+            "jane@gmail.com,jane@circlecat.org",
+            "jane@circlecat.org, jane@u.circlecat.org",
+            "jane@gmail.com; jane@circlecat.org",
+            "jane@gmail.com jane@circlecat.org",
+            "jane@circlecat.org@gmail.com",
+        ):
+            with self.subTest(answer=answer):
+                result = screen_rules.evaluate(
+                    self._answer_domain_rules(), [], {"q2": answer}
+                )
+                self.assertEqual(result, {"action": None, "rule_id": None})
+
     def test_unanswered_question_never_matches(self):
         rules = {
             "rules": [_rule("r1", "answer", "equals", "no", "reject", question_id="q1")]

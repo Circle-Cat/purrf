@@ -4,37 +4,49 @@ import { getMyProfile } from "@/api/profileApi";
 import { ProfileFields } from "@/constants/ApiEndpoints";
 
 /**
- * Loads the viewer's training rows, for telling whether their mentorship
- * onboarding course is done.
+ * Loads the viewer's training rows and whether they are an intern, for the
+ * Residency checklist and for telling whether their mentorship onboarding
+ * course is done.
  *
- * A failed fetch settles with an empty list, which reads as not done: the
- * banner then points at the training page, where the real status shows.
+ * A failed fetch settles with no rows and not an intern: the Residency card
+ * then stays hidden, and the mentorship banner points at the training page,
+ * where the real status shows.
  *
- * @param {{enabled: boolean}} params - Fetch only once the viewer is a hired
- *   mentorship participant.
- * @returns {{training: Array<Object>, isLoading: boolean}}
+ * @returns {{training: Array<Object>, isIntern: boolean, isLoading: boolean}}
  */
-export const useOnboardingTraining = ({ enabled }) => {
-  const [state, setState] = useState({ training: [], settled: false });
+export const useOnboardingTraining = () => {
+  const [state, setState] = useState({
+    training: [],
+    isIntern: false,
+    settled: false,
+  });
 
   useEffect(() => {
-    if (!enabled) return;
     let cancelled = false;
 
-    getMyProfile({ fields: [ProfileFields.TRAINING] })
+    getMyProfile({ fields: [ProfileFields.TRAINING, ProfileFields.IS_INTERN] })
       .then(({ data }) => {
         if (cancelled) return;
-        setState({ training: data?.profile?.training ?? [], settled: true });
+        setState({
+          training: data?.profile?.training ?? [],
+          isIntern: Boolean(data?.profile?.isIntern),
+          settled: true,
+        });
       })
       .catch((err) => {
         console.error("Failed to load onboarding training status", err);
-        if (!cancelled) setState({ training: [], settled: true });
+        if (!cancelled)
+          setState({ training: [], isIntern: false, settled: true });
       });
 
     return () => {
       cancelled = true;
     };
-  }, [enabled]);
+  }, []);
 
-  return { training: state.training, isLoading: enabled && !state.settled };
+  return {
+    training: state.training,
+    isIntern: state.isIntern,
+    isLoading: !state.settled,
+  };
 };

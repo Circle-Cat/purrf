@@ -1,26 +1,27 @@
-import asyncio
 from datetime import datetime, timezone
-from unittest import IsolatedAsyncioTestCase, TestCase, main
+from unittest import IsolatedAsyncioTestCase, main
 from unittest.mock import AsyncMock, Mock
 from backend.internal_activity_service.activity_query_cache import (
     ActivityQueryCache,
 )
 from backend.internal_activity_service.summary_service import SummaryService
+from backend.repository.code_weekly_stats_repository import CodeTotals
 from backend.dto.user_context_dto import UserContextDto
 
 SEPT_START = datetime(2025, 9, 1, tzinfo=timezone.utc)
 SEPT_END = datetime(2025, 9, 30, 23, 59, 59, tzinfo=timezone.utc)
 
 
-class TestSummaryService(TestCase):
+class TestSummaryService(IsolatedAsyncioTestCase):
     def setUp(self):
         self.mock_ldap_service = Mock()
         self.mock_ldap_service.get_directory_ldaps.return_value = None
         self.mock_ms_chat_service = Mock()
         self.mock_calendar_service = Mock()
         self.mock_google_chat_service = Mock()
-        self.mock_gerrit_service = Mock()
         self.mock_jira_service = Mock()
+        self.mock_code_service = Mock()
+        self.mock_code_service.totals_by_ldap = AsyncMock(return_value={})
         self.mock_date_time_util = Mock()
 
         self.service = SummaryService(
@@ -28,14 +29,14 @@ class TestSummaryService(TestCase):
             microsoft_chat_analytics_service=self.mock_ms_chat_service,
             google_calendar_analytics_service=self.mock_calendar_service,
             google_chat_analytics_service=self.mock_google_chat_service,
-            gerrit_analytics_service=self.mock_gerrit_service,
             jira_analytics_service=self.mock_jira_service,
+            code_activity_service=self.mock_code_service,
             date_time_util=self.mock_date_time_util,
             user_emails_repository=Mock(),
             activity_query_cache=ActivityQueryCache(logger=Mock()),
         )
 
-    def test_get_summary_single_user(self):
+    async def test_get_summary_single_user(self):
         ldap_user = "alice"
 
         self.mock_ldap_service.get_ldaps_by_status_and_group.return_value = {
@@ -62,15 +63,15 @@ class TestSummaryService(TestCase):
             ldap_user: 4.5
         }
 
-        self.mock_gerrit_service.get_gerrit_stats.return_value = {
-            ldap_user: {"cl_merged": 10, "loc_merged": 500}
+        self.mock_code_service.totals_by_ldap.return_value = {
+            ldap_user: CodeTotals(merged=10, loc_merged=500, reviewed=3)
         }
 
         self.mock_jira_service.get_issues_summary.return_value = {
             ldap_user: {"done": ["JIRA-1", "JIRA-2"]}
         }
 
-        result = self.service.get_summary(
+        result = await self.service.get_summary(
             start_date="2025-09-01",
             end_date="2025-09-30",
             groups_list=["interns"],
@@ -102,10 +103,13 @@ class TestSummaryService(TestCase):
         )
 
         self.mock_calendar_service.get_meeting_hours_for_user.assert_called_once()
-        self.mock_gerrit_service.get_gerrit_stats.assert_called_once()
+        # Gerrit and GitHub come together from code_weekly_stats now.
+        self.mock_code_service.totals_by_ldap.assert_awaited_once_with(
+            [ldap_user], "2025-09-01", "2025-09-30"
+        )
         self.mock_jira_service.get_issues_summary.assert_called_once()
 
-    def test_get_summary_multiple_users(self):
+    async def test_get_summary_multiple_users(self):
         self.mock_ldap_service.get_ldaps_by_status_and_group.return_value = {
             "interns": {"active": {"alice": "Alice Doe"}},
             "employees": {"active": {"bob": "Bob Smith"}},
@@ -132,9 +136,9 @@ class TestSummaryService(TestCase):
             "bob": 6,
         }
 
-        self.mock_gerrit_service.get_gerrit_stats.return_value = {
-            "alice": {"cl_merged": 10, "loc_merged": 500},
-            "bob": {"cl_merged": 5, "loc_merged": 250},
+        self.mock_code_service.totals_by_ldap.return_value = {
+            "alice": CodeTotals(merged=10, loc_merged=500),
+            "bob": CodeTotals(merged=5, loc_merged=250),
         }
 
         self.mock_jira_service.get_issues_summary.return_value = {
@@ -142,7 +146,7 @@ class TestSummaryService(TestCase):
             "bob": {"done": ["JIRA-2", "JIRA-3"]},
         }
 
-        result = self.service.get_summary(
+        result = await self.service.get_summary(
             start_date="2025-09-01",
             end_date="2025-09-30",
             groups_list=["interns", "employees"],
@@ -170,7 +174,7 @@ class TestSummaryService(TestCase):
 
         self.assertEqual(result, expected)
 
-    def test_get_summary_no_users(self):
+    async def test_get_summary_no_users(self):
         self.mock_ldap_service.get_ldaps_by_status_and_group.return_value = {}
         self.mock_calendar_service.get_all_calendars.return_value = []
         self.mock_date_time_util.get_start_end_timestamps.return_value = (
@@ -178,7 +182,7 @@ class TestSummaryService(TestCase):
             SEPT_END,
         )
 
-        result = self.service.get_summary(
+        result = await self.service.get_summary(
             start_date="2025-09-01",
             end_date="2025-09-30",
             groups_list=["interns"],
@@ -187,7 +191,7 @@ class TestSummaryService(TestCase):
 
         self.assertEqual(result, [])
 
-    def test_get_summary_empty_analytics(self):
+    async def test_get_summary_empty_analytics(self):
         users = ["alice"]
         self.mock_ldap_service.get_ldaps_by_status_and_group.return_value = {
             "interns": {"active": {user: "Alice Doe" for user in users}}
@@ -202,10 +206,9 @@ class TestSummaryService(TestCase):
         self.mock_google_chat_service.count_messages.return_value = {"result": {}}
         self.mock_calendar_service.get_all_calendars.return_value = [{"id": "cal1"}]
         self.mock_calendar_service.get_meeting_hours_for_user.return_value = {}
-        self.mock_gerrit_service.get_gerrit_stats.return_value = {}
         self.mock_jira_service.get_issues_summary.return_value = {}
 
-        result = self.service.get_summary(
+        result = await self.service.get_summary(
             start_date="start",
             end_date="end",
             groups_list=["interns"],
@@ -235,17 +238,16 @@ class TestSummaryService(TestCase):
         self.mock_google_chat_service.count_messages.return_value = {"result": {}}
         self.mock_calendar_service.get_all_calendars.return_value = []
         self.mock_calendar_service.get_meeting_hours_for_user.return_value = {}
-        self.mock_gerrit_service.get_gerrit_stats.return_value = {}
         self.mock_jira_service.get_issues_summary.return_value = {}
 
-    def test_search_summary_data_repeated_query_is_computed_once(self):
+    async def test_search_summary_data_repeated_query_is_computed_once(self):
         self._stub_empty_analytics()
 
-        first = self.service._search_summary_data(
+        first = await self.service._search_summary_data(
             ["alice", "bob"], "2025-09-01", "2025-09-30"
         )
         first[0]["chat_count"] = 999
-        second = self.service._search_summary_data(
+        second = await self.service._search_summary_data(
             ["alice", "bob"], "2025-09-01", "2025-09-30"
         )
 
@@ -253,15 +255,15 @@ class TestSummaryService(TestCase):
         self.mock_ms_chat_service.count_microsoft_chat_messages_in_date_range.assert_called_once()
         self.mock_calendar_service.get_all_calendars.assert_called_once()
 
-    def test_search_summary_data_keeps_rows_in_the_order_asked(self):
+    async def test_search_summary_data_keeps_rows_in_the_order_asked(self):
         self._stub_empty_analytics()
 
-        self.service._search_summary_data(["alice", "bob"], None, None)
-        second = self.service._search_summary_data(["bob", "alice"], None, None)
+        await self.service._search_summary_data(["alice", "bob"], None, None)
+        second = await self.service._search_summary_data(["bob", "alice"], None, None)
 
         self.assertEqual([row["ldap"] for row in second], ["bob", "alice"])
 
-    def test_search_summary_data_different_range_is_computed_again(self):
+    async def test_search_summary_data_different_range_is_computed_again(self):
         self._stub_empty_analytics()
         october_end = datetime(2025, 10, 31, 23, 59, 59, tzinfo=timezone.utc)
         self.mock_date_time_util.get_start_end_timestamps.side_effect = [
@@ -269,15 +271,15 @@ class TestSummaryService(TestCase):
             (SEPT_START, october_end),
         ]
 
-        self.service._search_summary_data(["alice"], "2025-09-01", "2025-09-30")
-        self.service._search_summary_data(["alice"], "2025-09-01", "2025-10-31")
+        await self.service._search_summary_data(["alice"], "2025-09-01", "2025-09-30")
+        await self.service._search_summary_data(["alice"], "2025-09-01", "2025-10-31")
 
         self.assertEqual(
             self.mock_ms_chat_service.count_microsoft_chat_messages_in_date_range.call_count,
             2,
         )
 
-    def test_my_summary_is_cached_by_ldap_not_by_user(self):
+    async def test_my_summary_is_cached_by_ldap_not_by_user(self):
         self._stub_empty_analytics()
         self.service.user_emails_repository.list_by_user_id = AsyncMock(
             return_value=[
@@ -287,8 +289,8 @@ class TestSummaryService(TestCase):
         first_account = UserContextDto(user_id=1, sub="a", primary_email="a@x.org")
         second_account = UserContextDto(user_id=2, sub="b", primary_email="b@x.org")
 
-        first = asyncio.run(self.service.get_my_summary(Mock(), first_account))
-        second = asyncio.run(self.service.get_my_summary(Mock(), second_account))
+        first = await self.service.get_my_summary(Mock(), first_account)
+        second = await self.service.get_my_summary(Mock(), second_account)
 
         self.assertEqual(first.ldap, "alice")
         self.assertEqual(second.chat_count, 1)
@@ -311,13 +313,13 @@ class TestGetMySummary(IsolatedAsyncioTestCase):
             microsoft_chat_analytics_service=Mock(),
             google_calendar_analytics_service=Mock(),
             google_chat_analytics_service=Mock(),
-            gerrit_analytics_service=Mock(),
             jira_analytics_service=Mock(),
+            code_activity_service=Mock(),
             date_time_util=Mock(),
             user_emails_repository=self.user_emails_repository,
             activity_query_cache=ActivityQueryCache(logger=Mock()),
         )
-        self.service._search_summary_data = Mock(return_value=[])
+        self.service._search_summary_data = AsyncMock(return_value=[])
 
     async def _get(self, user):
         return await self.service.get_my_summary(

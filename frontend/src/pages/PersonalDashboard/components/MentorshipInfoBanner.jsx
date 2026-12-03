@@ -3,16 +3,18 @@ import { Info } from "lucide-react";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import StageProgress from "@/components/common/StageProgress";
 import { ROUTE_PATHS } from "@/constants/RoutePaths";
 import { cn } from "@/lib/utils";
 import MentorshipRegistrationDialog from "@/pages/PersonalDashboard/components/MentorshipRegistrationDialog";
 import MatchingResultDialog from "@/pages/PersonalDashboard/components/MatchingResultDialog";
+import ChecklistRow from "@/pages/PersonalDashboard/components/ChecklistRow";
 import { MENTORSHIP_BANNER_COPY as COPY } from "@/pages/PersonalDashboard/components/mentorshipBannerCopy";
 import {
   BannerAction,
   BannerKind,
   BannerTone,
+  RowKind,
+  RowState,
   mentorshipBannerState,
 } from "@/pages/PersonalDashboard/utils/mentorshipBannerState";
 
@@ -32,8 +34,10 @@ const ACTION_TONE = {
 
 /**
  * Mentorship banner for the personal dashboard. It follows the round taking
- * registrations: a Register, Training, Matching progress bar, one "Next"
- * line with at most one action, and the registration entry points.
+ * registrations: until matches are announced, a checklist of a Register row
+ * and the onboarding training rows, each with its own action; a box under
+ * it when there is something more to say; and the registration entry
+ * points.
  *
  * @param {Object} props - Component props.
  * @param {boolean} props.isLoading - Whether the data it reads is still
@@ -48,7 +52,9 @@ const ACTION_TONE = {
  * @param {string|null} props.registrationDeadlineAt - The shared
  *   registration and onboarding training deadline.
  * @param {boolean} props.isTrainingDone - Whether the viewer's onboarding
- *   training is done.
+ *   training is done, for every role in `trainingRoles`.
+ * @param {Array<{role: "mentor"|"mentee", isDone: boolean}>} props.trainingRoles -
+ *   One entry per role whose onboarding course counts.
  * @param {{sortedRounds: Array<Object>}} props.roundSelectionData - Every
  *   round, with timelines.
  * @param {string} props.userTimezone - The viewer's IANA zone.
@@ -76,6 +82,7 @@ export default function MentorshipInfoBanner({
   isRegistrationOpen,
   registrationDeadlineAt = null,
   isTrainingDone = false,
+  trainingRoles = [],
   roundSelectionData,
   userTimezone,
   registrationEntries = [],
@@ -108,6 +115,7 @@ export default function MentorshipInfoBanner({
     registrationDeadlineAt,
     isRegistered: Boolean(registration?.isRegistered),
     isTrainingDone,
+    trainingRoles,
     canViewMatch: Boolean(canViewMatch),
     matchStatus: matchResult?.currentStatus ?? null,
     partners: matchResult?.partners ?? [],
@@ -135,25 +143,39 @@ export default function MentorshipInfoBanner({
 
   // A registration settles the round's role; its entry stays reachable
   // (Update or View) while the round is shown, unless the viewer has left
-  // it or is not taking part.
-  const headerEntries =
+  // it or is not taking part. It sits on the Register row while there is a
+  // checklist, and in the header once there is not.
+  const registeredEntries =
     registeredRole && isRoundShown && state.showRegistrationEntry
       ? registrationEntries.filter((entry) => entry.role === registeredRole)
       : [];
+  const headerEntries = state.rows ? [] : registeredEntries;
 
-  const actionClass = ACTION_TONE[state.tone];
-  let action = null;
-  if (state.action === BannerAction.REGISTER) {
-    action = registrationEntries
-      .filter((entry) => entry.isOpen)
-      .map((entry) => renderRegistrationDialog(entry, actionClass));
-  } else if (state.action === BannerAction.TRAINING) {
-    action = (
+  const rowAction = (row) => {
+    const actionClass = ACTION_TONE[row.tone];
+    if (row.kind === RowKind.REGISTER) {
+      if (row.state === RowState.TODO) {
+        return registrationEntries
+          .filter((entry) => entry.isOpen)
+          .map((entry) => renderRegistrationDialog(entry, actionClass));
+      }
+      if (row.state === RowState.DONE && registeredEntries.length > 0) {
+        return registeredEntries.map((entry) =>
+          renderRegistrationDialog(entry),
+        );
+      }
+      return null;
+    }
+    if (row.state !== RowState.TODO) return null;
+    return (
       <Button asChild className={actionClass}>
         <Link to={TRAINING_PATH}>{COPY.goToTraining}</Link>
       </Button>
     );
-  } else if (state.action === BannerAction.MATCH_RESULT) {
+  };
+
+  let action = null;
+  if (state.action === BannerAction.MATCH_RESULT) {
     action = (
       <MatchingResultDialog
         roundName={matchResultRoundName}
@@ -192,32 +214,42 @@ export default function MentorshipInfoBanner({
         </div>
       </CardHeader>
       <CardContent className="space-y-4 pt-0">
-        {state.steps && (
-          <StageProgress
-            steps={state.steps}
-            tone={state.tone}
-            label={COPY.progressLabel}
-            narrowText={COPY.narrowStep}
-          />
+        {state.rows && (
+          <ul
+            aria-label={COPY.checklistLabel}
+            className="m-0 list-none p-0"
+            data-testid="mentorship-checklist"
+          >
+            {state.rows.map((row) => (
+              <ChecklistRow
+                key={row.key}
+                testId={`mentorship-row-${row.key}`}
+                row={row}
+                action={rowAction(row)}
+              />
+            ))}
+          </ul>
         )}
 
-        <div
-          data-testid="mentorship-banner-next"
-          data-tone={state.tone}
-          className={cn(
-            "flex flex-col gap-3 rounded-lg px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between",
-            NEXT_BOX_TONE[state.tone],
-          )}
-        >
-          <p className="m-0 min-w-0 flex-1 text-sm leading-relaxed">
-            {state.lead && (
-              <strong className="font-semibold">{state.lead}</strong>
+        {state.next && (
+          <div
+            data-testid="mentorship-banner-next"
+            data-tone={state.tone}
+            className={cn(
+              "flex flex-col gap-3 rounded-lg px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between",
+              NEXT_BOX_TONE[state.tone],
             )}
-            {state.lead && " "}
-            {state.next}
-          </p>
-          {action && <div className="flex flex-wrap gap-2">{action}</div>}
-        </div>
+          >
+            <p className="m-0 min-w-0 flex-1 text-sm leading-relaxed">
+              {state.lead && (
+                <strong className="font-semibold">{state.lead}</strong>
+              )}
+              {state.lead && " "}
+              {state.next}
+            </p>
+            {action && <div className="flex flex-wrap gap-2">{action}</div>}
+          </div>
+        )}
 
         {state.showProfileLine && (
           <div className="flex flex-col gap-1 px-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">

@@ -16,8 +16,6 @@ from backend.common.api_endpoints import (
     JIRA_DETAIL_BATCH_ENDPOINT,
     GOOGLE_CALENDAR_LIST_ENDPOINT,
     GOOGLE_CALENDAR_EVENTS_ENDPOINT,
-    GERRIT_STATS_ENDPOINT,
-    GERRIT_PROJECTS_ENDPOINT,
     GOOGLE_CHAT_COUNT_ENDPOINT,
     GOOGLE_CHAT_SPACES_ENDPOINT,
     SUMMARY_ENDPOINT,
@@ -32,9 +30,6 @@ from backend.internal_activity_service.internal_activity_controller import (
 from backend.dto.internal_activity_summary_response_dto import ActivitySummaryDto
 from backend.internal_activity_service.activity_query_cache import (
     ActivityQueryCache,
-)
-from backend.internal_activity_service.gerrit_analytics_service import (
-    GerritAnalyticsService,
 )
 from backend.internal_activity_service.ldap_service import LdapService
 from backend.internal_activity_service.summary_service import SummaryService
@@ -51,8 +46,8 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         self.google_calendar_analytics_service = MagicMock()
         self.google_chat_analytics_service = MagicMock()
         self.date_time_util = MagicMock()
-        self.gerrit_analytics_service = MagicMock()
         self.summary_service = MagicMock()
+        self.summary_service.get_summary = AsyncMock(return_value=[])
         self.launchdarkly_service = MagicMock()
 
         self.mock_session = MagicMock()
@@ -74,7 +69,6 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             google_calendar_analytics_service=self.google_calendar_analytics_service,
             google_chat_analytics_service=self.google_chat_analytics_service,
             date_time_util=self.date_time_util,
-            gerrit_analytics_service=self.gerrit_analytics_service,
             summary_service=self.summary_service,
             launchdarkly_service=self.launchdarkly_service,
             database=self.mock_database,
@@ -250,29 +244,6 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             None,
         )
 
-    # Gerrit API tests
-
-    def test_get_gerrit_stats(self):
-        """Test GERRIT_STATS_ENDPOINT (POST)."""
-        self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
-        payload = {"ldaps": ["user1"]}
-        response = self.client.post(
-            GERRIT_STATS_ENDPOINT,
-            json=payload,
-            headers=self.headers,
-        )
-
-        self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.gerrit_analytics_service.get_gerrit_stats.assert_called_once()
-
-    def test_get_gerrit_projects(self):
-        """Test GERRIT_PROJECTS_ENDPOINT (GET)."""
-        self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
-        response = self.client.get(GERRIT_PROJECTS_ENDPOINT, headers=self.headers)
-
-        self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.gerrit_analytics_service.get_gerrit_projects.assert_called_once()
-
     # Google Chat API tests
 
     def test_get_google_chat_messages_count(self):
@@ -318,7 +289,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.summary_service.get_summary.assert_called_once()
+        self.summary_service.get_summary.assert_awaited_once()
 
     def test_get_summary_refuses_an_empty_group_list(self):
         """No group means no members to sum; it used to reach the LDAP lookup
@@ -416,24 +387,8 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             response.json()["message"], "Activity data is temporarily unavailable."
         )
 
-    def test_get_gerrit_stats_returns_503_when_redis_answers_short(self):
-        self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
-        self.gerrit_analytics_service.get_gerrit_stats.side_effect = (
-            ActivityDataUnavailableError("short")
-        )
-        client = self._client_with_exception_handlers()
-
-        response = client.post(
-            GERRIT_STATS_ENDPOINT, json={"ldaps": ["a"]}, headers=self.headers
-        )
-
-        self.assertEqual(response.status_code, HTTPStatus.SERVICE_UNAVAILABLE)
-        self.assertEqual(
-            response.json()["message"], "Activity data is temporarily unavailable."
-        )
-
     def _wire_real_ldap_read_failing_with(self, reply):
-        """Real ldap, Gerrit and summary services over a Redis whose pipelines
+        """Real ldap and summary services over a Redis whose pipelines
         all answer ``reply``."""
         redis_client = MagicMock()
         redis_client.pipeline.return_value.execute.return_value = reply
@@ -450,22 +405,13 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         ldap_service = LdapService(
             logger=MagicMock(), redis_client=redis_client, retry_utils=retry_utils
         )
-        self.controller.gerrit_analytics_service = GerritAnalyticsService(
-            logger=MagicMock(),
-            redis_client=redis_client,
-            retry_utils=retry_utils,
-            ldap_service=ldap_service,
-            date_time_util=date_time_util,
-            gerrit_client=MagicMock(),
-            activity_query_cache=cache,
-        )
         self.controller.summary_service = SummaryService(
             ldap_service=ldap_service,
             microsoft_chat_analytics_service=MagicMock(),
             google_calendar_analytics_service=MagicMock(),
             google_chat_analytics_service=MagicMock(),
-            gerrit_analytics_service=self.controller.gerrit_analytics_service,
             jira_analytics_service=MagicMock(),
+            code_activity_service=MagicMock(totals_by_ldap=AsyncMock(return_value={})),
             date_time_util=date_time_util,
             user_emails_repository=MagicMock(),
             activity_query_cache=cache,
@@ -480,7 +426,6 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             Permission.DASHBOARD_ACTIVITY_SUMMARY_READ,
         ])
         requests = {
-            "gerrit stats": (GERRIT_STATS_ENDPOINT, {}),
             "summary": (
                 SUMMARY_ENDPOINT,
                 {"startDate": "2025-10-21", "groups": ["employees"]},

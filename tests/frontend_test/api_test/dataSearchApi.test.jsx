@@ -5,12 +5,12 @@ import {
   getGoogleCalendarEvents,
   getGoogleChatMessagesCount,
   getMicrosoftChatMessagesCount,
-  getGerritStats,
+  getCodeStats,
   getMicrosoftChatTopics,
   getGoogleChatSpaces,
   getGoogleCalendars,
   getJiraProjects,
-  getGerritProjects,
+  getCodeRepos,
 } from "@/api/dataSearchApi";
 import request from "@/utils/request";
 
@@ -230,45 +230,72 @@ describe("dataSearchApi", () => {
     });
   });
 
-  describe("getGerritStats", () => {
+  describe("getCodeStats", () => {
     it("should call request.post with the correct URL and body", async () => {
       const input = {
         ldaps: ["alice", "bob"],
         startDate: "2024-05-01",
         endDate: "2024-05-31",
-        project: "projA",
-        includeAllProjects: true,
+        repos: ["purrf/backend", "circlecat/purrf"],
       };
-      const mockResponse = { data: { stats: [] } };
+      const mockResponse = { data: {} };
       request.post.mockResolvedValue(mockResponse);
 
-      await getGerritStats(input);
+      await getCodeStats(input);
 
       expect(request.post).toHaveBeenCalledTimes(1);
-      expect(request.post).toHaveBeenCalledWith("/gerrit/stats", input);
+      expect(request.post).toHaveBeenCalledWith("/code/stats", input);
+    });
+
+    it("should send only ldaps, dates and repos", async () => {
+      request.post.mockResolvedValue({ data: {} });
+
+      await getCodeStats({
+        ldaps: ["alice"],
+        startDate: "2024-05-01",
+        endDate: "2024-05-31",
+        project: ["legacy"],
+        includeAllProjects: true,
+      });
+
+      expect(request.post).toHaveBeenCalledWith("/code/stats", {
+        ldaps: ["alice"],
+        startDate: "2024-05-01",
+        endDate: "2024-05-31",
+        repos: undefined,
+      });
     });
 
     it("should allow being called with an empty object", async () => {
       const mockResponse = { data: { ok: true } };
       request.post.mockResolvedValue(mockResponse);
 
-      await getGerritStats({});
+      await getCodeStats({});
 
       expect(request.post).toHaveBeenCalledTimes(1);
-      expect(request.post).toHaveBeenCalledWith("/gerrit/stats", {
+      expect(request.post).toHaveBeenCalledWith("/code/stats", {
         ldaps: undefined,
         startDate: undefined,
         endDate: undefined,
-        project: undefined,
-        includeAllProjects: undefined,
+        repos: undefined,
       });
     });
 
     it("should return the response on success", async () => {
-      const mockResponse = { data: { stats: [{ ldap: "alice", merged: 3 }] } };
+      const mockResponse = {
+        data: {
+          alice: {
+            merged: 3,
+            loc_merged: 120,
+            reviewed: 5,
+            closed: 1,
+            under_review: null,
+          },
+        },
+      };
       request.post.mockResolvedValue(mockResponse);
 
-      const result = await getGerritStats({
+      const result = await getCodeStats({
         ldaps: ["alice"],
         startDate: "2024-06-01",
         endDate: "2024-06-30",
@@ -278,11 +305,11 @@ describe("dataSearchApi", () => {
     });
 
     it("should throw an error if the request fails", async () => {
-      const errorMessage = "Gerrit API Error";
+      const errorMessage = "Code API Error";
       request.post.mockRejectedValue(new Error(errorMessage));
 
       await expect(
-        getGerritStats({
+        getCodeStats({
           ldaps: ["u1"],
           startDate: "2024-01-01",
           endDate: "2024-01-07",
@@ -400,29 +427,29 @@ describe("getJiraProjects", () => {
   });
 });
 
-describe("getGerritProjects", () => {
+describe("getCodeRepos", () => {
   it("should call request.get with the correct URL", async () => {
-    const mockResponse = { data: ["gerrit/proj1", "gerrit/proj2"] };
+    const mockResponse = { data: ["circlecat/purrf", "purrf/backend"] };
     request.get.mockResolvedValue(mockResponse);
 
-    await getGerritProjects();
+    await getCodeRepos();
 
-    expect(request.get).toHaveBeenCalledWith("/gerrit/projects");
+    expect(request.get).toHaveBeenCalledWith("/code/repos");
   });
 
   it("should return the data from the response on success", async () => {
-    const mockResponse = { data: ["gerrit/proj1"] };
+    const mockResponse = { data: ["circlecat/purrf"] };
     request.get.mockResolvedValue(mockResponse);
 
-    const result = await getGerritProjects();
+    const result = await getCodeRepos();
 
     expect(result).toEqual(mockResponse);
   });
 
   it("should throw an error if the request fails", async () => {
-    const errorMessage = "Failed to fetch Gerrit projects";
+    const errorMessage = "Failed to fetch code repositories";
     request.get.mockRejectedValue(new Error(errorMessage));
 
-    await expect(getGerritProjects()).rejects.toThrow(errorMessage);
+    await expect(getCodeRepos()).rejects.toThrow(errorMessage);
   });
 });

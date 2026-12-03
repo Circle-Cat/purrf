@@ -33,6 +33,9 @@ const describeCondition = (condition, questions) => {
   if (condition?.source === "answer") {
     const question = questions.find((q) => q.id === condition.questionId);
     const label = question?.label || condition.questionId;
+    if (condition.operator === "email_domain_in") {
+      return `answer to "${label}" is an address at ${domainsPhrase(condition.value)}`;
+    }
     return `answer to "${label}" is "${condition.value}"`;
   }
   return "an unrecognized condition";
