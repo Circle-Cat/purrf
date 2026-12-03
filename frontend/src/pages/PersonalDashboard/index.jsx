@@ -6,6 +6,8 @@ import { useWorkActivityData } from "@/pages/PersonalDashboard/hooks/useWorkActi
 import MyApplicationsCard from "@/pages/PersonalDashboard/components/MyApplicationsCard";
 import { useMyApplications } from "@/hooks/useMyApplications";
 import { useOnboardingTraining } from "@/pages/PersonalDashboard/hooks/useOnboardingTraining";
+import { useOpenPostings } from "@/pages/PersonalDashboard/hooks/useOpenPostings";
+import ResidencyCard from "@/pages/PersonalDashboard/components/ResidencyCard";
 import { onboardingStatusByRole } from "@/utils/training";
 import { useAuth } from "@/context/auth";
 import { PERMISSIONS } from "@/constants/Permissions";
@@ -50,8 +52,19 @@ const PersonalDashboard = () => {
     !applicationsLoadError &&
     hiredMentorshipRoles.length > 0;
 
-  const { training, isLoading: isTrainingLoading } = useOnboardingTraining({
-    enabled: showMentorshipSection,
+  // Unconditional: whether the viewer is an intern is only knowable by
+  // asking, and the same call brings the training rows both cards read.
+  const {
+    training,
+    isIntern,
+    isLoading: isTrainingLoading,
+  } = useOnboardingTraining();
+  // Only an intern who has not applied as a mentee needs the open postings.
+  const hasMenteeApplication = applications.some(
+    (a) => a.jobKind === "activity" && a.mentorshipRole === "mentee",
+  );
+  const { openJobs, isLoading: isOpenJobsLoading } = useOpenPostings({
+    enabled: isIntern && !isApplicationsLoading && !hasMenteeApplication,
   });
 
   const {
@@ -142,6 +155,20 @@ const PersonalDashboard = () => {
         isLoading={isApplicationsLoading}
         loadError={applicationsLoadError}
         onRetry={loadApplications}
+      />
+
+      <ResidencyCard
+        isIntern={isIntern}
+        isLoading={
+          isTrainingLoading ||
+          isApplicationsLoading ||
+          Boolean(applicationsLoadError) ||
+          isOpenJobsLoading
+        }
+        training={training}
+        applications={applications}
+        drafts={applicationDrafts}
+        openJobs={openJobs}
       />
 
       {showMentorshipSection && (
