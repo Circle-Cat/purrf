@@ -8,6 +8,10 @@ def _monday(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
 
+def _sunday(monday: date) -> date:
+    return monday + timedelta(days=6)
+
+
 class CodeActivityService:
     """Code activity per person, Gerrit and GitHub added together.
 
@@ -52,6 +56,25 @@ class CodeActivityService:
         start, end = self.date_time_util.get_start_end_timestamps(start_date, end_date)
         return _monday(start.date()), _monday(end.date()), end.date()
 
+    def week_range(
+        self, start_date: str | None, end_date: str | None
+    ) -> tuple[date, date]:
+        """The days code counts for a range really cover.
+
+        Counts are per week, so a range is read as every whole week it
+        touches, which can be wider than the range asked for.
+
+        Args:
+            start_date: First day, "YYYY-MM-DD"; None for the default range.
+            end_date: Last day, "YYYY-MM-DD"; None for the default range.
+
+        Returns:
+            tuple[date, date]: The Monday of the first week and the Sunday of
+            the last.
+        """
+        first_week, last_week, _ = self._weeks(start_date, end_date)
+        return first_week, _sunday(last_week)
+
     async def totals_by_ldap(
         self, ldaps: list[str], start_date: str | None, end_date: str | None
     ) -> dict[str, CodeTotals]:
@@ -94,13 +117,15 @@ class CodeActivityService:
 
         Returns:
             dict[str, dict]: ldap to ``merged``, ``loc_merged``, ``reviewed``,
-            ``closed`` and ``under_review``, for every requested ldap.
+            ``closed``, ``under_review``, and ``code_week_start`` and
+            ``code_week_end`` (see ``week_range``), for every requested ldap.
         """
         if not ldaps:
             ldaps = self.ldap_service.get_all_active_interns_and_employees_ldaps()
         if not ldaps:
             return {}
         first_week, last_week, last_day = self._weeks(start_date, end_date)
+        week_end = _sunday(last_week)
         repos = [r for r in (repos or []) if r] or None
         async with self.database.session() as session:
             totals = await self.code_weekly_stats_repository.totals_by_ldap(
@@ -122,6 +147,8 @@ class CodeActivityService:
                 "under_review": (
                     None if open_counts is None else open_counts.get(ldap, 0)
                 ),
+                "code_week_start": first_week.isoformat(),
+                "code_week_end": week_end.isoformat(),
             }
         return result
 
