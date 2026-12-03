@@ -11,6 +11,10 @@ vi.mock("@/api/dataSearchApi", () => ({
   getCodeStats: vi.fn(),
 }));
 
+vi.mock("@/hooks/useViewerTimezone", () => ({
+  useViewerTimezone: () => "Asia/Shanghai",
+}));
+
 vi.mock("@/components/common/Table", () => ({
   __esModule: true,
   default: ({ columns, data, onSort }) => (
@@ -64,6 +68,61 @@ describe("CodeReportTable", () => {
 
     expect(await screen.findByText(/No data\./i)).toBeInTheDocument();
     expect(getCodeStats).not.toHaveBeenCalled();
+  });
+
+  it("says which whole weeks the counts cover when the range is not whole weeks", async () => {
+    getCodeStats.mockResolvedValueOnce({
+      data: {
+        alice: {
+          merged: 1,
+          code_week_start: "2026-11-30",
+          code_week_end: "2026-12-06",
+        },
+      },
+    });
+
+    render(
+      <CodeReportTable
+        codeReportProps={{
+          searchParams: {
+            ldaps: ["alice"],
+            startDate: "2026-12-01",
+            endDate: "2026-12-03",
+          },
+        }}
+      />,
+    );
+
+    expect(await screen.findByTestId("code-weeks-note")).toHaveTextContent(
+      "Code counts cover whole weeks: Nov 30, 2026 08:00 – Dec 7, 2026 08:00 (Asia/Shanghai).",
+    );
+  });
+
+  it("says nothing about weeks when the range is whole weeks", async () => {
+    getCodeStats.mockResolvedValueOnce({
+      data: {
+        alice: {
+          merged: 1,
+          code_week_start: "2026-11-30",
+          code_week_end: "2026-12-06",
+        },
+      },
+    });
+
+    render(
+      <CodeReportTable
+        codeReportProps={{
+          searchParams: {
+            ldaps: ["alice"],
+            startDate: "2026-11-30",
+            endDate: "2026-12-06",
+          },
+        }}
+      />,
+    );
+
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    expect(screen.queryByTestId("code-weeks-note")).not.toBeInTheDocument();
   });
 
   it("calls API when ready and renders rows (dict payload in resp.data)", async () => {

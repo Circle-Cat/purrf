@@ -2,6 +2,10 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { WorkActivityDataCard } from "@/pages/PersonalDashboard/components/WorkActivityDataCard";
 
+vi.mock("@/hooks/useViewerTimezone", () => ({
+  useViewerTimezone: () => "Asia/Shanghai",
+}));
+
 // mock DateRangePicker
 vi.mock("@/components/common/DateRangePicker", () => ({
   default: ({ onChange }) => (
@@ -40,6 +44,32 @@ describe("WorkActivityDataCard", () => {
     expect(screen.getByText("1,200")).toBeInTheDocument();
     expect(screen.getByText("10")).toBeInTheDocument();
     expect(screen.getByText("50")).toBeInTheDocument();
+  });
+
+  it("marks the merged counts and footnotes the weeks they cover", () => {
+    render(
+      <WorkActivityDataCard
+        initialData={{
+          ...mockData,
+          codeWeekStart: "2025-12-29",
+          codeWeekEnd: "2026-02-01",
+        }}
+        isLoading={false}
+      />,
+    );
+
+    expect(screen.getByText("Merged PRs*")).toBeInTheDocument();
+    expect(screen.getByText("Merged LOC*")).toBeInTheDocument();
+    expect(screen.getByTestId("code-weeks-note")).toHaveTextContent(
+      "* Merged PRs and Merged LOC count whole weeks: Dec 29, 2025 08:00 – Feb 2, 2026 08:00 (Asia/Shanghai).",
+    );
+  });
+
+  it("says nothing about weeks when the range is whole weeks", () => {
+    render(<WorkActivityDataCard initialData={mockData} isLoading={false} />);
+
+    expect(screen.getByText("Merged PRs")).toBeInTheDocument();
+    expect(screen.queryByTestId("code-weeks-note")).not.toBeInTheDocument();
   });
 
   it("should show loading state", () => {
