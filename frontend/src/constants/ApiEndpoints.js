@@ -244,4 +244,5 @@ export const ProfileFields = Object.freeze({
   WORK_HISTORY: "workHistory",
   EDUCATION: "education",
   TRAINING: "training",
+  IS_INTERN: "isIntern",
 });
