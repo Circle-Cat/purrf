@@ -132,6 +132,24 @@ describe("useWorkActivityData Hook", () => {
     });
   });
 
+  it("keeps the whole weeks the merged counts cover", async () => {
+    // January 2024 reads as Mon 1 Jan to Sun 4 Feb.
+    getMySummary.mockResolvedValue({
+      data: { codeWeekStart: "2024-01-01", codeWeekEnd: "2024-02-04" },
+    });
+
+    const { result } = renderHook(() =>
+      useWorkActivityData({ enabled: false }),
+    );
+
+    await act(async () => {
+      await result.current.fetchPersonalSummary("2024-01-01", "2024-01-31");
+    });
+
+    expect(result.current.summary.codeWeekStart).toBe("2024-01-01");
+    expect(result.current.summary.codeWeekEnd).toBe("2024-02-04");
+  });
+
   it("should fallback to 0 when API returns undefined fields", async () => {
     getMySummary.mockResolvedValue({
       data: {},
@@ -150,5 +168,7 @@ describe("useWorkActivityData Hook", () => {
       meetingHours: 0,
       chatMessages: 0,
     });
+    expect(result.current.summary.codeWeekStart).toBeNull();
+    expect(result.current.summary.codeWeekEnd).toBeNull();
   });
 });

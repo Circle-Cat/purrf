@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { getCodeStats } from "@/api/dataSearchApi";
 import Table from "@/components/common/Table";
+import { codeReportNote, codeWeeksRange } from "@/utils/codeWeeks";
+import { useViewerTimezone } from "@/hooks/useViewerTimezone";
 
 // Every count is Gerrit changes and GitHub pull requests added together.
 const INCLUDES_GERRIT = "Includes Gerrit CLs";
@@ -57,7 +59,8 @@ const toRows = (dict = {}) =>
  *
  * Fetches only when both dates are set and at least one ldap is chosen.
  * "Under review" is a count of right now, so it reads N/A for a range that
- * does not end today.
+ * does not end today. When the range is not whole weeks, a line above the
+ * table says which weeks the counts cover.
  *
  * @component
  * @param {Object} props - Component props
@@ -75,6 +78,11 @@ export default function CodeReportTable({ codeReportProps }) {
   const { ldaps = [], startDate, endDate, repos } = sp;
 
   const [rows, setRows] = useState([]);
+  // The whole weeks the counts cover, as the backend gave them.
+  const [codeWeekInfo, setCodeWeekInfo] = useState(null);
+  const viewerTimezone = useViewerTimezone();
+  const codeWeeks =
+    codeWeekInfo && codeWeeksRange({ ...codeWeekInfo, tz: viewerTimezone });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [sort, setSort] = useState({ key: null, direction: "asc" });
@@ -87,6 +95,7 @@ export default function CodeReportTable({ codeReportProps }) {
 
     if (!hasDates || !hasLdaps) {
       setRows([]);
+      setCodeWeekInfo(null);
       setError(null);
       setLoading(false);
       return () => {
@@ -101,6 +110,14 @@ export default function CodeReportTable({ codeReportProps }) {
         const resp = await getCodeStats({ ldaps, startDate, endDate, repos });
         if (!alive) return;
         setRows(toRows(resp?.data));
+        // Every row carries the same weeks.
+        const first = Object.values(resp?.data ?? {})[0];
+        setCodeWeekInfo({
+          startDate,
+          endDate,
+          weekStart: first?.code_week_start,
+          weekEnd: first?.code_week_end,
+        });
       } catch (e) {
         if (!alive) return;
         setError(
@@ -161,12 +178,22 @@ export default function CodeReportTable({ codeReportProps }) {
   if (!rows.length) return <div className="no-data">No data.</div>;
 
   return (
-    <Table
-      columns={COLUMNS}
-      data={displayRows}
-      onSort={handleSort}
-      sortColumn={sort.key}
-      sortDirection={sort.direction}
-    />
+    <>
+      {codeWeeks && (
+        <p
+          className="m-0 mb-2 text-xs text-muted-foreground"
+          data-testid="code-weeks-note"
+        >
+          {codeReportNote(codeWeeks)}
+        </p>
+      )}
+      <Table
+        columns={COLUMNS}
+        data={displayRows}
+        onSort={handleSort}
+        sortColumn={sort.key}
+        sortDirection={sort.direction}
+      />
+    </>
   );
 }
