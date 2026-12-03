@@ -80,7 +80,6 @@ class SummaryService:
                 ldaps, start_date, end_date, start_dt, end_dt, code_totals
             ),
         )
-        # New dicts, so the cached rows are left as they were.
         return [
             {
                 **row,

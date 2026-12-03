@@ -11,7 +11,7 @@ from backend.dto.user_context_dto import UserContextDto
 SEPT_START = datetime(2025, 9, 1, tzinfo=timezone.utc)
 SEPT_END = datetime(2025, 9, 30, 23, 59, 59, tzinfo=timezone.utc)
 # What the code service's week_range stub gives for September 2025.
-SEPT_WEEKS = {"code_week_start": "2025-09-01", "code_week_end": "2025-10-05"}
+SEPT_WEEKS = {"code_week_start": "2025-08-25", "code_week_end": "2025-10-05"}
 
 
 class TestSummaryService(IsolatedAsyncioTestCase):
@@ -24,9 +24,10 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         self.mock_jira_service = Mock()
         self.mock_code_service = Mock()
         self.mock_code_service.totals_by_ldap = AsyncMock(return_value={})
-        # Mon 1 Sep 2025 to Sun 5 Oct 2025: the weeks September touches.
+        # Neither end is a day of the range asked for, so a row that took
+        # its weeks from the range instead of week_range would not match.
         self.mock_code_service.week_range.return_value = (
-            date(2025, 9, 1),
+            date(2025, 8, 25),
             date(2025, 10, 5),
         )
         self.mock_date_time_util = Mock()
@@ -389,7 +390,7 @@ class TestGetMySummary(IsolatedAsyncioTestCase):
         self.assertEqual(result.cl_merged, 10)
         self.assertEqual(result.loc_merged, 500)
         self.assertEqual(result.jira_issue_done, 2)
-        self.assertEqual(result.code_week_start, "2025-09-01")
+        self.assertEqual(result.code_week_start, "2025-08-25")
         self.assertEqual(result.code_week_end, "2025-10-05")
 
     async def test_zero_metrics_when_there_is_no_activity(self):

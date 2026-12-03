@@ -125,6 +125,9 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
             self.service.week_range("2026-11-04", "2026-11-28"),
             (date(2026, 11, 2), date(2026, 11, 29)),
         )
+        self.date_time_util.get_start_end_timestamps.assert_called_once_with(
+            "2026-11-04", "2026-11-28"
+        )
 
     def test_week_range_of_whole_weeks_is_the_range_itself(self):
         self.date_time_util.get_start_end_timestamps.return_value = _range(

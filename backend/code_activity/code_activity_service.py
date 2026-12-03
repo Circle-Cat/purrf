@@ -8,6 +8,10 @@ def _monday(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
 
+def _sunday(monday: date) -> date:
+    return monday + timedelta(days=6)
+
+
 class CodeActivityService:
     """Code activity per person, Gerrit and GitHub added together.
 
@@ -58,8 +62,7 @@ class CodeActivityService:
         """The days code counts for a range really cover.
 
         Counts are per week, so a range is read as every whole week it
-        touches. Screens show this beside the counts when it differs from the
-        range picked.
+        touches, which can be wider than the range asked for.
 
         Args:
             start_date: First day, "YYYY-MM-DD"; None for the default range.
@@ -70,7 +73,7 @@ class CodeActivityService:
             the last.
         """
         first_week, last_week, _ = self._weeks(start_date, end_date)
-        return first_week, last_week + timedelta(days=6)
+        return first_week, _sunday(last_week)
 
     async def totals_by_ldap(
         self, ldaps: list[str], start_date: str | None, end_date: str | None
@@ -122,7 +125,7 @@ class CodeActivityService:
         if not ldaps:
             return {}
         first_week, last_week, last_day = self._weeks(start_date, end_date)
-        week_end = last_week + timedelta(days=6)
+        week_end = _sunday(last_week)
         repos = [r for r in (repos or []) if r] or None
         async with self.database.session() as session:
             totals = await self.code_weekly_stats_repository.totals_by_ldap(

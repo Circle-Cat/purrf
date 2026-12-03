@@ -9,7 +9,7 @@ class ActivitySummaryDto(BaseDto):
     cl_merged: int = 0
     loc_merged: int = 0
     jira_issue_done: int = 0
-    # The whole weeks the code counts cover, "YYYY-MM-DD"; None when the
-    # summary was not read (no activity row for the ldap).
+    # The Monday and Sunday of the whole weeks the code counts cover,
+    # "YYYY-MM-DD". Every summary row carries them.
     code_week_start: str | None = None
     code_week_end: str | None = None
