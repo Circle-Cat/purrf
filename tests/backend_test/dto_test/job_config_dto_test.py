@@ -381,6 +381,20 @@ class TestScreenRulesDto(unittest.TestCase):
             source="email_domain", operator="not_in", value=["g.com"]
         )
 
+    def test_email_domain_in_operator_accepted_on_answer(self):
+        ScreenRuleConditionDto(
+            source="answer",
+            operator="email_domain_in",
+            question_id="q2",
+            value=["circlecat.org"],
+        )
+
+    def test_email_domain_in_operator_rejected_on_email_domain_source(self):
+        with self.assertRaises(ValidationError):
+            ScreenRuleConditionDto(
+                source="email_domain", operator="email_domain_in", value=["g.com"]
+            )
+
     def test_email_domain_invalid_operator_still_rejected(self):
         with self.assertRaises(ValidationError):
             ScreenRuleConditionDto(

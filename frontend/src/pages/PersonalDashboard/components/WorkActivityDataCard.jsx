@@ -3,6 +3,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import DateRangePicker from "@/components/common/DateRangePicker";
 import {
+  CODE_WEEKS_MARK,
+  codeWeeksRange,
+  mergedCountsNote,
+} from "@/utils/codeWeeks";
+import { useViewerTimezone } from "@/hooks/useViewerTimezone";
+import {
   CheckCircle2,
   GitMerge,
   Code,
@@ -13,7 +19,7 @@ import {
 /**
  * Displays the current user's work activity metrics for a selected date range.
  *
- * Shows Jira tickets, merged CLs, lines of code, meeting hours, and chat messages.
+ * Shows Jira tickets, merged pull requests, lines of code, meeting hours, and chat messages.
  * The date range is controlled locally; data is only re-fetched when the user
  * clicks the Search button.
  *
@@ -21,6 +27,8 @@ import {
  *   initialData: {
  *     startDate: string,
  *     endDate: string,
+ *     codeWeekStart?: string|null,
+ *     codeWeekEnd?: string|null,
  *     summary: {
  *       jiraTickets: number,
  *       mergedCLs: number,
@@ -43,6 +51,17 @@ export function WorkActivityDataCard({ initialData, onSearch, isLoading }) {
     onSearch?.(dateRange);
   };
 
+  const viewerTimezone = useViewerTimezone();
+  // Of the range last searched, not the one in the picker.
+  const codeWeeks = codeWeeksRange({
+    startDate: initialData?.startDate,
+    endDate: initialData?.endDate,
+    weekStart: initialData?.codeWeekStart,
+    weekEnd: initialData?.codeWeekEnd,
+    tz: viewerTimezone,
+  });
+  const codeMark = codeWeeks ? CODE_WEEKS_MARK : "";
+
   const metricsConfig = useMemo(
     () => [
       {
@@ -53,13 +72,13 @@ export function WorkActivityDataCard({ initialData, onSearch, isLoading }) {
       },
       {
         key: "mergedCLs",
-        label: "Merged CLs",
+        label: `Merged PRs${codeMark}`,
         icon: GitMerge,
         value: initialData?.summary?.mergedCLs ?? 0,
       },
       {
         key: "mergedLOC",
-        label: "Merged LOC",
+        label: `Merged LOC${codeMark}`,
         icon: Code,
         value: initialData?.summary?.mergedLOC?.toLocaleString?.() ?? 0,
       },
@@ -76,7 +95,7 @@ export function WorkActivityDataCard({ initialData, onSearch, isLoading }) {
         value: initialData?.summary?.chatMessages ?? 0,
       },
     ],
-    [initialData],
+    [initialData, codeMark],
   );
 
   return (
@@ -126,6 +145,14 @@ export function WorkActivityDataCard({ initialData, onSearch, isLoading }) {
                 </div>
               );
             })}
+            {codeWeeks && (
+              <p
+                className="col-span-full m-0 text-xs text-gray-500"
+                data-testid="code-weeks-note"
+              >
+                {mergedCountsNote(codeWeeks)}
+              </p>
+            )}
           </div>
         )}
       </CardContent>

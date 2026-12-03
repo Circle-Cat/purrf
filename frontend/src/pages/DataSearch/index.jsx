@@ -20,7 +20,7 @@ function joinAsList(items) {
 /**
  * DataSearch Page
  *
- * Main entry point for querying cross-source data (Chat, Jira, Gerrit, Calendar).
+ * Main entry point for querying cross-source data (Chat, Jira, Code, Calendar).
  * Combines:
  *  - A topbar LDAP chip that opens the MemberSelector modal.
  *  - A date range picker + Search button row.

@@ -38,6 +38,9 @@ class UsersRequestDto(BaseRequestDto):
     communication_method: CommunicationMethod
     preferred_name: str | None = None
     linkedin_link: str | None = None
+    # A github.com profile URL. Left out, the claimed account stays as it is;
+    # sent empty or null, it is released.
+    github_url: str | None = None
 
     @field_validator("timezone")
     @classmethod

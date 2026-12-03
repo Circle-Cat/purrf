@@ -26,6 +26,8 @@ JIRA_SYNC_PROJECTS_ENDPOINT = "/jira/project"
 JIRA_BACKFILL_ISSUES_ENDPOINT = "/jira/backfill"
 JIRA_UPDATE_ISSUES_ENDPOINT = "/jira/update"
 
+GITHUB_SYNC_ENDPOINT = "/github/sync"
+
 GOOGLE_CALENDAR_PULL_HISTORY_ENDPOINT = "/google/calendar/history/pull"
 GOOGLE_CHAT_SYNC_HISTORY_MESSAGES_ENDPOINT = "/google/chat/spaces/messages"
 
@@ -48,8 +50,8 @@ JIRA_DETAIL_BATCH_ENDPOINT = "/jira/detail/batch"
 GOOGLE_CALENDAR_LIST_ENDPOINT = "/calendar/calendars"
 GOOGLE_CALENDAR_EVENTS_ENDPOINT = "/calendar/events"
 
-GERRIT_STATS_ENDPOINT = "/gerrit/stats"
-GERRIT_PROJECTS_ENDPOINT = "/gerrit/projects"
+CODE_STATS_ENDPOINT = "/code/stats"
+CODE_REPOS_ENDPOINT = "/code/repos"
 
 GOOGLE_CHAT_COUNT_ENDPOINT = "/google/chat/count"
 GOOGLE_CHAT_SPACES_ENDPOINT = "/google/chat/spaces"

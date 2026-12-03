@@ -6,7 +6,9 @@ import { useWorkActivityData } from "@/pages/PersonalDashboard/hooks/useWorkActi
 import MyApplicationsCard from "@/pages/PersonalDashboard/components/MyApplicationsCard";
 import { useMyApplications } from "@/hooks/useMyApplications";
 import { useOnboardingTraining } from "@/pages/PersonalDashboard/hooks/useOnboardingTraining";
-import { isOnboardingDoneForRoles } from "@/utils/training";
+import { useOpenPostings } from "@/pages/PersonalDashboard/hooks/useOpenPostings";
+import ResidencyCard from "@/pages/PersonalDashboard/components/ResidencyCard";
+import { onboardingStatusByRole } from "@/utils/training";
 import { useAuth } from "@/context/auth";
 import { PERMISSIONS } from "@/constants/Permissions";
 import { useLeaveApprovals } from "@/pages/Leave/hooks/useLeaveApprovals";
@@ -50,8 +52,19 @@ const PersonalDashboard = () => {
     !applicationsLoadError &&
     hiredMentorshipRoles.length > 0;
 
-  const { training, isLoading: isTrainingLoading } = useOnboardingTraining({
-    enabled: showMentorshipSection,
+  // Unconditional: whether the viewer is an intern is only knowable by
+  // asking, and the same call brings the training rows both cards read.
+  const {
+    training,
+    isIntern,
+    isLoading: isTrainingLoading,
+  } = useOnboardingTraining();
+  // Only an intern who has not applied as a mentee needs the open postings.
+  const hasMenteeApplication = applications.some(
+    (a) => a.jobKind === "activity" && a.mentorshipRole === "mentee",
+  );
+  const { openJobs, isLoading: isOpenJobsLoading } = useOpenPostings({
+    enabled: isIntern && !isApplicationsLoading && !hasMenteeApplication,
   });
 
   const {
@@ -85,11 +98,13 @@ const PersonalDashboard = () => {
   });
 
   // A registration settles which role's onboarding course counts; before
-  // that, every role the user was admitted as.
-  const isTrainingDone = isOnboardingDoneForRoles(
+  // that, every role the user was admitted as, one checklist row each.
+  const trainingRoles = onboardingStatusByRole(
     training,
     registeredRole ? [registeredRole] : hiredMentorshipRoles,
   );
+  const isTrainingDone =
+    trainingRoles.length > 0 && trainingRoles.every((r) => r.isDone);
 
   const { permissions } = useAuth();
   const canViewActivitySummary = permissions?.includes(
@@ -142,6 +157,20 @@ const PersonalDashboard = () => {
         onRetry={loadApplications}
       />
 
+      <ResidencyCard
+        isIntern={isIntern}
+        isLoading={
+          isTrainingLoading ||
+          isApplicationsLoading ||
+          Boolean(applicationsLoadError) ||
+          isOpenJobsLoading
+        }
+        training={training}
+        applications={applications}
+        drafts={applicationDrafts}
+        openJobs={openJobs}
+      />
+
       {showMentorshipSection && (
         <>
           {/* Mentorship information banner */}
@@ -153,6 +182,7 @@ const PersonalDashboard = () => {
             isRegistrationOpen={isRegistrationOpen}
             registrationDeadlineAt={registrationDeadlineAt}
             isTrainingDone={isTrainingDone}
+            trainingRoles={trainingRoles}
             roundSelectionData={roundSelectionData}
             userTimezone={userTimezone}
             registrationEntries={registrationEntries}

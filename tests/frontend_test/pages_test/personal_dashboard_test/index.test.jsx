@@ -11,6 +11,8 @@ import { MentorshipRoundStatus } from "@/constants/MentorshipRoundStatus";
 import { FEATURE_FLAGS } from "@/constants/FeatureFlags";
 import { useFeatureFlags } from "@/hooks/useFeatureFlags";
 import * as profileApi from "@/api/profileApi";
+import ResidencyCard from "@/pages/PersonalDashboard/components/ResidencyCard";
+import { useOpenPostings } from "@/pages/PersonalDashboard/hooks/useOpenPostings";
 
 vi.mock("@/api/profileApi", () => ({ getMyProfile: vi.fn() }));
 
@@ -61,6 +63,14 @@ vi.mock(
   }),
 );
 
+vi.mock("@/pages/PersonalDashboard/components/ResidencyCard", () => ({
+  default: vi.fn(() => <div data-testid="mock-residency-card" />),
+}));
+
+vi.mock("@/pages/PersonalDashboard/hooks/useOpenPostings", () => ({
+  useOpenPostings: vi.fn(),
+}));
+
 vi.mock("@/hooks/useFeatureFlags", () => {
   return {
     useFeatureFlags: vi.fn(),
@@ -103,6 +113,7 @@ describe("PersonalDashboard", () => {
       hiredMentorshipRoles: ["mentee"],
     });
     useAuth.mockReturnValue({ permissions: [] });
+    useOpenPostings.mockReturnValue({ openJobs: [], isLoading: false });
     vi.mocked(useFeatureFlags).mockReturnValue({
       [FEATURE_FLAGS.CREATE_GOOGLE_MEETING]: true,
     });
@@ -162,8 +173,11 @@ describe("PersonalDashboard", () => {
       expect(MentorshipInfoBanner.mock.calls[0][0].isLoading).toBe(true);
       await waitFor(() => expect(lastBannerProps().isLoading).toBe(false));
       expect(lastBannerProps().isTrainingDone).toBe(true);
+      expect(lastBannerProps().trainingRoles).toEqual([
+        { role: "mentee", isDone: true },
+      ]);
       expect(profileApi.getMyProfile).toHaveBeenCalledWith({
-        fields: ["training"],
+        fields: ["training", "isIntern"],
       });
     });
 
@@ -196,6 +210,9 @@ describe("PersonalDashboard", () => {
 
       await waitFor(() => expect(lastBannerProps().isLoading).toBe(false));
       expect(lastBannerProps().isTrainingDone).toBe(false);
+      expect(lastBannerProps().trainingRoles).toEqual([
+        { role: "mentor", isDone: false },
+      ]);
     });
 
     it("holds the banner back while the mentorship data is loading", () => {
@@ -205,19 +222,75 @@ describe("PersonalDashboard", () => {
 
       expect(lastBannerProps().isLoading).toBe(true);
     });
+  });
 
-    it("does not fetch training for someone with no mentorship admission", () => {
+  describe("residency card wiring", () => {
+    const lastCardProps = () => ResidencyCard.mock.calls.at(-1)[0];
+    const applicationsWith = (overrides) =>
       useMyApplications.mockReturnValue({
         applications: [],
+        drafts: [],
         isLoading: false,
         loadError: false,
         load: vi.fn(),
         hiredMentorshipRoles: [],
+        ...overrides,
+      });
+
+    it("asks whether the viewer is an intern even with no mentorship admission", async () => {
+      applicationsWith({});
+      profileApi.getMyProfile.mockResolvedValue({
+        data: { profile: { training: [], isIntern: true } },
       });
 
       render(<PersonalDashboard />);
 
-      expect(profileApi.getMyProfile).not.toHaveBeenCalled();
+      await waitFor(() => expect(lastCardProps().isLoading).toBe(false));
+      expect(profileApi.getMyProfile).toHaveBeenCalledWith({
+        fields: ["training", "isIntern"],
+      });
+      expect(lastCardProps().isIntern).toBe(true);
+    });
+
+    it("hands the card the applications, drafts and open postings", async () => {
+      const applications = [
+        { jobId: 9, jobKind: "employment", mentorshipRole: null },
+      ];
+      const drafts = [
+        { jobId: 4, jobKind: "activity", mentorshipRole: "mentee" },
+      ];
+      const openJobs = [{ id: 4, kind: "activity", mentorshipRole: "mentee" }];
+      applicationsWith({ applications, drafts });
+      useOpenPostings.mockReturnValue({ openJobs, isLoading: false });
+
+      render(<PersonalDashboard />);
+
+      await waitFor(() => expect(lastCardProps().isLoading).toBe(false));
+      expect(lastCardProps()).toMatchObject({ applications, drafts, openJobs });
+    });
+
+    it("loads the open postings only for an intern who has not applied as a mentee", async () => {
+      profileApi.getMyProfile.mockResolvedValue({
+        data: { profile: { training: [], isIntern: true } },
+      });
+      applicationsWith({
+        applications: [
+          { jobId: 4, jobKind: "activity", mentorshipRole: "mentee" },
+        ],
+      });
+
+      render(<PersonalDashboard />);
+
+      await waitFor(() => expect(lastCardProps().isIntern).toBe(true));
+      expect(useOpenPostings).toHaveBeenLastCalledWith({ enabled: false });
+    });
+
+    it("holds the card back while the applications are loading", () => {
+      applicationsWith({ isLoading: true });
+
+      render(<PersonalDashboard />);
+
+      expect(lastCardProps().isLoading).toBe(true);
     });
   });
 

@@ -11,7 +11,6 @@ py_test(
         "//backend/common:identity_type",
         "//backend/common:permissions",
         "//backend/internal_activity_service:activity_query_cache",
-        "//backend/internal_activity_service:gerrit_analytics_service",
         "//backend/internal_activity_service:internal_activity_controller",
         "//backend/internal_activity_service:ldap_service",
         "//backend/internal_activity_service:summary_service",
@@ -36,17 +35,6 @@ py_test(
     srcs = ["microsoft_meeting_chat_topic_cache_service_test.py"],
     deps = [
         "//backend/internal_activity_service:microsoft_meeting_chat_topic_cache_service",
-    ],
-)
-
-py_test(
-    name = "gerrit_analytics_service_test",
-    srcs = ["gerrit_analytics_service_test.py"],
-    deps = [
-        "//backend/common:constants",
-        "//backend/common:exceptions",
-        "//backend/internal_activity_service:activity_query_cache",
-        "//backend/internal_activity_service:gerrit_analytics_service",
     ],
 )
 
@@ -96,6 +84,7 @@ py_test(
         "//backend/dto",
         "//backend/internal_activity_service:activity_query_cache",
         "//backend/internal_activity_service:summary_service",
+        "//backend/repository:repositories",
     ],
 )
 

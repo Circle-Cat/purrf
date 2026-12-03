@@ -59,6 +59,31 @@ def _email_domain_matches(condition: dict, domains: set[str]) -> bool:
     return False
 
 
+def _answer_email_domain(answer: str) -> str | None:
+    """The domain of a free-text answer read as an email address.
+
+    The question asks for one address. Whitespace anywhere in the answer is
+    dropped first, so a stray space does not cost a candidate the match. An
+    answer that is still not one address -- no ``@``, nothing before it, or
+    several addresses -- has no domain, so the rule does not match and the
+    application goes to a person. Beyond that the address is not checked to
+    be well formed. Whole-domain comparison, so ``x@evilcirclecat.org`` is
+    not ``circlecat.org``.
+
+    Args:
+        answer (str): The lowercased answer.
+
+    Returns:
+        str | None: The text after the ``@``; None when the answer is not a
+        single address.
+    """
+    address = "".join(answer.split())
+    if address.count("@") != 1 or any(sep in address for sep in ",;"):
+        return None
+    local, _, domain = address.partition("@")
+    return domain if local else None
+
+
 def _answer_matches(condition: dict, answers: dict) -> bool:
     """True when the candidate's answer satisfies an answer condition.
 
@@ -79,6 +104,8 @@ def _answer_matches(condition: dict, answers: dict) -> bool:
     answer = str(answers[question_id]).lower()
     values = _normalized_values(condition.get("value", ""))
     operator = condition.get("operator")
+    if operator == "email_domain_in":
+        return _answer_email_domain(answer) in values
     if operator == "equals":
         return answer == values[0]
     if operator == "in":

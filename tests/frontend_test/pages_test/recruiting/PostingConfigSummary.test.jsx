@@ -85,6 +85,42 @@ describe("PostingConfigSummary", () => {
     ).toBeInTheDocument();
   });
 
+  it("describes an email domain answer rule by the domains of the typed address", () => {
+    render(
+      <PostingConfigSummary
+        job={{
+          pipelineConfig: null,
+          formSchema: {
+            questions: [
+              { id: "q2", type: "short_text", label: "Internal email" },
+            ],
+          },
+          screenRules: {
+            rules: [
+              {
+                id: "r1",
+                condition: {
+                  source: "answer",
+                  operator: "email_domain_in",
+                  questionId: "q2",
+                  value: ["circlecat.org", "u.circlecat.org"],
+                },
+                action: "auto_hire",
+              },
+            ],
+          },
+          profileConfig: {},
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        'Auto-hire if answer to "Internal email" is an address at one of circlecat.org, u.circlecat.org',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("describes an email-domain screen rule in plain language", () => {
     render(
       <PostingConfigSummary

@@ -75,6 +75,10 @@ vi.mock("@/components/common/Table", () => ({
   ),
 }));
 
+vi.mock("@/hooks/useViewerTimezone", () => ({
+  useViewerTimezone: () => "Asia/Shanghai",
+}));
+
 vi.mock("@/api/dashboardApi", () => ({
   getSummary: vi.fn(),
   getLdapsAndDisplayNames: vi.fn(),
@@ -143,7 +147,7 @@ describe("Dashboard", () => {
       expect(screen.getByTestId("card-Jira-Tickets-(Done)")).toHaveTextContent(
         "15",
       ); // 5+2+8
-      expect(screen.getByTestId("card-Merged-CLs")).toHaveTextContent("35"); // 10+20+5
+      expect(screen.getByTestId("card-Merged-PRs")).toHaveTextContent("35"); // 10+20+5
       expect(screen.getByTestId("card-Merged-LOC")).toHaveTextContent("350"); // 100+200+50
       expect(screen.getByTestId("card-Meeting-Hours")).toHaveTextContent("80"); // 50+20+10
       expect(screen.getByTestId("card-Chat-Messages-Sent")).toHaveTextContent(
@@ -158,6 +162,58 @@ describe("Dashboard", () => {
     });
   });
 
+  it("marks the merged counts and footnotes the weeks they cover", async () => {
+    // The default range, 1 to 15 Feb 2024, reads as Mon 29 Jan to Sun 18 Feb.
+    getSummary.mockResolvedValue({
+      data: mockSummaryData.map((row) => ({
+        ...row,
+        code_week_start: "2024-01-29",
+        code_week_end: "2024-02-18",
+      })),
+    });
+
+    render(<Dashboard />);
+
+    await vi.waitFor(() => {
+      expect(screen.getByTestId("code-weeks-note")).toHaveTextContent(
+        "* Merged PRs and Merged LOC count whole weeks: Jan 29, 2024 08:00 – Feb 19, 2024 08:00 (Asia/Shanghai).",
+      );
+    });
+    expect(screen.getByTestId("card-Merged-PRs")).toHaveTextContent(
+      "Merged PRs*",
+    );
+    expect(screen.getByTestId("card-Merged-LOC")).toHaveTextContent(
+      "Merged LOC*",
+    );
+    expect(screen.getByTestId("card-Meeting-Hours")).not.toHaveTextContent("*");
+    expect(screen.getByTestId("table-header-mergedCls")).toHaveTextContent(
+      "Merged PRs*",
+    );
+    expect(screen.getByTestId("table-header-mergedLoc")).toHaveTextContent(
+      "Merged LOC*",
+    );
+  });
+
+  it("says nothing about weeks when the range is whole weeks", async () => {
+    getSummary.mockResolvedValue({
+      data: mockSummaryData.map((row) => ({
+        ...row,
+        code_week_start: formatDate(MOCK_FIRST_OF_MONTH),
+        code_week_end: formatDate(MOCK_TODAY),
+      })),
+    });
+
+    render(<Dashboard />);
+
+    await vi.waitFor(() => {
+      expect(screen.getByTestId("card-Merged-PRs")).toHaveTextContent("35");
+    });
+    expect(screen.queryByTestId("code-weeks-note")).not.toBeInTheDocument();
+    expect(screen.getByTestId("table-header-mergedCls")).toHaveTextContent(
+      /^Merged PRs$/,
+    );
+  });
+
   it("handles empty API results gracefully", async () => {
     getSummary.mockResolvedValue({ data: [] });
 
@@ -169,7 +225,7 @@ describe("Dashboard", () => {
       const cards = [
         "Members",
         "Jira-Tickets-(Done)",
-        "Merged-CLs",
+        "Merged-PRs",
         "Merged-LOC",
         "Meeting-Hours",
         "Chat-Messages-Sent",
@@ -209,7 +265,7 @@ describe("Dashboard", () => {
     );
     expect(screen.queryByText("test.user1")).not.toBeInTheDocument();
     expect(screen.getByTestId("card-Members")).toHaveTextContent("—");
-    expect(screen.getByTestId("card-Merged-CLs")).toHaveTextContent("—");
+    expect(screen.getByTestId("card-Merged-PRs")).toHaveTextContent("—");
   });
 
   it("falls back to a general message when the server gives none", async () => {

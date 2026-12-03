@@ -6,6 +6,7 @@ import { useMyApplications } from "@/hooks/useMyApplications";
 
 import ProfileHeader from "@/pages/Profile/components/ProfileHeader";
 import LinkedInSection from "@/pages/Profile/components/LinkedInSection";
+import GitHubSection from "@/pages/Profile/components/GitHubSection";
 import EmailSection from "@/pages/Profile/components/EmailSection";
 import ExperienceSection from "@/pages/Profile/components/ExperienceSection";
 import EducationSection from "@/pages/Profile/components/EducationSection";
@@ -113,6 +114,7 @@ const Profile = () => {
           {/* ContactSection */}
           <CardContent>
             <LinkedInSection info={personalInfo} />
+            <GitHubSection info={personalInfo} />
           </CardContent>
         </Card>
 

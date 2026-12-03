@@ -70,7 +70,6 @@ from backend.common.environment_constants import (
 @patch("backend.utils.app_dependency_builder.GerritProcessorService")
 @patch("backend.utils.app_dependency_builder.GerritSyncService")
 @patch("backend.utils.app_dependency_builder.GerritClient")
-@patch("backend.utils.app_dependency_builder.GerritAnalyticsService")
 @patch("backend.utils.app_dependency_builder.JsonSchemaValidator")
 @patch("backend.utils.app_dependency_builder.GoogleCalendarSyncService")
 @patch("backend.utils.app_dependency_builder.GoogleChatProcessorService")
@@ -134,7 +133,6 @@ class TestAppDependencyBuilder(TestCase):
         mock_google_chat_processor_service,
         mock_google_calendar_sync_service_cls,
         mock_json_schema_validator_cls,
-        mock_gerrit_analytics_service_cls,
         mock_gerrit_client_cls,
         mock_gerrit_sync_service_cls,
         mock_gerrit_processor_service_cls,
@@ -450,15 +448,6 @@ class TestAppDependencyBuilder(TestCase):
             ldap_service=mock_ldap_service_cls.return_value,
             activity_query_cache=activity_query_cache,
         )
-        mock_gerrit_analytics_service_cls.assert_called_once_with(
-            logger=mock_logger,
-            redis_client=mock_redis_client,
-            retry_utils=mock_retry_utils_instance,
-            ldap_service=mock_ldap_service_cls.return_value,
-            date_time_util=mock_date_time_util_cls.return_value,
-            gerrit_client=mock_gerrit_client,
-            activity_query_cache=activity_query_cache,
-        )
         mock_google_chat_analytics_service_cls.assert_called_once_with(
             logger=mock_logger,
             redis_client=mock_redis_client,
@@ -473,8 +462,8 @@ class TestAppDependencyBuilder(TestCase):
             microsoft_chat_analytics_service=mock_microsoft_chat_analytics_service_cls.return_value,
             google_calendar_analytics_service=mock_google_calendar_analytics_service_cls.return_value,
             google_chat_analytics_service=mock_google_chat_analytics_service_cls.return_value,
-            gerrit_analytics_service=mock_gerrit_analytics_service_cls.return_value,
             jira_analytics_service=mock_jira_analytics_service_cls.return_value,
+            code_activity_service=ANY,
             date_time_util=mock_date_time_util_cls.return_value,
             user_emails_repository=mock_user_emails_repo_cls.return_value,
             activity_query_cache=activity_query_cache,
@@ -530,6 +519,8 @@ class TestAppDependencyBuilder(TestCase):
             query_service=mock_profile_query_service_cls.return_value,
             command_service=mock_profile_command_service_cls.return_value,
             users_repository=mock_users_repo_cls.return_value,
+            github_identity_service=ANY,
+            internal_onboarding_training_service=builder.internal_onboarding_training_service,
         )
         mock_profile_controller_cls.assert_called_once_with(
             profile_service=mock_profile_service_cls.return_value,
@@ -745,6 +736,8 @@ class TestAppDependencyBuilder(TestCase):
             training_content_controller=ANY,
             training_content_host=ANY,
             leave_job_controller=ANY,
+            github_sync_controller=ANY,
+            code_activity_controller=ANY,
             leave_request_controller=ANY,
             leave_calendar_controller=ANY,
             leave_balance_controller=ANY,
@@ -833,7 +826,6 @@ class TestAppDependencyBuilder(TestCase):
             jira_analytics_service=mock_jira_analytics_service_cls.return_value,
             google_calendar_analytics_service=mock_google_calendar_analytics_service_cls.return_value,
             date_time_util=mock_date_time_util_cls.return_value,
-            gerrit_analytics_service=mock_gerrit_analytics_service_cls.return_value,
             google_chat_analytics_service=mock_google_chat_analytics_service_cls.return_value,
             summary_service=mock_summary_service_cls.return_value,
             launchdarkly_service=mock_launchdarkly_service_cls.return_value,
@@ -944,10 +936,6 @@ class TestAppDependencyBuilder(TestCase):
         self.assertEqual(
             builder.google_calendar_analytics_service,
             mock_google_calendar_analytics_service_cls.return_value,
-        )
-        self.assertEqual(
-            builder.gerrit_analytics_service,
-            mock_gerrit_analytics_service_cls.return_value,
         )
         self.assertEqual(
             builder.google_chat_analytics_service,

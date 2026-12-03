@@ -58,9 +58,6 @@ from backend.internal_activity_service.microsoft_chat_analytics_service import (
 from backend.internal_activity_service.microsoft_meeting_chat_topic_cache_service import (
     MicrosoftMeetingChatTopicCacheService,
 )
-from backend.internal_activity_service.gerrit_analytics_service import (
-    GerritAnalyticsService,
-)
 from backend.historical_data.microsoft_chat_history_sync_service import (
     MicrosoftChatHistorySyncService,
 )
@@ -165,6 +162,15 @@ from backend.training.training_progress_service import TrainingProgressService
 from backend.training.training_storage import CONCURRENT_READS, TrainingStorage
 from backend.leave.leave_engine_service import LeaveEngineService
 from backend.leave.leave_job_controller import LeaveJobController
+from backend.code_activity.code_activity_controller import CodeActivityController
+from backend.code_activity.code_activity_service import CodeActivityService
+from backend.code_activity.github_identity_service import GitHubIdentityService
+from backend.code_activity.github_sync_controller import GitHubSyncController
+from backend.code_activity.github_sync_service import GitHubSyncService
+from backend.common.github_client import GitHubClient
+from backend.repository.code_weekly_stats_repository import (
+    CodeWeeklyStatsRepository,
+)
 from backend.leave.leave_request_handler import LeaveRequestHandler
 from backend.leave.leave_request_service import LeaveRequestService
 from backend.leave.leave_request_controller import LeaveRequestController
@@ -392,6 +398,13 @@ class AppDependencyBuilder:
         )
 
         self.gerrit_client = GerritClient()
+        # Without GitHub App credentials the client is absent and the sync
+        # endpoint answers 503 instead of the whole app failing to start.
+        try:
+            self.github_client = GitHubClient(logger=self.logger)
+        except ValueError as error:
+            self.logger.warning("GitHub disabled: %s", error)
+            self.github_client = None
         self.redis_client = RedisClient(
             logger=self.logger,
             retry_utils=self.retry_utils,
@@ -620,15 +633,6 @@ class AppDependencyBuilder:
             ldap_service=self.ldap_service,
             activity_query_cache=self.activity_query_cache,
         )
-        self.gerrit_analytics_service = GerritAnalyticsService(
-            logger=self.logger,
-            redis_client=self.redis_client,
-            retry_utils=self.retry_utils,
-            ldap_service=self.ldap_service,
-            date_time_util=self.date_time_util,
-            gerrit_client=self.gerrit_client,
-            activity_query_cache=self.activity_query_cache,
-        )
         self.google_chat_analytics_service = GoogleChatAnalyticsService(
             logger=self.logger,
             redis_client=self.redis_client,
@@ -638,13 +642,25 @@ class AppDependencyBuilder:
             ldap_service=self.ldap_service,
             activity_query_cache=self.activity_query_cache,
         )
+        self.code_weekly_stats_repository = CodeWeeklyStatsRepository()
+        self.code_activity_service = CodeActivityService(
+            logger=self.logger,
+            database=self.database,
+            code_weekly_stats_repository=self.code_weekly_stats_repository,
+            redis_client=self.redis_client,
+            ldap_service=self.ldap_service,
+            date_time_util=self.date_time_util,
+        )
+        self.code_activity_controller = CodeActivityController(
+            code_activity_service=self.code_activity_service,
+        )
         self.summary_service = SummaryService(
             ldap_service=self.ldap_service,
             microsoft_chat_analytics_service=self.microsoft_chat_analytics_service,
             google_calendar_analytics_service=self.google_calendar_analytics_service,
             google_chat_analytics_service=self.google_chat_analytics_service,
-            gerrit_analytics_service=self.gerrit_analytics_service,
             jira_analytics_service=self.jira_analytics_service,
+            code_activity_service=self.code_activity_service,
             date_time_util=self.date_time_util,
             user_emails_repository=self.user_emails_repository,
             activity_query_cache=self.activity_query_cache,
@@ -656,7 +672,6 @@ class AppDependencyBuilder:
             jira_analytics_service=self.jira_analytics_service,
             google_calendar_analytics_service=self.google_calendar_analytics_service,
             date_time_util=self.date_time_util,
-            gerrit_analytics_service=self.gerrit_analytics_service,
             google_chat_analytics_service=self.google_chat_analytics_service,
             summary_service=self.summary_service,
             launchdarkly_service=self.launchdarkly_service,
@@ -983,10 +998,17 @@ class AppDependencyBuilder:
             experience_repository=self.experience_repository,
             logger=self.logger,
         )
+        self.github_identity_service = GitHubIdentityService(
+            logger=self.logger,
+            github_client=self.github_client,
+            redis_client=self.redis_client,
+        )
         self.profile_service = ProfileService(
             query_service=self.profile_query_service,
             command_service=self.profile_command_service,
             users_repository=self.users_repository,
+            github_identity_service=self.github_identity_service,
+            internal_onboarding_training_service=self.internal_onboarding_training_service,
         )
         self.profile_controller = ProfileController(
             profile_service=self.profile_service,
@@ -1476,6 +1498,17 @@ class AppDependencyBuilder:
             self.leave_engine_service,
             self.database,
         )
+        self.github_sync_service = GitHubSyncService(
+            logger=self.logger,
+            github_client=self.github_client,
+            redis_client=self.redis_client,
+            code_weekly_stats_repository=self.code_weekly_stats_repository,
+        )
+        self.github_sync_controller = GitHubSyncController(
+            github_sync_service=self.github_sync_service,
+            database=self.database,
+            activity_query_cache=self.activity_query_cache,
+        )
         self.training_course_service = TrainingCourseService(
             logger=self.logger,
             training_course_repository=self.training_course_repository,
@@ -1622,6 +1655,8 @@ class AppDependencyBuilder:
             training_content_controller=self.training_content_controller,
             training_content_host=self.training_content_host,
             leave_job_controller=self.leave_job_controller,
+            github_sync_controller=self.github_sync_controller,
+            code_activity_controller=self.code_activity_controller,
             leave_request_controller=self.leave_request_controller,
             leave_calendar_controller=self.leave_calendar_controller,
             leave_balance_controller=self.leave_balance_controller,

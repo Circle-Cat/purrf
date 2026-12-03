@@ -51,6 +51,23 @@ class UsersRepository:
 
         return result.scalars().one_or_none()
 
+    async def get_user_by_github_user_id(
+        self, session: AsyncSession, github_user_id: int
+    ) -> UsersEntity | None:
+        """The user who has claimed a GitHub account, if anyone has.
+
+        Args:
+            session (AsyncSession): The active async database session.
+            github_user_id (int): The numeric GitHub user id.
+
+        Returns:
+            UsersEntity | None: The user holding it, or None.
+        """
+        result = await session.execute(
+            select(UsersEntity).where(UsersEntity.github_user_id == github_user_id)
+        )
+        return result.scalars().one_or_none()
+
     async def get_by_application_id(
         self, session: AsyncSession, application_id: int
     ) -> UsersEntity | None:

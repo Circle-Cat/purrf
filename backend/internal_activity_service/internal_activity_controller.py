@@ -24,8 +24,6 @@ from backend.common.api_endpoints import (
     JIRA_DETAIL_BATCH_ENDPOINT,
     GOOGLE_CALENDAR_LIST_ENDPOINT,
     GOOGLE_CALENDAR_EVENTS_ENDPOINT,
-    GERRIT_STATS_ENDPOINT,
-    GERRIT_PROJECTS_ENDPOINT,
     GOOGLE_CHAT_COUNT_ENDPOINT,
     GOOGLE_CHAT_SPACES_ENDPOINT,
     SUMMARY_ENDPOINT,
@@ -58,14 +56,6 @@ class JiraDetailBatchRequest(BaseModel):
     issueIds: list[str]
 
 
-class GerritStatsRequest(BaseModel):
-    ldaps: list[str] | None = None
-    startDate: str | None = None
-    endDate: str | None = None
-    project: list[str] | None = None
-    includeAllProjects: bool | None = False
-
-
 class GoogleChatCountRequest(BaseModel):
     ldaps: list[str] | None = None
     spaceIds: list[str] | None = None
@@ -90,7 +80,6 @@ class InternalActivityController:
         google_calendar_analytics_service,
         google_chat_analytics_service,
         date_time_util,
-        gerrit_analytics_service,
         summary_service,
         launchdarkly_service,
         database,
@@ -105,7 +94,6 @@ class InternalActivityController:
             google_calendar_analytics_service: GoogleCalendarAnalyticsService instance.
             google_chat_analytics_service: GoogleChatAnalyticsService instance.
             date_time_util: DateTimeUtil instance.
-            gerrit_analytics_service: GerritAnalyticsService instance.
             summary_service: SummaryService instance.
             launchdarkly_service: LaunchDarklyService instance.
             database: Async session provider.
@@ -119,7 +107,6 @@ class InternalActivityController:
         self.google_calendar_analytics_service = google_calendar_analytics_service
         self.google_chat_analytics_service = google_chat_analytics_service
         self.date_time_util = date_time_util
-        self.gerrit_analytics_service = gerrit_analytics_service
         self.summary_service = summary_service
         self.launchdarkly_service = launchdarkly_service
         self.database = database
@@ -181,20 +168,6 @@ class InternalActivityController:
                 self.get_issue_detail_batch
             ),
             methods=["POST"],
-        )
-        self.router.add_api_route(
-            GERRIT_STATS_ENDPOINT,
-            endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
-                self.get_gerrit_stats
-            ),
-            methods=["POST"],
-        )
-        self.router.add_api_route(
-            GERRIT_PROJECTS_ENDPOINT,
-            endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
-                self.get_gerrit_projects
-            ),
-            methods=["GET"],
         )
         self.router.add_api_route(
             GOOGLE_CHAT_COUNT_ENDPOINT,
@@ -373,36 +346,9 @@ class InternalActivityController:
             status_code=HTTPStatus.OK,
         )
 
-    async def get_gerrit_stats(self, body: GerritStatsRequest):
-        """API endpoint to retrieve aggregated Gerrit stats."""
-        response = self.gerrit_analytics_service.get_gerrit_stats(
-            ldap_list=body.ldaps,
-            start_date_str=body.startDate,
-            end_date_str=body.endDate,
-            project_list=body.project,
-            include_full_stats=True,
-            include_all_projects=body.includeAllProjects,
-        )
-        return api_response(
-            success=True,
-            message="Successfully.",
-            data=response,
-            status_code=HTTPStatus.OK,
-        )
-
-    async def get_gerrit_projects(self):
-        """API endpoint to retrieve the list of Gerrit projects."""
-        projects = self.gerrit_analytics_service.get_gerrit_projects()
-        return api_response(
-            success=True,
-            message="Successfully retrieved Gerrit projects.",
-            data=projects,
-            status_code=HTTPStatus.OK,
-        )
-
     async def get_summary(self, body: SummaryRequest):
         """API endpoint to retrieve the summary on the dashboard."""
-        summary_data = self.summary_service.get_summary(
+        summary_data = await self.summary_service.get_summary(
             body.startDate, body.endDate, body.groups, body.includeTerminated
         )
         return api_response(

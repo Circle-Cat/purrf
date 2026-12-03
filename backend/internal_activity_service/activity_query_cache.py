@@ -14,7 +14,6 @@ MICROSOFT_CHAT_COUNT_QUERY = "microsoft_chat.count_messages"
 CALENDAR_EVENTS_QUERY = "google_calendar.get_all_events_from_calendars"
 JIRA_ISSUES_SUMMARY_QUERY = "jira.get_issues_summary"
 JIRA_ISSUE_DETAIL_QUERY = "jira.process_get_issue_detail_batch"
-GERRIT_STATS_QUERY = "gerrit.get_gerrit_stats"
 SUMMARY_QUERY = "summary.search_summary_data"
 
 

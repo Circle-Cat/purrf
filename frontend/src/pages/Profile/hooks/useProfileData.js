@@ -68,6 +68,7 @@ export const useProfileData = () => {
       preferredName: user.preferredName || "",
       timezone: user.timezone || "",
       linkedin: user.linkedinLink || "",
+      github: user.githubUrl || "",
       communicationMethod: user.communicationMethod,
       timezoneUpdatedAt: user.timezoneUpdatedAt,
       emails: emailList,
