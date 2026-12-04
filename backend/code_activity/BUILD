@@ -13,10 +13,21 @@ py_library(
 )
 
 py_library(
+    name = "github_events",
+    srcs = ["github_events.py"],
+    deps = [
+        ":github_counting",
+        "//backend/repository:repositories",
+    ],
+)
+
+py_library(
     name = "github_sync_service",
     srcs = ["github_sync_service.py"],
     deps = [
         ":github_counting",
+        ":github_events",
+        "//backend/common:activity_window",
         "@pypi//sqlalchemy",
     ],
 )
