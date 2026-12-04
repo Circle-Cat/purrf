@@ -52,7 +52,10 @@ py_test(
     name = "code_activity_service_test",
     srcs = ["code_activity_service_test.py"],
     deps = [
+        ":fake_redis",
         "//backend/code_activity:code_activity_service",
+        "//backend/code_activity:github_counting",
+        "//backend/code_activity:github_events",
         "//backend/code_activity:github_sync_service",
         "//backend/repository:repositories",
     ],
