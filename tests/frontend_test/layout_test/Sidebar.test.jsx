@@ -87,7 +87,7 @@ describe("Sidebar Component", () => {
       "DataSearch",
       "Accounts",
       "User Permissions",
-      "Leave Administration",
+      "Leave Management",
       "Training Administration",
     ]);
     expect(

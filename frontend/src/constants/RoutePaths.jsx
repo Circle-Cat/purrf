@@ -29,7 +29,9 @@ export const ROUTE_PATHS = {
   RECRUITING_APPLICATION_DETAIL: (id) => `/recruiting/applications/${id}`,
   RECRUITING_MY_EVALUATIONS: "/recruiting/my-evaluations",
   RECRUITING_AUDIT: "/recruiting/audit",
+  // An older address of the approvals tab, kept so links already sent work.
   LEAVE_APPROVALS: "/leave/approvals",
+  LEAVE_ADMIN_TAB: (tab) => `/leave/admin?tab=${tab}`,
   LEAVE_BALANCE_HISTORY: "/leave/balance-history",
   LEAVE_REQUESTS: "/leave/requests",
   LEAVE_ADMIN: "/leave/admin",

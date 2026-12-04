@@ -8,16 +8,19 @@ import { useFeatureFlags } from "@/hooks/useFeatureFlags";
 import { FEATURE_FLAGS } from "@/constants/FeatureFlags";
 import { useLeaveBalances } from "@/pages/Leave/hooks/useLeaveBalances";
 import { FlagsContext } from "@/context/flags";
+import { useAuth } from "@/context/auth";
+import { PERMISSIONS } from "@/constants/Permissions";
 
 vi.mock("@/api/leaveApi");
 vi.mock("@/pages/Leave/hooks/useLeaveBalances");
 vi.mock("@/hooks/useFeatureFlags", () => ({ useFeatureFlags: vi.fn() }));
+vi.mock("@/context/auth", () => ({ useAuth: vi.fn() }));
 
 const envelope = (data) => ({ success: true, message: "ok", data });
 
-const renderPage = () =>
+const renderPage = (entry = "/leave/admin") =>
   render(
-    <MemoryRouter initialEntries={["/leave/admin"]}>
+    <MemoryRouter initialEntries={[entry]}>
       <Routes>
         <Route path="/leave/admin" element={<LeaveAdminPage />} />
         <Route path="/dashboard/me" element={<p>Personal dashboard</p>} />
@@ -28,6 +31,7 @@ const renderPage = () =>
 describe("LeaveAdminPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useAuth.mockReturnValue({ permissions: [PERMISSIONS.LEAVE_ADMIN] });
 
     vi.mocked(useLeaveBalances).mockReturnValue({
       people: [
@@ -82,6 +86,7 @@ describe("LeaveAdminPage", () => {
         totalEntries: 0,
       }),
     );
+    api.getLeaveApprovals.mockResolvedValue(envelope([]));
   });
 
   it("does not send somebody away while flags are still loading", () => {
@@ -114,14 +119,16 @@ describe("LeaveAdminPage", () => {
     expect(api.getLeaveBalances).not.toHaveBeenCalled();
   });
 
-  it("keeps both administrative jobs on one page", async () => {
-    // Two sidebar entries invited reading "Leave Balances" as somebody's own
-    // balance, which is a different screen and belongs on the dashboard.
+  it("shows an admin the administrative tabs and no approvals", async () => {
     renderPage();
 
     await waitFor(() =>
-      expect(screen.getByText("Leave administration")).toBeInTheDocument(),
+      expect(screen.getByText("Leave management")).toBeInTheDocument(),
     );
+    expect(
+      screen.queryByRole("tab", { name: "Approvals" }),
+    ).not.toBeInTheDocument();
+    expect(api.getLeaveApprovals).not.toHaveBeenCalled();
     expect(screen.getByRole("tab", { name: "Balances" })).toBeInTheDocument();
     expect(
       screen.getByRole("tab", { name: "Yearly setup" }),
@@ -226,5 +233,62 @@ describe("LeaveAdminPage", () => {
       const select = screen.getByLabelText(/Filter by Person/i);
       expect(select).toHaveValue("42");
     });
+  });
+
+  it("shows an approver only the approvals, open by default", async () => {
+    useAuth.mockReturnValue({ permissions: [PERMISSIONS.LEAVE_APPROVE] });
+
+    renderPage();
+
+    await waitFor(() =>
+      expect(screen.getByText("Waiting on you")).toBeInTheDocument(),
+    );
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "Approvals",
+    ]);
+    expect(useLeaveBalances).not.toHaveBeenCalled();
+    expect(api.getLeaveHolidays).not.toHaveBeenCalled();
+  });
+
+  it("opens on the approvals for somebody holding both permissions", async () => {
+    useAuth.mockReturnValue({
+      permissions: [PERMISSIONS.LEAVE_ADMIN, PERMISSIONS.LEAVE_APPROVE],
+    });
+
+    renderPage();
+
+    await waitFor(() =>
+      expect(screen.getByText("Waiting on you")).toBeInTheDocument(),
+    );
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "Approvals",
+      "Balances",
+      "Yearly setup",
+      "Ledger",
+    ]);
+  });
+
+  it("opens the tab the address names", async () => {
+    useAuth.mockReturnValue({
+      permissions: [PERMISSIONS.LEAVE_ADMIN, PERMISSIONS.LEAVE_APPROVE],
+    });
+
+    renderPage("/leave/admin?tab=balances");
+
+    await waitFor(() =>
+      expect(screen.getByText("Alice Smith")).toBeInTheDocument(),
+    );
+    expect(api.getLeaveApprovals).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the first tab the viewer has when the address names another", async () => {
+    useAuth.mockReturnValue({ permissions: [PERMISSIONS.LEAVE_APPROVE] });
+
+    renderPage("/leave/admin?tab=balances");
+
+    await waitFor(() =>
+      expect(screen.getByText("Waiting on you")).toBeInTheDocument(),
+    );
+    expect(useLeaveBalances).not.toHaveBeenCalled();
   });
 });
