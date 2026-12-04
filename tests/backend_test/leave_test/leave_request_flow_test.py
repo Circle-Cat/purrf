@@ -124,6 +124,7 @@ class LeaveRequestFlowTest(BaseRepositoryTestLib):
             participant_resolver=participants,
             approval_service=approvals,
             ldap_service=MagicMock(get_directory_ldaps=MagicMock(return_value=None)),
+            user_permissions_repository=UserPermissionsRepository(),
         )
         for target in (
             "backend.leave.leave_request_service.business_today",

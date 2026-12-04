@@ -164,6 +164,59 @@ class TestUserPermissionsRepository(BaseRepositoryTestLib):
         self.assertEqual(total_all, 3)
         self.assertEqual(len(page), 2)
 
+    async def test_get_active_sources_by_user_groups_sources_per_holder(self):
+        perm = f"approve.{uuid.uuid4().hex[:8]}"
+        await self.repo.grant(self.session, self.u1.user_id, [perm], "admin")
+        await self.repo.grant(self.session, self.u1.user_id, [perm], "azure_manager")
+        await self.repo.grant(self.session, self.u2.user_id, [perm], "azure_manager")
+        await self.repo.grant(self.session, self.admin.user_id, [perm], "admin")
+        await self.repo.revoke(self.session, self.admin.user_id, [perm])
+        await self.repo.grant(self.session, self.admin.user_id, ["other.read"], "admin")
+
+        sources = await self.repo.get_active_sources_by_user(self.session, perm)
+
+        self.assertEqual(
+            sources,
+            {
+                self.u1.user_id: {"admin", "azure_manager"},
+                self.u2.user_id: {"azure_manager"},
+            },
+        )
+
+    async def test_revoke_from_source_leaves_other_sources_and_permissions(self):
+        perm = f"approve.{uuid.uuid4().hex[:8]}"
+        await self.repo.grant(self.session, self.u1.user_id, [perm], "admin")
+        await self.repo.grant(self.session, self.u1.user_id, [perm], "azure_manager")
+        await self.repo.grant(self.session, self.u2.user_id, [perm], "azure_manager")
+        await self.repo.grant(
+            self.session, self.u2.user_id, ["other.read"], "azure_manager"
+        )
+        await self.repo.grant(self.session, self.admin.user_id, [perm], "azure_manager")
+
+        await self.repo.revoke_from_source(
+            self.session, [self.u1.user_id, self.u2.user_id], perm, "azure_manager"
+        )
+
+        self.assertEqual(
+            await self.repo.get_active_sources_by_user(self.session, perm),
+            {self.u1.user_id: {"admin"}, self.admin.user_id: {"azure_manager"}},
+        )
+        self.assertEqual(
+            await self.repo.get_active_permission_names(self.session, self.u2.user_id),
+            {"other.read"},
+        )
+
+    async def test_revoke_from_source_with_nobody_is_a_no_op(self):
+        perm = f"approve.{uuid.uuid4().hex[:8]}"
+        await self.repo.grant(self.session, self.u1.user_id, [perm], "azure_manager")
+
+        await self.repo.revoke_from_source(self.session, [], perm, "azure_manager")
+
+        self.assertEqual(
+            await self.repo.get_active_sources_by_user(self.session, perm),
+            {self.u1.user_id: {"azure_manager"}},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

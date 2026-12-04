@@ -1,30 +1,51 @@
-import { Navigate } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 import React, { useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PERMISSIONS } from "@/constants/Permissions";
 import { ROUTE_PATHS } from "@/constants/RoutePaths";
+import { useAuth } from "@/context/auth";
+import LeaveApprovalsPanel from "@/pages/Leave/ApprovalsPage";
 import LeaveBalancesPanel from "@/pages/Leave/BalancesPage";
 import LeaveCalendarPanel from "@/pages/Leave/CalendarAdminPage";
 import DiscardChangesDialog from "@/pages/Leave/components/DiscardChangesDialog";
 import { useLeaveEnabled } from "@/pages/Leave/hooks/useLeaveEnabled";
 import LedgerPage from "@/pages/Leave/LedgerPage";
 
+/** The tabs in display order, each with the permission that shows it. */
+const TABS = [
+  {
+    value: "approvals",
+    label: "Approvals",
+    permission: PERMISSIONS.LEAVE_APPROVE,
+  },
+  { value: "balances", label: "Balances", permission: PERMISSIONS.LEAVE_ADMIN },
+  {
+    value: "calendar",
+    label: "Yearly setup",
+    permission: PERMISSIONS.LEAVE_ADMIN,
+  },
+  { value: "ledger", label: "Ledger", permission: PERMISSIONS.LEAVE_ADMIN },
+];
+
 /**
  * LeaveAdminPage
  *
- * The administrative side of leave, in one place: entering the year's company
- * holidays, and everybody's balances.
+ * Leave management: deciding the requests filed against you, and the
+ * administrative side -- entering the year's company holidays and everybody's
+ * balances. Each tab shows only to the holder of its permission, and the page
+ * opens on the first one the viewer can see.
  *
- * One page with two tabs rather than two sidebar entries. Both are the same
- * job -- keeping the engine's inputs right -- and separating them in the
- * navigation invited reading "Leave Balances" as somebody's own balance, which
- * is a different screen entirely and belongs on the dashboard.
+ * The open tab lives in the address (`?tab=`) so a notification can link
+ * straight to the approvals. A tab the viewer cannot see falls back to the
+ * first one they can.
  *
  * @returns {JSX.Element}
  */
 const LeaveAdminPage = () => {
   const { isEnabled, isReady } = useLeaveEnabled();
+  const { permissions } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [tab, setTab] = useState("balances");
   const [ledgerUserId, setLedgerUserId] = useState(null);
   const [ledgerPage, setLedgerPage] = useState(1);
   // Leaving the calendar tab unmounts it, and its unsaved edits with it.
@@ -40,6 +61,15 @@ const LeaveAdminPage = () => {
     return <Navigate to={ROUTE_PATHS.PERSONAL_DASHBOARD} replace />;
   }
 
+  const visibleTabs = TABS.filter((t) => permissions.includes(t.permission));
+  const requested = searchParams.get("tab");
+  const tab = visibleTabs.some((t) => t.value === requested)
+    ? requested
+    : visibleTabs[0]?.value;
+  const isShown = (value) => visibleTabs.some((t) => t.value === value);
+
+  const setTab = (next) => setSearchParams({ tab: next }, { replace: true });
+
   const handleViewHistory = (userId) => {
     setLedgerUserId(userId);
     setLedgerPage(1);
@@ -53,7 +83,7 @@ const LeaveAdminPage = () => {
 
   return (
     <div className="space-y-5">
-      <h2 className="m-0 text-lg font-medium">Leave administration</h2>
+      <h2 className="m-0 text-lg font-medium">Leave management</h2>
       <Tabs
         onValueChange={(next) => {
           if (tab === "calendar" && isCalendarDirty) {
@@ -65,26 +95,38 @@ const LeaveAdminPage = () => {
         value={tab}
       >
         <TabsList>
-          <TabsTrigger value="balances">Balances</TabsTrigger>
-          <TabsTrigger value="calendar">Yearly setup</TabsTrigger>
-          <TabsTrigger value="ledger">Ledger</TabsTrigger>
+          {visibleTabs.map((t) => (
+            <TabsTrigger key={t.value} value={t.value}>
+              {t.label}
+            </TabsTrigger>
+          ))}
         </TabsList>
 
-        <TabsContent value="balances" className="pt-4">
-          <LeaveBalancesPanel onViewHistory={handleViewHistory} />
-        </TabsContent>
-
-        <TabsContent value="calendar" className="pt-4">
-          <LeaveCalendarPanel onDirtyChange={setIsCalendarDirty} />
-        </TabsContent>
-        <TabsContent value="ledger" className="pt-4">
-          <LedgerPage
-            userId={ledgerUserId}
-            page={ledgerPage}
-            onUserChange={handleLedgerUserChange}
-            onPageChange={setLedgerPage}
-          />
-        </TabsContent>
+        {isShown("approvals") && (
+          <TabsContent value="approvals" className="pt-4">
+            <LeaveApprovalsPanel />
+          </TabsContent>
+        )}
+        {isShown("balances") && (
+          <TabsContent value="balances" className="pt-4">
+            <LeaveBalancesPanel onViewHistory={handleViewHistory} />
+          </TabsContent>
+        )}
+        {isShown("calendar") && (
+          <TabsContent value="calendar" className="pt-4">
+            <LeaveCalendarPanel onDirtyChange={setIsCalendarDirty} />
+          </TabsContent>
+        )}
+        {isShown("ledger") && (
+          <TabsContent value="ledger" className="pt-4">
+            <LedgerPage
+              userId={ledgerUserId}
+              page={ledgerPage}
+              onUserChange={handleLedgerUserChange}
+              onPageChange={setLedgerPage}
+            />
+          </TabsContent>
+        )}
       </Tabs>
 
       <DiscardChangesDialog

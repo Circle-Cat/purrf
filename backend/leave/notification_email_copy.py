@@ -68,8 +68,8 @@ def request_submitted(
         f"<p>{employee} asked for {_what(leave_type)} "
         f"{_when(start_date, end_date)}{covers}.</p>"
         + _quoted("Their reason", reason)
-        + "<p>Open Approvals on the Time off card in Purrf to approve or "
-        "reject it.</p>" + _FOOTER,
+        + "<p>Open the Approvals tab of Leave management in Purrf to approve "
+        "or reject it.</p>" + _FOOTER,
     )
 
 
@@ -158,8 +158,8 @@ def sick_leave_auto_approved(
         "was approved automatically. Sick leave of up to 24 working hours "
         "(three working days) needs nobody's decision.</p>"
         + _quoted("Reason", reason)
-        + "<p>It is on the Time off card in Purrf.</p>"
-        + _FOOTER,
+        + "<p>In Purrf it is under My requests on the Time off card, and "
+        "under the Approvals tab of Leave management for the manager.</p>" + _FOOTER,
     )
 
 

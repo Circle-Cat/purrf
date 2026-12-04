@@ -37,16 +37,11 @@ const Stat = ({ label, hours, hint, isRed = false }) => (
 /**
  * TimeOffCard
  *
- * The leave feature's whole presence on the personal dashboard, for two kinds
- * of people who overlap: those the leave system covers, and those somebody has
- * filed leave against.
- *
- * Covered people get three figures answering "what can I spend" and the things
- * they come here to do. An approver gets one more button, the way into the
- * requests waiting on them. A manager outside the leave population still
- * decides their reports' requests, so they get the card too, but only that
- * button and the holiday list: 0.00h under Available would read as "my leave is
- * zero", and anything they filed would be refused.
+ * The leave feature's presence on the personal dashboard, for the people the
+ * leave system covers: three figures answering "what can I spend" and the
+ * things they come here to do. Everybody else gets no card -- 0.00h under
+ * Available would read as "my leave is zero". Approving is in Leave
+ * management, not here.
  *
  * The card never grows. Requesting and the holiday list open in dialogs, and
  * the history is a page of its own, because a dashboard card that expands into
@@ -60,43 +55,33 @@ const Stat = ({ label, hours, hint, isRed = false }) => (
  * The figures belong to the dashboard, so a filed request reports back through
  * `onFiled` for them to be fetched again.
  *
- * A failed coverage check is not the same as "not covered". An approver, who
- * gets the card either way, is told it did not load and offered a retry; for
- * anybody else the card stays hidden, since most people on the dashboard are
- * outside the leave population and a failure must not show them a card.
+ * A failed coverage check hides the card like "not covered" does: most people
+ * on the dashboard are outside the leave population, and a failure must not
+ * show them a card.
  *
  * @param {{
  *   isCovered: boolean,
- *   isApprover: boolean,
- *   approvalsPendingCount: number,
  *   availableHours: string|null,
  *   pendingHours: string|null,
  *   usedHours: string|null,
  *   approverName?: string|null,
  *   approverLdap?: string|null,
  *   approverProblem?: string|null,
- *   loadError?: boolean,
- *   onRetry?: () => void,
  *   onFiled?: () => void,
  * }} props
  */
 const TimeOffCard = ({
   isCovered,
-  isApprover,
-  approvalsPendingCount,
   availableHours,
   pendingHours,
   usedHours,
   approverName = null,
   approverLdap = null,
   approverProblem = null,
-  loadError = false,
-  onRetry,
   onFiled,
 }) => {
   const navigate = useNavigate();
   const { isEnabled } = useLeaveEnabled();
-  // Somebody outside the population has no requests to list, by definition.
   const { isSaving, saveError, file } = useMyLeaveRequests({
     enabled: isCovered,
   });
@@ -109,25 +94,9 @@ const TimeOffCard = ({
   const [isFiling, setIsFiling] = useState(false);
   const [isViewingHolidays, setIsViewingHolidays] = useState(false);
 
-  if (!isCovered && !isApprover) return null;
+  if (!isCovered) return null;
 
   const asDays = (hours) => `${(Number(hours) / 8).toFixed(1)} days`;
-
-  const approvals = isApprover && (
-    <Button
-      variant="outline"
-      onClick={() => navigate(ROUTE_PATHS.LEAVE_APPROVALS)}
-    >
-      {approvalsPendingCount > 0
-        ? `Approvals (${approvalsPendingCount})`
-        : "Approvals"}
-    </Button>
-  );
-  const holidays = (
-    <Button variant="outline" onClick={() => setIsViewingHolidays(true)}>
-      Company holidays
-    </Button>
-  );
 
   return (
     <Card className="border-gray-200 shadow-sm">
@@ -135,87 +104,58 @@ const TimeOffCard = ({
         <CardTitle className="text-lg font-semibold">Time off</CardTitle>
       </CardHeader>
       <CardContent className="space-y-5">
-        {isCovered ? (
-          <>
-            <div className="grid grid-cols-3 gap-6">
-              <Stat
-                label="Available"
-                hours={availableHours ?? "0.00"}
-                hint={asDays(availableHours ?? 0)}
-                isRed={Number(availableHours) < 0}
-              />
-              <Stat
-                label="Pending"
-                hours={pendingHours ?? "0.00"}
-                hint="Requested, not yet decided"
-              />
-              <Stat
-                label="Used"
-                hours={usedHours ?? "0.00"}
-                hint="Approved and taken this year"
-              />
-            </div>
+        <div className="grid grid-cols-3 gap-6">
+          <Stat
+            label="Available"
+            hours={availableHours ?? "0.00"}
+            hint={asDays(availableHours ?? 0)}
+            isRed={Number(availableHours) < 0}
+          />
+          <Stat
+            label="Pending"
+            hours={pendingHours ?? "0.00"}
+            hint="Requested, not yet decided"
+          />
+          <Stat
+            label="Used"
+            hours={usedHours ?? "0.00"}
+            hint="Approved and taken this year"
+          />
+        </div>
 
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={() => setIsFiling(true)}>
-                Request time off
-              </Button>
-              {holidays}
-              <Button
-                variant="outline"
-                onClick={() => navigate(ROUTE_PATHS.LEAVE_REQUESTS)}
-              >
-                My requests
-              </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => setIsFiling(true)}>Request time off</Button>
+          <Button variant="outline" onClick={() => setIsViewingHolidays(true)}>
+            Company holidays
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => navigate(ROUTE_PATHS.LEAVE_REQUESTS)}
+          >
+            My requests
+          </Button>
 
-              {isEnabled && (
-                <Button
-                  variant="outline"
-                  onClick={() => navigate(ROUTE_PATHS.LEAVE_BALANCE_HISTORY)}
-                >
-                  Balance history
-                </Button>
-              )}
-
-              {approvals}
-            </div>
-          </>
-        ) : (
-          <>
-            {loadError ? (
-              <div className="flex flex-wrap items-center gap-3">
-                <p className="m-0 text-sm text-muted-foreground">
-                  Couldn&apos;t load your time off.
-                </p>
-                <Button variant="outline" size="sm" onClick={onRetry}>
-                  Retry
-                </Button>
-              </div>
-            ) : (
-              <p className="m-0 text-sm text-muted-foreground">
-                Leave isn&apos;t tracked for your account.
-              </p>
-            )}
-            <div className="flex flex-wrap gap-2">
-              {approvals}
-              {holidays}
-            </div>
-          </>
-        )}
+          {isEnabled && (
+            <Button
+              variant="outline"
+              onClick={() => navigate(ROUTE_PATHS.LEAVE_BALANCE_HISTORY)}
+            >
+              Balance history
+            </Button>
+          )}
+        </div>
       </CardContent>
 
-      {isCovered && (
-        <FileLeaveDialog
-          isOpen={isFiling}
-          isSaving={isSaving}
-          saveError={saveError}
-          onClose={() => setIsFiling(false)}
-          onSubmit={fileAndRefresh}
-          approverName={approverName}
-          approverLdap={approverLdap}
-          approverProblem={approverProblem}
-        />
-      )}
+      <FileLeaveDialog
+        isOpen={isFiling}
+        isSaving={isSaving}
+        saveError={saveError}
+        onClose={() => setIsFiling(false)}
+        onSubmit={fileAndRefresh}
+        approverName={approverName}
+        approverLdap={approverLdap}
+        approverProblem={approverProblem}
+      />
       <CompanyHolidaysDialog
         isOpen={isViewingHolidays}
         onClose={() => setIsViewingHolidays(false)}

@@ -17,6 +17,7 @@ from backend.common.api_endpoints import (
 from backend.common.exceptions import ConflictError
 from backend.common.fast_api_error_handler import register_exception_handlers
 from backend.common.leave_enums import LeaveRequestType
+from backend.common.permissions import Permission
 from backend.dto.leave_request_dto import LeaveDecisionDto, LeaveRequestSubmitDto
 from backend.dto.user_context_dto import UserContextDto
 from backend.leave.leave_request_controller import LeaveRequestController
@@ -196,23 +197,29 @@ class TestLeaveRequestController(unittest.IsolatedAsyncioTestCase):
             data["approverProblem"], "Your manager (bob) has no purrf account."
         )
 
-    def test_every_route_is_open_to_any_signed_in_employee(self):
-        """Leave is not an administered feature: everybody files their own and
-        managers decide for their own reports. Who may do what is decided by
-        ownership inside the service, not by a permission -- a permission
-        would have to be granted to every employee, which is the same as not
-        having one."""
+    def test_an_employees_own_routes_are_open_to_anyone_signed_in(self):
+        """Everybody files their own; ownership inside the service decides the
+        rest."""
         for path, method in (
             ("/leave/me", "GET"),
             ("/leave/requests", "POST"),
             ("/leave/requests", "GET"),
-            ("/leave/requests/approvals", "GET"),
             ("/leave/requests/preview", "POST"),
             ("/leave/requests/{request_id}/withdraw", "POST"),
-            ("/leave/requests/{request_id}/decision", "POST"),
         ):
             with self.subTest(path=path, method=method):
                 self.assertIsNone(_route_permissions(self.routes[(path, method)]))
+
+    def test_reading_and_deciding_approvals_needs_leave_approve(self):
+        for path, method in (
+            ("/leave/requests/approvals", "GET"),
+            ("/leave/requests/{request_id}/decision", "POST"),
+        ):
+            with self.subTest(path=path, method=method):
+                self.assertEqual(
+                    _route_permissions(self.routes[(path, method)]),
+                    [Permission.LEAVE_APPROVE],
+                )
 
 
 class _FakeSession:
@@ -227,6 +234,7 @@ class TestLeaveRequestRoutesOverHttp(unittest.TestCase):
     """What a page sees when the approval flow refuses."""
 
     def setUp(self):
+        self.permissions = {Permission.LEAVE_APPROVE}
         self.service = MagicMock()
         self.service.decide = AsyncMock(return_value=None)
         self.service.withdraw = AsyncMock(return_value=None)
@@ -238,7 +246,7 @@ class TestLeaveRequestRoutesOverHttp(unittest.TestCase):
         @app.middleware("http")
         async def _inject(request: Request, call_next):
             request.state.user = MagicMock(
-                permissions=set(),
+                permissions=self.permissions,
                 user_id=10,
                 is_super_admin=False,
                 is_active=True,
@@ -256,6 +264,14 @@ class TestLeaveRequestRoutesOverHttp(unittest.TestCase):
         return self.client.post(
             LEAVE_REQUEST_DECISION_ENDPOINT.format(request_id=501), json=body
         )
+
+    def test_deciding_without_leave_approve_is_a_403(self):
+        self.permissions.clear()
+
+        response = self._decide({"approve": True})
+
+        self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN)
+        self.service.decide.assert_not_awaited()
 
     def test_the_comment_in_the_body_reaches_the_service(self):
         response = self._decide({"approve": False, "comment": "No cover."})

@@ -33,9 +33,14 @@ class Permission(StrEnum):
     RECRUITING_AUDIT_READ = "recruiting.audit.read"
     # Entering the company holiday calendar and adjusting balances by hand.
     # Reading the calendar needs no permission -- it is reference information
-    # the whole company works from. Managers are not a role here either: what a
-    # manager may see follows the Azure manager relationship, not a grant.
+    # the whole company works from.
     LEAVE_ADMIN = "leave.admin"
+    # Deciding the leave requests filed against you. Who approves whom still
+    # comes from Azure; the nightly employment sync grants this to every
+    # Azure manager of somebody in the leave population and takes it back
+    # once they no longer are. Filing a request also grants it to its
+    # approver if they lack it.
+    LEAVE_APPROVE = "leave.approve"
     # Learning a course you were assigned needs no permission; the assignment
     # is the grant.
     TRAINING_ADMIN_READ = "training.admin.read"
@@ -60,6 +65,11 @@ class Permission(StrEnum):
 INTERNAL_EMPLOYEE_PERMISSIONS = frozenset({
     Permission.DASHBOARD_ACTIVITY_SUMMARY_READ,
 })
+
+# granted_source of the LEAVE_APPROVE rows the employment sync maintains. The
+# sync only ever touches rows carrying it, so a grant an admin made by hand
+# survives somebody stopping being a manager.
+AZURE_MANAGER_GRANT_SOURCE = "azure_manager"
 
 # Service accounts have no users row to anchor a lifecycle hook, so
 # resolve_permissions returns this code constant directly — the one runtime
