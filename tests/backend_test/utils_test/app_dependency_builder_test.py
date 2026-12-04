@@ -357,6 +357,8 @@ class TestAppDependencyBuilder(TestCase):
             database=mock_database_cls.return_value,
             leave_ledger_repository=ANY,
             participant_resolver=ANY,
+            user_permissions_repository=mock_user_permissions_repo_cls.return_value,
+            leave_request_repository=ANY,
         )
         mock_microsoft_chat_history_sync_service_cls.assert_called_once_with(
             logger=mock_logger,
