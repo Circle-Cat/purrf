@@ -3,8 +3,11 @@ from datetime import date, datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 from backend.code_activity.code_activity_service import CodeActivityService
+from backend.code_activity.github_counting import PullRecord
+from backend.code_activity.github_events import GitHubEvents
 from backend.code_activity.github_sync_service import OPEN_PULLS_KEY
 from backend.repository.code_weekly_stats_repository import CodeTotals
+from tests.backend_test.code_activity_test.fake_redis import FakeRedis
 
 UTC = timezone.utc
 TODAY = date(2026, 11, 28)  # a Saturday
@@ -29,6 +32,8 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
         self.repo.list_repos = AsyncMock(return_value=["admin", "purrf"])
         self.redis = MagicMock()
         self.redis.hgetall.return_value = {}
+        # The sync has not built the event sets, so every range reads weeks.
+        self.redis.get.return_value = None
         self.ldap_service = MagicMock()
         self.date_time_util = MagicMock()
         self.date_time_util.get_start_end_timestamps.return_value = _range(
@@ -44,7 +49,7 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
             today=lambda: TODAY,
         )
 
-    async def test_totals_read_every_week_the_range_touches(self):
+    async def test_totals_read_every_week_until_the_event_sets_are_built(self):
         self.repo.totals_by_ldap.return_value = {"alice": CodeTotals(merged=2)}
 
         totals = await self.service.totals_by_ldap(
@@ -55,7 +60,7 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
         # Wednesday 4 Nov belongs to the week of Monday 2 Nov; Saturday 28 Nov
         # to the week of Monday 23 Nov.
         self.repo.totals_by_ldap.assert_awaited_once_with(
-            self.session, ["alice"], date(2026, 11, 2), date(2026, 11, 23)
+            self.session, ["alice"], date(2026, 11, 2), date(2026, 11, 23), None
         )
 
     async def test_stats_fill_every_ldap_and_add_open_counts_for_a_range_ending_today(
@@ -119,23 +124,23 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
         self.redis.hgetall.assert_not_called()
         self.repo.github_ids_by_ldap.assert_not_awaited()
 
-    def test_week_range_runs_from_the_first_monday_to_the_last_sunday(self):
+    def test_covered_days_run_from_the_first_monday_to_the_last_sunday(self):
         # Wednesday 4 Nov to Saturday 28 Nov.
         self.assertEqual(
-            self.service.week_range("2026-11-04", "2026-11-28"),
+            self.service.covered_days("2026-11-04", "2026-11-28"),
             (date(2026, 11, 2), date(2026, 11, 29)),
         )
         self.date_time_util.get_start_end_timestamps.assert_called_once_with(
             "2026-11-04", "2026-11-28"
         )
 
-    def test_week_range_of_whole_weeks_is_the_range_itself(self):
+    def test_covered_days_of_whole_weeks_are_the_range_itself(self):
         self.date_time_util.get_start_end_timestamps.return_value = _range(
             date(2026, 11, 9), date(2026, 11, 22)
         )
 
         self.assertEqual(
-            self.service.week_range("2026-11-09", "2026-11-22"),
+            self.service.covered_days("2026-11-09", "2026-11-22"),
             (date(2026, 11, 9), date(2026, 11, 22)),
         )
 
@@ -159,6 +164,108 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
 
     async def test_list_repos(self):
         self.assertEqual(await self.service.list_repos(), ["admin", "purrf"])
+
+
+class TestCodeActivityServiceInsideTheWindow(unittest.IsolatedAsyncioTestCase):
+    """With the event sets built: this week and the 11 before it, from Sep 7."""
+
+    def setUp(self):
+        self.session = MagicMock()
+        self.database = MagicMock()
+        self.database.session.return_value.__aenter__.return_value = self.session
+        self.database.session.return_value.__aexit__.return_value = None
+        self.repo = MagicMock()
+        self.repo.totals_by_ldap = AsyncMock(return_value={"alice": CodeTotals(9)})
+        self.repo.github_ids_by_ldap = AsyncMock(return_value={"alice": 1001})
+        self.redis = FakeRedis()
+        records = [
+            _merged(1, 7, datetime(2026, 11, 4, 0, tzinfo=UTC)),
+            _merged(2, 5, datetime(2026, 11, 10, 23, tzinfo=UTC)),
+            # The day after the range.
+            _merged(3, 100, datetime(2026, 11, 11, 0, tzinfo=UTC)),
+        ]
+        for r in records:
+            self.redis.set(f"github:pr:purrf#{r.number}", r.model_dump_json())
+        GitHubEvents(self.redis).rebuild(records, datetime(2026, 9, 7, tzinfo=UTC))
+        self.date_time_util = MagicMock()
+        self.service = CodeActivityService(
+            logger=MagicMock(),
+            database=self.database,
+            code_weekly_stats_repository=self.repo,
+            redis_client=self.redis,
+            ldap_service=MagicMock(),
+            date_time_util=self.date_time_util,
+            today=lambda: TODAY,
+        )
+
+    def _ask(self, start: date, end: date):
+        self.date_time_util.get_start_end_timestamps.return_value = _range(start, end)
+
+    async def test_a_range_inside_the_window_is_counted_to_the_day(self):
+        # Wednesday 4 Nov to Tuesday 10 Nov.
+        self._ask(date(2026, 11, 4), date(2026, 11, 10))
+
+        stats = await self.service.stats(["alice"], "2026-11-04", "2026-11-10")
+
+        self.assertEqual(stats["alice"]["merged"], 2)
+        self.assertEqual(stats["alice"]["loc_merged"], 12)
+        self.assertEqual(stats["alice"]["code_week_start"], "2026-11-04")
+        self.assertEqual(stats["alice"]["code_week_end"], "2026-11-10")
+        self.repo.totals_by_ldap.assert_not_awaited()
+
+    async def test_totals_inside_the_window_skip_people_without_events(self):
+        self._ask(date(2026, 11, 4), date(2026, 11, 10))
+        self.repo.github_ids_by_ldap.return_value = {"alice": 1001, "bob": 1002}
+
+        totals = await self.service.totals_by_ldap(
+            ["alice", "bob", "carol"], "2026-11-04", "2026-11-10"
+        )
+
+        self.assertEqual(totals, {"alice": CodeTotals(merged=2, loc_merged=12)})
+
+    async def test_sets_left_stale_by_a_sync_outage_read_whole_weeks(self):
+        # Built from Sep 7; on Dec 6 the records behind those first events
+        # may have expired.
+        self.service.today = lambda: date(2026, 12, 6)
+        self._ask(date(2026, 11, 4), date(2026, 11, 10))
+
+        totals = await self.service.totals_by_ldap(
+            ["alice"], "2026-11-04", "2026-11-10"
+        )
+
+        self.assertEqual(totals, {"alice": CodeTotals(9)})
+        self.repo.totals_by_ldap.assert_awaited_once_with(
+            self.session, ["alice"], date(2026, 11, 2), date(2026, 11, 9), None
+        )
+
+    async def test_a_range_starting_before_the_window_reads_whole_weeks(self):
+        # Sunday 6 Sep is the day before the window.
+        self._ask(date(2026, 9, 6), date(2026, 11, 10))
+
+        totals = await self.service.totals_by_ldap(
+            ["alice"], "2026-09-06", "2026-11-10"
+        )
+
+        self.assertEqual(totals, {"alice": CodeTotals(9)})
+        self.repo.totals_by_ldap.assert_awaited_once_with(
+            self.session, ["alice"], date(2026, 8, 31), date(2026, 11, 9), None
+        )
+        self.assertEqual(
+            self.service.covered_days("2026-09-06", "2026-11-10"),
+            (date(2026, 8, 31), date(2026, 11, 15)),
+        )
+
+
+def _merged(number: int, additions: int, at: datetime) -> PullRecord:
+    return PullRecord(
+        repo="purrf",
+        number=number,
+        author_id=1001,
+        additions=additions,
+        merged_at=at,
+        closed_at=at,
+        reviewers={},
+    )
 
 
 if __name__ == "__main__":
