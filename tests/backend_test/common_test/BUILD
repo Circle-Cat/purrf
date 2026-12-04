@@ -1,6 +1,14 @@
 load("@rules_python//python:defs.bzl", "py_test")
 
 py_test(
+    name = "activity_window_test",
+    srcs = ["activity_window_test.py"],
+    deps = [
+        "//backend/common:activity_window",
+    ],
+)
+
+py_test(
     name = "constants_test",
     srcs = ["constants_test.py"],
     deps = [

@@ -1,0 +1,105 @@
+import fnmatch
+from datetime import timedelta
+
+
+class FakeRedis:
+    """Just enough of redis-py, with decoded responses, for the GitHub code."""
+
+    def __init__(self):
+        self.values: dict[str, str] = {}
+        self.expiry: dict[str, timedelta] = {}
+        self.hashes: dict[str, dict[str, str]] = {}
+        self.zsets: dict[str, dict[str, float]] = {}
+        self.sets: dict[str, set[str]] = {}
+        # Run once inside the next transaction, after its reads and before its
+        # commands, as another client's write would land.
+        self.before_commit = None
+
+    def get(self, key):
+        return self.values.get(key)
+
+    def set(self, key, value, ex=None):
+        self.delete(key)
+        self.values[key] = value
+        if ex is not None:
+            self.expiry[key] = ex
+
+    def mget(self, keys):
+        return [self.values.get(k) for k in keys]
+
+    def scan_iter(self, match, count=None):
+        return [k for k in list(self.values) if fnmatch.fnmatchcase(k, match)]
+
+    def delete(self, key):
+        for store in (self.values, self.hashes, self.zsets, self.sets):
+            store.pop(key, None)
+
+    def hset(self, key, mapping):
+        self.hashes.setdefault(key, {}).update({k: str(v) for k, v in mapping.items()})
+
+    def zadd(self, key, mapping):
+        self.zsets.setdefault(key, {}).update(mapping)
+
+    def zrangebyscore(self, key, low, high):
+        members = self.zsets.get(key, {})
+        return [
+            m
+            for m, score in sorted(members.items(), key=lambda kv: kv[1])
+            if low <= score <= high
+        ]
+
+    def sadd(self, key, *members):
+        self.sets.setdefault(key, set()).update(members)
+
+    def smembers(self, key):
+        return set(self.sets.get(key, set()))
+
+    def pipeline(self, transaction=True):
+        return _Pipe(self, queued=True)
+
+    def transaction(self, func, *watches):
+        """Like redis-py's: run ``func`` on a watching pipeline, retrying it
+        whenever a watched key changed before its commands ran."""
+        while True:
+            before = {key: self._snapshot(key) for key in watches}
+            pipe = _Pipe(self, queued=False)
+            func(pipe)
+            if self.before_commit:
+                hook, self.before_commit = self.before_commit, None
+                hook()
+            if any(self._snapshot(key) != value for key, value in before.items()):
+                continue
+            return pipe.execute()
+
+    def _snapshot(self, key):
+        return repr([
+            store.get(key)
+            for store in (self.values, self.hashes, self.zsets, self.sets)
+        ])
+
+
+class _Pipe:
+    """Queues commands until ``execute``; a watching one runs them at once
+    until ``multi``."""
+
+    def __init__(self, redis, queued):
+        self._redis = redis
+        self._queued = queued
+        self._calls = []
+
+    def multi(self):
+        self._queued = True
+
+    def execute(self):
+        return [
+            getattr(self._redis, name)(*args, **kwargs)
+            for name, args, kwargs in self._calls
+        ]
+
+    def __getattr__(self, name):
+        def call(*args, **kwargs):
+            if not self._queued:
+                return getattr(self._redis, name)(*args, **kwargs)
+            self._calls.append((name, args, kwargs))
+
+        return call
