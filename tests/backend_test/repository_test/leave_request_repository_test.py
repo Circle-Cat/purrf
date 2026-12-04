@@ -431,6 +431,38 @@ class TestLeaveRequestRepository(BaseRepositoryTestLib):
             [waiting.leave_request_id],
         )
 
+    async def test_approvers_with_pending_names_only_those_still_waited_on(self):
+        decided_manager = _make_user()
+        idle_manager = _make_user()
+        await self.insert_entities([decided_manager, idle_manager])
+        waiting = self._request(datetime.date(2026, 8, 13), datetime.date(2026, 8, 13))
+        decided = self._request(
+            datetime.date(2026, 9, 1),
+            datetime.date(2026, 9, 1),
+            status=LeaveRequestStatus.APPROVED,
+        )
+        decided.approver_user_id = decided_manager.user_id
+        also_waiting = self._request(
+            datetime.date(2026, 9, 2), datetime.date(2026, 9, 2)
+        )
+        await self.insert_entities([waiting, decided, also_waiting])
+
+        owed = await self.repository.approvers_with_pending(
+            self.session,
+            [self.manager.user_id, decided_manager.user_id, idle_manager.user_id],
+        )
+
+        self.assertEqual(owed, {self.manager.user_id})
+
+    async def test_approvers_with_pending_of_nobody_is_empty(self):
+        await self.insert_entities([
+            self._request(datetime.date(2026, 8, 13), datetime.date(2026, 8, 13))
+        ])
+
+        self.assertEqual(
+            await self.repository.approvers_with_pending(self.session, []), set()
+        )
+
 
 class TestFilingLock(BaseRepositoryTestLib):
     """The lock that makes two filings by one person wait for each other.

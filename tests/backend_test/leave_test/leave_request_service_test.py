@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from backend.approval.approval_service import APPROVAL_CHECKS_FAILED, ApprovalService
 from backend.common.approval_enums import ApprovalRequestStatus
 from backend.common.exceptions import ConflictError
+from backend.common.permissions import AZURE_MANAGER_GRANT_SOURCE, Permission
 from backend.common.leave_enums import (
     LEAVE_APPROVAL,
     LEAVE_REQUEST_SUBJECT,
@@ -301,6 +302,9 @@ class LeaveRequestServiceTest(IsolatedAsyncioTestCase):
         )
         self.ldap_service = MagicMock()
         self.ldap_service.get_directory_ldaps.return_value = None
+        self.permissions = MagicMock()
+        self.permissions.get_active_permission_names = AsyncMock(return_value=set())
+        self.permissions.grant = AsyncMock()
         self.service = LeaveRequestService(
             logger=self.logger,
             leave_request_repository=self.requests,
@@ -313,6 +317,7 @@ class LeaveRequestServiceTest(IsolatedAsyncioTestCase):
             participant_resolver=self.resolver,
             approval_service=self.approval_service,
             ldap_service=self.ldap_service,
+            user_permissions_repository=self.permissions,
         )
         self._set_today(TODAY)
 
@@ -713,6 +718,40 @@ class TestSubmit(LeaveRequestServiceTest):
         self.assertIn("Azure", str(caught.exception))
         self.assertEqual(self.approval_requests.rows, [])
         self.requests.add.assert_not_awaited()
+
+    async def test_filing_gives_the_approver_leave_approve_if_they_lack_it(self):
+        """A manager matched to an account since last night's sync would
+        otherwise get a request they cannot open until the next one."""
+        await self._submit()
+
+        self.permissions.get_active_permission_names.assert_awaited_once_with(
+            self.session, MANAGER
+        )
+        self.permissions.grant.assert_awaited_once_with(
+            self.session,
+            MANAGER,
+            [Permission.LEAVE_APPROVE],
+            AZURE_MANAGER_GRANT_SOURCE,
+        )
+
+    async def test_filing_leaves_an_approver_who_holds_it_alone(self):
+        self.permissions.get_active_permission_names.return_value = {
+            Permission.LEAVE_APPROVE.value
+        }
+
+        await self._submit()
+
+        self.permissions.grant.assert_not_awaited()
+
+    async def test_a_refused_filing_grants_nothing(self):
+        self.resolver.resolve.return_value = ResolvedParticipants(
+            by_ldap={}, unresolved=("bob",), not_internal=()
+        )
+
+        with self.assertRaises(ValueError):
+            await self._submit()
+
+        self.permissions.grant.assert_not_awaited()
 
     async def test_a_manager_with_no_purrf_account_cannot_be_an_approver(self):
         self.resolver.resolve.return_value = ResolvedParticipants(

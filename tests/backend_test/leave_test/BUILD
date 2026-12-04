@@ -21,6 +21,7 @@ py_test(
     srcs = ["employment_sync_service_test.py"],
     deps = [
         "//backend/common:leave_enums",
+        "//backend/common:permissions",
         "//backend/leave:employment_sync_service",
         "//backend/leave:leave_participants",
     ],
@@ -156,6 +157,7 @@ py_test(
         "//backend/common:approval_enums",
         "//backend/common:exceptions",
         "//backend/common:leave_enums",
+        "//backend/common:permissions",
         "//backend/dto",
         "//backend/entity:entities",
         "//backend/leave:leave_participants",

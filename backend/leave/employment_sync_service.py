@@ -25,6 +25,7 @@ from backend.common.constants import (
     MicrosoftGroups,
 )
 from backend.common.leave_enums import LeaveEntryType
+from backend.common.permissions import AZURE_MANAGER_GRANT_SOURCE, Permission
 from backend.entity.leave_ledger_entity import LeaveLedgerEntity
 from backend.leave.coverage_report import CoverageReport, build_coverage_report
 from backend.leave.leave_clock import business_today
@@ -67,6 +68,8 @@ class EmploymentSyncService:
         database,
         leave_ledger_repository,
         participant_resolver,
+        user_permissions_repository,
+        leave_request_repository,
     ):
         """Initializes the service.
 
@@ -78,6 +81,10 @@ class EmploymentSyncService:
             database: Async session provider, for recording level changes.
             leave_ledger_repository (LeaveLedgerRepository): Ledger writes.
             participant_resolver (LeaveParticipantResolver): ldap to account.
+            user_permissions_repository (UserPermissionsRepository): The
+                managers' LEAVE_APPROVE grants.
+            leave_request_repository (LeaveRequestRepository): Whether a
+                former manager still has a request waiting on them.
         """
         self.logger = logger
         self.redis_client = redis_client
@@ -86,6 +93,8 @@ class EmploymentSyncService:
         self.database = database
         self.leave_ledger_repository = leave_ledger_repository
         self.participant_resolver = participant_resolver
+        self.user_permissions_repository = user_permissions_repository
+        self.leave_request_repository = leave_request_repository
 
     async def sync_employment_profiles_to_redis(self) -> CoverageReport:
         """Refreshes cached employment profiles and reports field completeness.
@@ -110,6 +119,7 @@ class EmploymentSyncService:
         self._log_report(report)
 
         await self._write_profiles(in_scope)
+        await self._sync_approver_grants(in_scope)
         return report
 
     def _read_employee_ldaps(self) -> frozenset[str]:
@@ -187,6 +197,84 @@ class EmploymentSyncService:
             self.retry_utils.execute_pipeline(pipe)
         else:
             self.logger.info("Employment profiles unchanged, skipping write.")
+
+    async def _sync_approver_grants(self, in_scope: list[dict]) -> None:
+        """Keeps LEAVE_APPROVE on the Azure managers of the people leave covers.
+
+        Only rows carrying AZURE_MANAGER_GRANT_SOURCE are granted or revoked,
+        and somebody already holding the permission from any source gets no
+        second row. A former manager keeps theirs while a request still waits
+        on them: requests point at the manager of the day they were filed.
+
+        Nobody in scope is read as a failed directory read, as in
+        _write_profiles, and changes nothing.
+
+        Args:
+            in_scope: Tonight's flattened directory records for the people
+                leave covers.
+        """
+        if not in_scope:
+            return
+
+        manager_ldaps = sorted({
+            profile.manager_ldap
+            for profile in (build_employment_profile(raw) for raw in in_scope)
+            if profile.manager_ldap
+        })
+
+        async with self.database.session() as session:
+            resolved = await self.participant_resolver.resolve(session, manager_ldaps)
+            managers = set(resolved.by_ldap.values())
+            sources = await self.user_permissions_repository.get_active_sources_by_user(
+                session, Permission.LEAVE_APPROVE
+            )
+
+            to_grant = sorted(managers - set(sources))
+            synced = {
+                user_id
+                for user_id, granted_by in sources.items()
+                if AZURE_MANAGER_GRANT_SOURCE in granted_by
+            }
+            former = synced - managers
+            still_waited_on = (
+                await self.leave_request_repository.approvers_with_pending(
+                    session, sorted(former)
+                )
+            )
+            to_revoke = sorted(former - still_waited_on)
+
+            for user_id in to_grant:
+                await self.user_permissions_repository.grant(
+                    session,
+                    user_id,
+                    [Permission.LEAVE_APPROVE],
+                    AZURE_MANAGER_GRANT_SOURCE,
+                )
+            await self.user_permissions_repository.revoke_from_source(
+                session, to_revoke, Permission.LEAVE_APPROVE, AZURE_MANAGER_GRANT_SOURCE
+            )
+            if to_grant or to_revoke:
+                await session.commit()
+
+        if to_grant or to_revoke:
+            self.logger.info(
+                "Leave approve permission: granted to user_ids %s, revoked from %s.",
+                to_grant,
+                to_revoke,
+            )
+        if still_waited_on:
+            self.logger.info(
+                "Leave approve permission kept for former managers %s until "
+                "their pending requests are decided.",
+                sorted(still_waited_on),
+            )
+        unmatched = sorted(resolved.unresolved + resolved.not_internal)
+        if unmatched:
+            self.logger.warning(
+                "Leave managers without an internal purrf account, who cannot "
+                "approve and whose reports cannot file: %s",
+                ", ".join(unmatched),
+            )
 
     async def _record_entitlement_changes(
         self, changes: list[_EntitlementChange]
