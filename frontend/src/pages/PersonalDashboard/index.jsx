@@ -11,7 +11,6 @@ import ResidencyCard from "@/pages/PersonalDashboard/components/ResidencyCard";
 import { onboardingStatusByRole } from "@/utils/training";
 import { useAuth } from "@/context/auth";
 import { PERMISSIONS } from "@/constants/Permissions";
-import { useLeaveApprovals } from "@/pages/Leave/hooks/useLeaveApprovals";
 import { useLeaveEnabled } from "@/pages/Leave/hooks/useLeaveEnabled";
 import { useLeaveStanding } from "@/pages/Leave/hooks/useLeaveStanding";
 import TimeOffCard from "@/pages/PersonalDashboard/components/TimeOffCard";
@@ -114,17 +113,8 @@ const PersonalDashboard = () => {
   const { summary, isPersonalSummaryLoading, fetchPersonalSummary } =
     useWorkActivityData({ enabled: canViewActivitySummary });
 
-  // Whether the viewer decides anybody else's leave is only knowable by
-  // asking: it is not a permission, and a manager who is outside the leave
-  // population has no employment profile to read it off. So this fetch is
-  // unconditional, unlike the sections gated on data we already hold.
   const { isEnabled: isLeaveEnabled } = useLeaveEnabled();
-  const { isApprover, pendingCount } = useLeaveApprovals({
-    enabled: isLeaveEnabled,
-  });
-  // Whether the feature applies to the viewer at all. Independent of the line
-  // above: a manager outside the leave population decides their reports'
-  // requests and has no leave of their own.
+  // Whether the feature applies to the viewer at all.
   const {
     isCovered,
     availableHours,
@@ -133,8 +123,6 @@ const PersonalDashboard = () => {
     approverName,
     approverLdap,
     approverProblem,
-    loadError: leaveLoadError,
-    reload: reloadLeave,
     refresh: refreshLeave,
   } = useLeaveStanding({ enabled: isLeaveEnabled });
 
@@ -212,23 +200,15 @@ const PersonalDashboard = () => {
         </>
       )}
 
-      {/* One card for both sides of leave. It is shown to anybody covered and
-          to anybody who approves; a manager outside the leave population
-          decides their reports' requests with no balance of their own, and
-          the card itself decides what they see. */}
       {isLeaveEnabled && (
         <TimeOffCard
           isCovered={isCovered}
-          isApprover={isApprover}
-          approvalsPendingCount={pendingCount}
           availableHours={availableHours}
           pendingHours={pendingHours}
           usedHours={usedHours}
           approverName={approverName}
           approverLdap={approverLdap}
           approverProblem={approverProblem}
-          loadError={leaveLoadError}
-          onRetry={reloadLeave}
           onFiled={refreshLeave}
         />
       )}
