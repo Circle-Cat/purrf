@@ -136,7 +136,8 @@ class LeaveRenderTest(unittest.IsolatedAsyncioTestCase):
             body,
         )
         self.assertIn("<p>Their reason: Family wedding</p>", body)
-        self.assertIn("Approvals", body)
+        self.assertIn("Approvals tab of Leave management", body)
+        self.assertNotIn("Time off card", body)
 
     async def test_what_was_asked_comes_from_the_snapshot_not_the_row(self):
         """An email delivered late says what was true when it was filed."""
@@ -325,6 +326,8 @@ class LeaveRenderTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("<p>Reason: Family wedding</p>", body)
         self.assertNotIn("Their reason", body)
         self.assertNotIn("for you to decide", body)
+        self.assertIn("My requests on the Time off card", body)
+        self.assertIn("Approvals tab of Leave management", body)
 
     async def test_auto_approved_sick_leave_states_the_rule_in_working_hours(self):
         """The old wording, three days or less, read as calendar dates: 27 to
