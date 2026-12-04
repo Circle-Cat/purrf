@@ -10,7 +10,7 @@ from backend.dto.user_context_dto import UserContextDto
 
 SEPT_START = datetime(2025, 9, 1, tzinfo=timezone.utc)
 SEPT_END = datetime(2025, 9, 30, 23, 59, 59, tzinfo=timezone.utc)
-# What the code service's week_range stub gives for September 2025.
+# What the code service's covered_days stub gives for September 2025.
 SEPT_WEEKS = {"code_week_start": "2025-08-25", "code_week_end": "2025-10-05"}
 
 
@@ -25,8 +25,8 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         self.mock_code_service = Mock()
         self.mock_code_service.totals_by_ldap = AsyncMock(return_value={})
         # Neither end is a day of the range asked for, so a row that took
-        # its weeks from the range instead of week_range would not match.
-        self.mock_code_service.week_range.return_value = (
+        # its weeks from the range instead of covered_days would not match.
+        self.mock_code_service.covered_days.return_value = (
             date(2025, 8, 25),
             date(2025, 10, 5),
         )
@@ -116,7 +116,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         self.mock_code_service.totals_by_ldap.assert_awaited_once_with(
             [ldap_user], "2025-09-01", "2025-09-30"
         )
-        self.mock_code_service.week_range.assert_called_once_with(
+        self.mock_code_service.covered_days.assert_called_once_with(
             "2025-09-01", "2025-09-30"
         )
         self.mock_jira_service.get_issues_summary.assert_called_once()

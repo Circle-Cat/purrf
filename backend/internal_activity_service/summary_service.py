@@ -52,8 +52,9 @@ class SummaryService:
 
         Code counts come from Postgres, which is read asynchronously, so they
         are read before the cached computation rather than inside it. Each row
-        also carries the whole weeks those counts cover, ``code_week_start``
-        and ``code_week_end``.
+        also carries the days those counts cover, ``code_week_start`` and
+        ``code_week_end``: the range itself when it is counted to the day,
+        otherwise every whole week it touches.
         """
         if not ldaps:
             return []
@@ -64,7 +65,7 @@ class SummaryService:
         code_totals = await self.code_activity_service.totals_by_ldap(
             ldaps, start_date, end_date
         )
-        week_start, week_end = self.code_activity_service.week_range(
+        week_start, week_end = self.code_activity_service.covered_days(
             start_date, end_date
         )
         rows = self.activity_query_cache.get_or_compute(
