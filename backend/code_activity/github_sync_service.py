@@ -12,16 +12,18 @@ from backend.code_activity.github_counting import (
     recent_weeks,
     week_start,
 )
-from backend.code_activity.github_events import PULL_RECORD_KEY, GitHubEvents
+from backend.code_activity.github_events import (
+    PULL_RECORD_KEY,
+    PULL_RECORD_TTL,
+    GitHubEvents,
+)
 from backend.common.activity_window import WINDOW_WEEKS, day_start, window_start
 
 GITHUB_ORG = "Circle-Cat"
 
-# Pull request records (PULL_RECORD_KEY) kept for recounting recent weeks.
-# Each is stored again, with a fresh expiry, every time the pull request is
-# seen to change.
+# Pull request records (PULL_RECORD_KEY, kept PULL_RECORD_TTL) for recounting
+# recent weeks.
 PULL_RECORD_PATTERN = "github:pr:*"
-PULL_RECORD_TTL = timedelta(days=90)
 # Numeric GitHub id -> open, non-draft pull requests, replaced on every run.
 OPEN_PULLS_KEY = "github:open_prs"
 # When the last successful run started; the next one reads changes from there.
@@ -166,7 +168,7 @@ class GitHubSyncService:
         await session.commit()
 
         event_accounts = self.events.rebuild(
-            records, day_start(window_start(started.date()))
+            records, day_start(window_start(started.astimezone(timezone.utc).date()))
         )
         self._replace_open_counts(open_counts)
         self.redis_client.set(LAST_SUCCESS_KEY, started.isoformat())

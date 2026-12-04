@@ -1,5 +1,5 @@
 import unittest
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 from backend.code_activity.github_counting import PullRecord
@@ -216,6 +216,27 @@ class TestGitHubSyncService(unittest.IsolatedAsyncioTestCase):
         self.session.commit.assert_not_awaited()
         self.assertEqual(self.redis.get(LAST_SUCCESS_KEY), "2026-11-27T06:00:00+00:00")
         self.assertIsNone(self.redis.get(EVENTS_SINCE_KEY))
+
+    async def test_failed_commit_leaves_the_event_sets_alone(self):
+        self.pulls = [_pull(2, datetime(2026, 11, 25, 10, tzinfo=UTC))]
+        self.session.commit.side_effect = RuntimeError("commit failed")
+
+        with self.assertRaises(RuntimeError):
+            await self.service.sync(self.session)
+
+        self.assertIsNone(self.redis.get(EVENTS_SINCE_KEY))
+        self.assertEqual(self.redis.zsets, {})
+
+    async def test_window_follows_the_utc_date_of_a_start_in_another_zone(self):
+        # 01:00 on Monday Nov 30 in UTC+8 is still Sunday Nov 29 in UTC.
+        start = datetime(2026, 11, 30, 1, tzinfo=timezone(timedelta(hours=8)))
+        service = GitHubSyncService(
+            MagicMock(), self.client, self.redis, self.repo, now=lambda: start
+        )
+
+        await service.sync(self.session)
+
+        self.assertEqual(self.redis.get(EVENTS_SINCE_KEY), "2026-09-07T00:00:00+00:00")
 
 
 if __name__ == "__main__":

@@ -8,13 +8,15 @@ sync rebuilds it from its pull request records after every run.
 """
 
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from backend.code_activity.github_counting import PullRecord
 from backend.repository.code_weekly_stats_repository import CodeTotals
 
-# Pull request records the sync keeps; see GitHubSyncService.
+# Pull request records the sync keeps; see GitHubSyncService. Each is stored
+# again, with a fresh expiry, every time the pull request is seen to change.
 PULL_RECORD_KEY = "github:pr:{repo}#{number}"
+PULL_RECORD_TTL = timedelta(days=90)
 # Numeric GitHub id -> sorted set of "<kind>:<repo>#<number>", scored by the
 # event's Unix time.
 EVENTS_KEY = "github:events:{github_id}"
@@ -75,7 +77,9 @@ class GitHubEvents:
         """Replace every account's events with those in these records.
 
         Done in one transaction, so a reader sees the old sets or the new ones,
-        never a mix.
+        never a mix. The list of accounts is watched, so a rebuild that
+        overlaps another starts over instead of leaving the other's sets
+        behind unlisted.
 
         Args:
             records: Every pull request with an event at or after ``since``.
@@ -85,23 +89,42 @@ class GitHubEvents:
             int: How many accounts have events.
         """
         events = account_events(records, since)
-        old = self.redis_client.smembers(EVENT_ACCOUNTS_KEY) or set()
-        pipe = self.redis_client.pipeline(transaction=True)
-        for github_id in old:
-            pipe.delete(EVENTS_KEY.format(github_id=github_id))
-        pipe.delete(EVENT_ACCOUNTS_KEY)
-        for github_id, members in events.items():
-            pipe.zadd(EVENTS_KEY.format(github_id=github_id), members)
-        if events:
-            pipe.sadd(EVENT_ACCOUNTS_KEY, *[str(i) for i in events])
-        pipe.set(EVENTS_SINCE_KEY, since.isoformat())
-        pipe.execute()
+
+        def replace(pipe):
+            old = pipe.smembers(EVENT_ACCOUNTS_KEY) or set()
+            pipe.multi()
+            for github_id in old:
+                pipe.delete(EVENTS_KEY.format(github_id=github_id))
+            pipe.delete(EVENT_ACCOUNTS_KEY)
+            for github_id, members in events.items():
+                pipe.zadd(EVENTS_KEY.format(github_id=github_id), members)
+            if events:
+                pipe.sadd(EVENT_ACCOUNTS_KEY, *[str(i) for i in events])
+            pipe.set(EVENTS_SINCE_KEY, since.isoformat())
+
+        self.redis_client.transaction(replace, EVENT_ACCOUNTS_KEY)
         return len(events)
 
-    def covers(self, start: datetime) -> bool:
-        """Whether the sets hold every event from ``start`` on."""
+    def covers(self, start: datetime, now: datetime) -> bool:
+        """Whether the sets can count every event from ``start`` on.
+
+        They can until the records behind their earliest events expire, which
+        a daily sync never lets happen; after a long outage the weekly rows
+        are the safer read.
+
+        Args:
+            start: First moment to be counted.
+            now: The current time.
+
+        Returns:
+            bool: True when the sets start at or before ``start`` and their
+            earliest records are still kept.
+        """
         since = self.redis_client.get(EVENTS_SINCE_KEY)
-        return since is not None and datetime.fromisoformat(since) <= start
+        if since is None:
+            return False
+        since = datetime.fromisoformat(since)
+        return since <= start and now < since + PULL_RECORD_TTL
 
     def totals(
         self,
@@ -162,7 +185,7 @@ class GitHubEvents:
         return {
             key: PullRecord.model_validate_json(value).additions
             for key, value in zip(record_keys, values)
-            # A record outlives every event in the window; none is missing
-            # unless it was deleted by hand, and then it adds no lines.
+            # While covers() holds no record is missing; one deleted by hand
+            # adds no lines.
             if value is not None
         }

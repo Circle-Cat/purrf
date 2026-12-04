@@ -19,8 +19,10 @@ def week_monday(day: date) -> date:
 
 
 def window_start(today: date) -> date:
-    """The first day counted to the day: the Monday ``WINDOW_WEEKS`` weeks back,
-    counting this week as one."""
+    """The first day counted to the day.
+
+    The Monday ``WINDOW_WEEKS`` weeks back, counting this week as one.
+    """
     return week_monday(today) - timedelta(weeks=WINDOW_WEEKS - 1)
 
 

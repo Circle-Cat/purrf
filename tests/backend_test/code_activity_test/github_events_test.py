@@ -1,9 +1,10 @@
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from backend.code_activity.github_counting import PullRecord
 from backend.code_activity.github_events import (
     EVENT_ACCOUNTS_KEY,
+    EVENTS_KEY,
     EVENTS_SINCE_KEY,
     GitHubEvents,
     account_events,
@@ -65,6 +66,20 @@ class TestAccountEvents(unittest.TestCase):
             },
         )
 
+    def test_a_review_before_since_leaves_the_merge_after_it(self):
+        records = [
+            _record(
+                1,
+                merged=SINCE + timedelta(days=1),
+                reviewers={REVIEWER: SINCE - timedelta(days=1)},
+            )
+        ]
+
+        self.assertEqual(
+            account_events(records, SINCE),
+            {AUTHOR: {"merged:purrf#1": (SINCE + timedelta(days=1)).timestamp()}},
+        )
+
     def test_leaves_out_events_before_since(self):
         records = [
             _record(1, merged=datetime(2026, 9, 6, 23, 59, tzinfo=UTC)),
@@ -88,14 +103,40 @@ class TestGitHubEvents(unittest.TestCase):
         self.events.rebuild(records, SINCE)
 
     def test_covers_only_once_built_and_from_since_on(self):
-        self.assertFalse(self.events.covers(SINCE))
+        now = _at(11, 28)
+        self.assertFalse(self.events.covers(SINCE, now))
 
         self.events.rebuild([], SINCE)
 
-        self.assertTrue(self.events.covers(SINCE))
-        self.assertTrue(self.events.covers(_at(11, 1)))
-        self.assertFalse(self.events.covers(datetime(2026, 9, 6, tzinfo=UTC)))
+        self.assertTrue(self.events.covers(SINCE, now))
+        self.assertTrue(self.events.covers(_at(11, 1), now))
+        self.assertFalse(self.events.covers(datetime(2026, 9, 6, tzinfo=UTC), now))
         self.assertEqual(self.redis.get(EVENTS_SINCE_KEY), SINCE.isoformat())
+
+    def test_covers_stops_once_the_earliest_records_may_have_expired(self):
+        self.events.rebuild([], SINCE)
+        # Records of events at SINCE live at least 90 days.
+        expiry = SINCE + timedelta(days=90)
+
+        self.assertTrue(self.events.covers(_at(11, 1), expiry - timedelta(seconds=1)))
+        self.assertFalse(self.events.covers(_at(11, 1), expiry))
+
+    def test_rebuild_overlapping_another_clears_the_other_sets_too(self):
+        self._store(_record(1, merged=_at(11, 2)))
+
+        def other_rebuild_commits():
+            self.redis.delete(EVENTS_KEY.format(github_id=AUTHOR))
+            self.redis.zadd(EVENTS_KEY.format(github_id=OTHER_AUTHOR), {"x": 1.0})
+            self.redis.delete(EVENT_ACCOUNTS_KEY)
+            self.redis.sadd(EVENT_ACCOUNTS_KEY, str(OTHER_AUTHOR))
+
+        self.redis.before_commit = other_rebuild_commits
+        self.events.rebuild([_record(2, author=REVIEWER, merged=_at(11, 3))], SINCE)
+
+        self.assertEqual(
+            list(self.redis.zsets), [EVENTS_KEY.format(github_id=REVIEWER)]
+        )
+        self.assertEqual(self.redis.smembers(EVENT_ACCOUNTS_KEY), {str(REVIEWER)})
 
     def test_rebuild_drops_accounts_left_without_events(self):
         self._store(_record(1, merged=_at(11, 2)))
