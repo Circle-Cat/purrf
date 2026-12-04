@@ -362,7 +362,7 @@ class NotificationLinksTest(BaseRepositoryTestLib):
             {"requestId": LEAVE_REQUEST},
         )
 
-        self.assertEqual(await self._link(event, MANAGER), "/leave/approvals")
+        self.assertEqual(await self._link(event, MANAGER), "/leave/admin?tab=approvals")
 
     async def test_a_decision_opens_the_employees_requests(self):
         await self._leave()
@@ -384,7 +384,7 @@ class NotificationLinksTest(BaseRepositoryTestLib):
             {"requestId": LEAVE_REQUEST, "decision": "withdrawn"},
         )
 
-        self.assertEqual(await self._link(event, MANAGER), "/leave/approvals")
+        self.assertEqual(await self._link(event, MANAGER), "/leave/admin?tab=approvals")
 
     async def test_auto_approved_sick_leave_opens_each_readers_own_list(self):
         """The employee finds it among their requests; the manager under
@@ -395,7 +395,7 @@ class NotificationLinksTest(BaseRepositoryTestLib):
         )
 
         self.assertEqual(await self._link(event, EMPLOYEE), "/leave/requests")
-        self.assertEqual(await self._link(event, MANAGER), "/leave/approvals")
+        self.assertEqual(await self._link(event, MANAGER), "/leave/admin?tab=approvals")
 
     async def test_an_adjustment_opens_the_employees_balance_history(self):
         event = _event(LeaveEvent.BALANCE_ADJUSTED, LEAVE_LEDGER_SUBJECT, 4242, {})
