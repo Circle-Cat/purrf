@@ -13,6 +13,11 @@ py_library(
 )
 
 py_library(
+    name = "activity_window",
+    srcs = ["activity_window.py"],
+)
+
+py_library(
     name = "exceptions",
     srcs = ["exceptions.py"],
 )
