@@ -39,61 +39,25 @@ describe("useLeaveApprovals", () => {
     vi.clearAllMocks();
   });
 
-  it("fetches nothing while the feature is switched off", () => {
-    // A feature that is off must not be calling its endpoint on every
-    // dashboard load.
-    const { result } = renderHook(() => useLeaveApprovals({ enabled: false }));
-
-    expect(api.getLeaveApprovals).not.toHaveBeenCalled();
-    expect(result.current.isApprover).toBe(false);
-  });
-
-  it("does not claim the viewer is an approver while loading", () => {
+  it("shows loading until the list arrives", () => {
     api.getLeaveApprovals.mockReturnValue(new Promise(() => {}));
 
     const { result } = renderHook(() => useLeaveApprovals());
 
     expect(result.current.isLoading).toBe(true);
-    expect(result.current.isApprover).toBe(false);
   });
 
-  it("does not claim the viewer is an approver after a failed load", async () => {
-    // Fails closed: a broken fetch must not put up an entry point that leads
-    // to a page we could not load either.
+  it("reports a failed load with nothing listed", async () => {
     api.getLeaveApprovals.mockRejectedValue(new Error("network error"));
 
     const { result } = renderHook(() => useLeaveApprovals());
 
     await waitFor(() => expect(result.current.loadError).toBe(true));
-    expect(result.current.isApprover).toBe(false);
+    expect(result.current.pending).toEqual([]);
+    expect(result.current.decided).toEqual([]);
   });
 
-  it("nobody has filed against you means you are not an approver", async () => {
-    api.getLeaveApprovals.mockResolvedValue(envelope([]));
-
-    const { result } = renderHook(() => useLeaveApprovals());
-
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-    expect(result.current.isApprover).toBe(false);
-  });
-
-  it("stays an approver once the queue is empty but history is not", async () => {
-    // The rule the entry point rests on. A manager who has decided everything
-    // has an empty queue, and hiding the entry then would take away the only
-    // place that answers "did I approve that".
-    api.getLeaveApprovals.mockResolvedValue(
-      envelope([row({ status: "approved", decidedBy: 20 })]),
-    );
-
-    const { result } = renderHook(() => useLeaveApprovals());
-
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-    expect(result.current.isApprover).toBe(true);
-    expect(result.current.pendingCount).toBe(0);
-    expect(result.current.decided).toHaveLength(1);
-  });
-
-  it("counts only what is still waiting", async () => {
+  it("splits what is still waiting from what was decided", async () => {
     api.getLeaveApprovals.mockResolvedValue(
       envelope([
         row({ requestId: 1, status: "pending" }),
@@ -107,7 +71,6 @@ describe("useLeaveApprovals", () => {
     const { result } = renderHook(() => useLeaveApprovals());
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
-    expect(result.current.pendingCount).toBe(2);
     expect(result.current.pending.map((r) => r.requestId)).toEqual([1, 5]);
     expect(result.current.decided.map((r) => r.requestId)).toEqual([2, 3, 4]);
   });
@@ -228,7 +191,7 @@ describe("useLeaveApprovals", () => {
 
     await result.current.decide(7, true);
 
-    await waitFor(() => expect(result.current.pendingCount).toBe(0));
+    await waitFor(() => expect(result.current.pending).toHaveLength(0));
     expect(api.getLeaveApprovals).toHaveBeenCalledTimes(2);
     expect(result.current.decided.map((r) => r.requestId)).toEqual([7]);
     expect(result.current.decideError).toBe("This request was withdrawn.");
@@ -285,6 +248,6 @@ describe("useLeaveApprovals", () => {
     release(envelope([row({ requestId: 9, status: "rejected" })]));
     await decision;
     await waitFor(() => expect(result.current.decidingId).toBe(null));
-    expect(result.current.pendingCount).toBe(0);
+    expect(result.current.pending).toHaveLength(0);
   });
 });

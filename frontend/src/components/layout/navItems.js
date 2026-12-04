@@ -120,17 +120,15 @@ export const NAV_GROUPS = [
         permissions: [PERMISSIONS.PERMISSION_MANAGE],
       },
       {
-        // Only the administrative side. Whether leave applies to somebody is
-        // not a permission and this sidebar is driven entirely by
-        // permissions, so the employee-facing screens live on the dashboard
-        // instead.
-        label: "Leave Administration",
+        // Approving and administering leave; each tab inside checks its own
+        // permission. An employee's own leave is on the dashboard.
+        label: "Leave Management",
         to: ROUTE_PATHS.LEAVE_ADMIN,
-        permissions: [PERMISSIONS.LEAVE_ADMIN],
+        permissions: [PERMISSIONS.LEAVE_ADMIN, PERMISSIONS.LEAVE_APPROVE],
         flag: FEATURE_FLAGS.LEAVE_MANAGEMENT,
       },
       {
-        // Same shape as Leave Administration above: this is the admin-only
+        // Same shape as Leave Management above: this is the admin-only
         // catalogue, not the learner-facing course page, which has no nav
         // entry of its own -- it's reached from a training assignment.
         label: "Training Administration",

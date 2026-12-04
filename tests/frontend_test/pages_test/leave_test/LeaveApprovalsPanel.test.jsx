@@ -1,16 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 
-import { MemoryRouter, Route, Routes } from "react-router-dom";
-
-import LeaveApprovalsPage from "@/pages/Leave/ApprovalsPage";
+import LeaveApprovalsPanel from "@/pages/Leave/ApprovalsPage";
 import * as api from "@/api/leaveApi";
-import { useFeatureFlags } from "@/hooks/useFeatureFlags";
-import { FEATURE_FLAGS } from "@/constants/FeatureFlags";
-import { FlagsContext } from "@/context/flags";
 
 vi.mock("@/api/leaveApi");
-vi.mock("@/hooks/useFeatureFlags", () => ({ useFeatureFlags: vi.fn() }));
 
 const row = (overrides = {}) => ({
   requestId: 1,
@@ -38,49 +32,9 @@ const row = (overrides = {}) => ({
 
 const envelope = (rows) => ({ success: true, message: "ok", data: rows });
 
-describe("LeaveApprovalsPage", () => {
+describe("LeaveApprovalsPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    useFeatureFlags.mockReturnValue({ [FEATURE_FLAGS.LEAVE_MANAGEMENT]: true });
-  });
-
-  it("does not send somebody away while flags are still loading", () => {
-    useFeatureFlags.mockReturnValue({});
-
-    render(
-      <FlagsContext.Provider
-        value={{ flags: {}, setFlags: () => {}, ready: false }}
-      >
-        <MemoryRouter initialEntries={["/leave/approvals"]}>
-          <Routes>
-            <Route path="/leave/approvals" element={<LeaveApprovalsPage />} />
-            <Route path="/dashboard/me" element={<p>Personal dashboard</p>} />
-          </Routes>
-        </MemoryRouter>
-      </FlagsContext.Provider>,
-    );
-
-    expect(screen.queryByText("Personal dashboard")).not.toBeInTheDocument();
-  });
-
-  it("sends somebody away when the feature is switched off", () => {
-    // Covering the address, not only the dashboard card: hiding the way in
-    // while leaving the page reachable by typing its path is not switched off.
-    useFeatureFlags.mockReturnValue({
-      [FEATURE_FLAGS.LEAVE_MANAGEMENT]: false,
-    });
-
-    render(
-      <MemoryRouter initialEntries={["/leave/approvals"]}>
-        <Routes>
-          <Route path="/leave/approvals" element={<LeaveApprovalsPage />} />
-          <Route path="/dashboard/me" element={<p>Personal dashboard</p>} />
-        </Routes>
-      </MemoryRouter>,
-    );
-
-    expect(screen.getByText("Personal dashboard")).toBeInTheDocument();
-    expect(api.getLeaveApprovals).not.toHaveBeenCalled();
   });
 
   it("separates what is waiting from what was decided", async () => {
@@ -96,7 +50,7 @@ describe("LeaveApprovalsPage", () => {
       ]),
     );
 
-    render(<LeaveApprovalsPage />);
+    render(<LeaveApprovalsPanel />);
 
     await waitFor(() =>
       expect(screen.getByText("Waiting on you")).toBeInTheDocument(),
@@ -106,11 +60,10 @@ describe("LeaveApprovalsPage", () => {
     expect(screen.getByText("Rejected")).toBeInTheDocument();
   });
 
-  it("shows an empty page rather than a refusal to somebody who approves for nobody", async () => {
-    // There is no manager permission to check, so the page cannot be gated.
+  it("says so when nothing was filed against the viewer", async () => {
     api.getLeaveApprovals.mockResolvedValue(envelope([]));
 
-    render(<LeaveApprovalsPage />);
+    render(<LeaveApprovalsPanel />);
 
     await waitFor(() =>
       expect(
@@ -124,7 +77,7 @@ describe("LeaveApprovalsPage", () => {
     api.getLeaveApprovals.mockRejectedValueOnce(new Error("network error"));
     api.getLeaveApprovals.mockResolvedValue(envelope([row()]));
 
-    render(<LeaveApprovalsPage />);
+    render(<LeaveApprovalsPanel />);
 
     await waitFor(() =>
       expect(
@@ -142,7 +95,7 @@ describe("LeaveApprovalsPage", () => {
     api.getLeaveApprovals.mockResolvedValue(envelope([row()]));
     api.decideLeaveRequest.mockRejectedValue(new Error("network error"));
 
-    render(<LeaveApprovalsPage />);
+    render(<LeaveApprovalsPanel />);
     await waitFor(() =>
       expect(screen.getByText(/Ann Employee/)).toBeInTheDocument(),
     );
@@ -172,7 +125,7 @@ describe("LeaveApprovalsPage", () => {
       );
     api.decideLeaveRequest.mockRejectedValue(new Error("network error"));
 
-    render(<LeaveApprovalsPage />);
+    render(<LeaveApprovalsPanel />);
     await waitFor(() =>
       expect(screen.getByText(/Ann Employee/)).toBeInTheDocument(),
     );
@@ -201,7 +154,7 @@ describe("LeaveApprovalsPage", () => {
   it("names the calendar the dates belong to", async () => {
     api.getLeaveApprovals.mockResolvedValue(envelope([]));
 
-    render(<LeaveApprovalsPage />);
+    render(<LeaveApprovalsPanel />);
 
     await waitFor(() =>
       expect(screen.getByText(/Shanghai/)).toBeInTheDocument(),
@@ -234,7 +187,7 @@ describe("LeaveApprovalsPage", () => {
       ]),
     );
 
-    render(<LeaveApprovalsPage />);
+    render(<LeaveApprovalsPanel />);
 
     await waitFor(() =>
       expect(screen.getByText("Approved automatically")).toBeInTheDocument(),
@@ -265,7 +218,7 @@ describe("LeaveApprovalsPage", () => {
       ]),
     );
 
-    render(<LeaveApprovalsPage />);
+    render(<LeaveApprovalsPanel />);
 
     await waitFor(() =>
       expect(screen.getByText(/Later Leave/)).toBeInTheDocument(),
@@ -292,7 +245,7 @@ describe("LeaveApprovalsPage", () => {
       ]),
     );
 
-    render(<LeaveApprovalsPage />);
+    render(<LeaveApprovalsPanel />);
 
     await waitFor(() =>
       expect(screen.getByText(/4 working days · 32\.00 h/)).toBeInTheDocument(),

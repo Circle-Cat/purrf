@@ -7,29 +7,12 @@ import { LEAVE_REQUEST_STATUS } from "@/constants/LeaveRequest";
  * Everything filed against the current user, split into what still needs
  * deciding and what has been settled.
  *
- * `isApprover` is what the entry point is hung off, and it is derived from the
- * response rather than from any flag on the user: approving is not a
- * permission, and a manager who is outside the leave population has no
- * employment profile to read a manager relationship off. Somebody approves for
- * others exactly when somebody has filed against them.
- *
- * It fails closed -- false while loading and false after a load error -- so a
- * slow or broken fetch never puts up a button that leads nowhere. The cost is
- * that a brand new manager whose reports have never filed anything sees no
- * entry point; they also have nothing to decide, and the entry appears with
- * the first request.
- *
  * Both splits are derived during render, not stored in state from an effect:
  * an effect would leave consumers reading last render's list for one paint.
- *
- * `enabled` false fetches nothing and reports nothing: a feature switched off
- * must not be calling its endpoint on every dashboard load.
  *
  * @returns {{
  *   pending: Array<object>,
  *   decided: Array<object>,
- *   isApprover: boolean,
- *   pendingCount: number,
  *   isLoading: boolean,
  *   loadError: boolean,
  *   decidingId: number|null,
@@ -38,7 +21,7 @@ import { LEAVE_REQUEST_STATUS } from "@/constants/LeaveRequest";
  *   decide: (requestId: number, approve: boolean, comment?: string) => Promise<void>,
  * }}
  */
-export const useLeaveApprovals = ({ enabled = true } = {}) => {
+export const useLeaveApprovals = () => {
   const [requests, setRequests] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -50,25 +33,21 @@ export const useLeaveApprovals = ({ enabled = true } = {}) => {
   // `quietly` re-reads without the loading state, for the read that follows a
   // decision: showing "Loading…" would unmount the queue, and with it a
   // rejection reason the approver typed and may want to send again.
-  const fetchQueue = useCallback(
-    ({ quietly = false } = {}) => {
-      if (!enabled) return Promise.resolve();
-      if (!quietly) setIsLoading(true);
-      setLoadError(false);
-      return getLeaveApprovals()
-        .then(({ data }) => setRequests(data ?? []))
-        .catch(() => {
-          setLoadError(true);
-          // A failed reload must not leave a stale queue standing: it would
-          // keep offering Approve on requests we can no longer see the state of.
-          setRequests([]);
-        })
-        .finally(() => {
-          if (!quietly) setIsLoading(false);
-        });
-    },
-    [enabled],
-  );
+  const fetchQueue = useCallback(({ quietly = false } = {}) => {
+    if (!quietly) setIsLoading(true);
+    setLoadError(false);
+    return getLeaveApprovals()
+      .then(({ data }) => setRequests(data ?? []))
+      .catch(() => {
+        setLoadError(true);
+        // A failed reload must not leave a stale queue standing: it would
+        // keep offering Approve on requests we can no longer see the state of.
+        setRequests([]);
+      })
+      .finally(() => {
+        if (!quietly) setIsLoading(false);
+      });
+  }, []);
   const load = useCallback(() => fetchQueue(), [fetchQueue]);
 
   useEffect(() => {
@@ -112,8 +91,6 @@ export const useLeaveApprovals = ({ enabled = true } = {}) => {
   return {
     pending,
     decided,
-    isApprover: enabled && !isLoading && !loadError && requests.length > 0,
-    pendingCount: pending.length,
     isLoading,
     loadError,
     decidingId,
