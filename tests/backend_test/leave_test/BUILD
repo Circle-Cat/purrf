@@ -176,6 +176,7 @@ py_test(
         "//backend/common:exceptions",
         "//backend/common:fast_api_error_handler",
         "//backend/common:leave_enums",
+        "//backend/common:permissions",
         "//backend/dto",
         "//backend/leave:leave_request_controller",
         "@pypi//fastapi",
