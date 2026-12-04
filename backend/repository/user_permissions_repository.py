@@ -67,6 +67,67 @@ class UserPermissionsRepository:
         )
         await session.flush()
 
+    async def get_active_sources_by_user(
+        self, session: AsyncSession, permission_name: str
+    ) -> dict[int, set[str]]:
+        """
+        Who holds a permission through an active row, and from which sources.
+
+        Super-admins hold every permission without rows and are not listed.
+
+        Args:
+            session (AsyncSession): The active async database session.
+            permission_name (str): The permission to look up.
+
+        Returns:
+            dict[int, set[str]]: user_id to the granted_source of each of their
+            active rows for the permission.
+        """
+        result = await session.execute(
+            select(
+                UserPermissionsEntity.user_id, UserPermissionsEntity.granted_source
+            ).where(
+                UserPermissionsEntity.permission_name == str(permission_name),
+                UserPermissionsEntity.revoked_timestamp.is_(None),
+            )
+        )
+        sources: dict[int, set[str]] = {}
+        for user_id, granted_source in result.all():
+            sources.setdefault(user_id, set()).add(granted_source)
+        return sources
+
+    async def revoke_from_source(
+        self,
+        session: AsyncSession,
+        user_ids: Iterable[int],
+        permission_name: str,
+        granted_source: str,
+    ) -> None:
+        """
+        Soft-delete one permission's active rows from one source, for several
+        users. Rows from any other source stay active.
+
+        Args:
+            session (AsyncSession): The active async database session.
+            user_ids (Iterable[int]): Whose rows to revoke.
+            permission_name (str): The permission to revoke.
+            granted_source (str): Only rows carrying this source are revoked.
+        """
+        ids = list(user_ids)
+        if not ids:
+            return
+        await session.execute(
+            update(UserPermissionsEntity)
+            .where(
+                UserPermissionsEntity.user_id.in_(ids),
+                UserPermissionsEntity.permission_name == str(permission_name),
+                UserPermissionsEntity.granted_source == granted_source,
+                UserPermissionsEntity.revoked_timestamp.is_(None),
+            )
+            .values(revoked_timestamp=datetime.now(timezone.utc))
+        )
+        await session.flush()
+
     async def get_grants_for_user(
         self, session: AsyncSession, user_id: int, *, include_revoked: bool = True
     ) -> list[UserPermissionsEntity]:

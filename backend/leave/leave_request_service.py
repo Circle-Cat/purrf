@@ -39,6 +39,7 @@ from backend.common.leave_enums import (
     LeaveRequestType,
 )
 from backend.common.name_utils import user_display_name
+from backend.common.permissions import AZURE_MANAGER_GRANT_SOURCE, Permission
 from backend.dto.leave_request_dto import (
     LeaveDayNotCountedDto,
     LeaveRequestDto,
@@ -383,6 +384,7 @@ class LeaveRequestService:
         participant_resolver,
         approval_service,
         ldap_service,
+        user_permissions_repository,
     ):
         """
         Args:
@@ -401,6 +403,8 @@ class LeaveRequestService:
                 through the ``leave_approval`` handler.
             ldap_service (LdapService): The Azure directory, which tells an
                 account's ldap from another company address it holds.
+            user_permissions_repository (UserPermissionsRepository): Gives the
+                approver LEAVE_APPROVE when a filing reaches them first.
         """
         self.logger = logger
         self.leave_request_repository = leave_request_repository
@@ -413,6 +417,7 @@ class LeaveRequestService:
         self.participant_resolver = participant_resolver
         self.approval_service = approval_service
         self.ldap_service = ldap_service
+        self.user_permissions_repository = user_permissions_repository
 
     async def submit(
         self,
@@ -511,6 +516,7 @@ class LeaveRequestService:
             request.status = LeaveRequestStatus.APPROVED
 
         stored = await self.leave_request_repository.add(session, request)
+        await self._ensure_can_approve(session, approver_user_id)
         # Before anything commits: a failed calendar read then stores nothing,
         # rather than storing the request and answering with an error.
         breakdowns = await self._day_breakdowns(session, [stored])
@@ -1276,6 +1282,27 @@ class LeaveRequestService:
             session, user_id
         )
         return balance - held < hours
+
+    async def _ensure_can_approve(
+        self, session: AsyncSession, approver_user_id: int
+    ) -> None:
+        """Grants LEAVE_APPROVE to an approver who does not hold it yet.
+
+        The nightly sync grants it to every manager it can match to an
+        account; a manager who became matchable since then would otherwise
+        get a request they cannot open until the next night. Flushes only --
+        the filing's transaction commits it.
+        """
+        held = await self.user_permissions_repository.get_active_permission_names(
+            session, approver_user_id
+        )
+        if Permission.LEAVE_APPROVE not in held:
+            await self.user_permissions_repository.grant(
+                session,
+                approver_user_id,
+                [Permission.LEAVE_APPROVE],
+                AZURE_MANAGER_GRANT_SOURCE,
+            )
 
     async def _approver_for(self, session: AsyncSession, user_id: int) -> int:
         """The account that will decide this person's requests. See
