@@ -4,6 +4,7 @@ from unittest import main, IsolatedAsyncioTestCase
 from unittest.mock import MagicMock, AsyncMock
 
 from backend.common.leave_enums import LeaveEntryType
+from backend.common.permissions import AZURE_MANAGER_GRANT_SOURCE, Permission
 from backend.leave.leave_participants import ResolvedParticipants
 
 from backend.leave.employment_sync_service import (
@@ -63,6 +64,14 @@ class EmploymentSyncServiceTest(IsolatedAsyncioTestCase):
                 by_ldap={"alice": 10}, unresolved=(), not_internal=()
             )
         )
+        self.permissions_repository = MagicMock()
+        self.permissions_repository.get_active_sources_by_user = AsyncMock(
+            return_value={}
+        )
+        self.permissions_repository.grant = AsyncMock()
+        self.permissions_repository.revoke_from_source = AsyncMock()
+        self.requests_repository = MagicMock()
+        self.requests_repository.approvers_with_pending = AsyncMock(return_value=set())
         self.service = EmploymentSyncService(
             self.logger,
             self.redis_client,
@@ -71,6 +80,8 @@ class EmploymentSyncServiceTest(IsolatedAsyncioTestCase):
             self.database,
             self.ledger_repository,
             self.resolver,
+            self.permissions_repository,
+            self.requests_repository,
         )
 
     def _cached(self, level="L3", annual_hours=80):
@@ -282,8 +293,8 @@ class EmploymentSyncServiceTest(IsolatedAsyncioTestCase):
         self.assertEqual(self._level_changes(), [])
         self.logger.warning.assert_called()
 
-    async def test_nobody_changing_level_touches_no_session(self):
-        """The ordinary night. No level change means no database work at all."""
+    async def test_nobody_changing_level_writes_no_ledger_row(self):
+        """The ordinary night: the only resolve is the managers' one."""
         self.microsoft_service.get_all_microsoft_members = AsyncMock(
             return_value=[make_graph_user("id-alice", "alice@circlecat.org")]
         )
@@ -293,8 +304,10 @@ class EmploymentSyncServiceTest(IsolatedAsyncioTestCase):
 
         await self.service.sync_employment_profiles_to_redis()
 
-        self.database.session.assert_not_called()
-        self.resolver.resolve.assert_not_awaited()
+        self.ledger_repository.add_entries.assert_not_awaited()
+        self.assertEqual(
+            [call.args[1] for call in self.resolver.resolve.await_args_list], [["bob"]]
+        )
 
     async def test_removes_people_who_left_the_scope(self):
         self.microsoft_service.get_all_microsoft_members = AsyncMock(
@@ -455,6 +468,191 @@ class EmploymentSyncServiceTest(IsolatedAsyncioTestCase):
         report = await self.service.sync_employment_profiles_to_redis()
 
         self.assertEqual(report.unknown_eligibility, {})
+
+
+class ApproverGrantSyncTest(IsolatedAsyncioTestCase):
+    """The LEAVE_APPROVE rows the nightly sync keeps on the Azure managers."""
+
+    def setUp(self):
+        self.logger = MagicMock()
+        self.redis_client = MagicMock()
+        self.redis_client.hgetall.return_value = {}
+        self.microsoft_service = MagicMock()
+        self.retry_utils = MagicMock()
+        self.retry_utils.get_retry_on_transient = lambda fn, *a, **kw: fn(*a, **kw)
+        self.retry_utils.execute_pipeline = lambda pipeline: pipeline.execute()
+        self.events = []
+        self.session = MagicMock()
+        self.session.commit = AsyncMock(
+            side_effect=lambda: self.events.append("commit")
+        )
+        self.database = MagicMock()
+        self.database.session.return_value.__aenter__.return_value = self.session
+        self.database.session.return_value.__aexit__.return_value = None
+        self.resolver = MagicMock()
+        self.accounts = {"mona": 31, "nils": 47, "omar": 58}
+        self.resolver.resolve = AsyncMock(side_effect=self._resolve)
+        self.permissions_repository = MagicMock()
+        self.permissions_repository.get_active_sources_by_user = AsyncMock(
+            return_value={}
+        )
+        self.permissions_repository.grant = AsyncMock(
+            side_effect=lambda *a, **kw: self.events.append("grant")
+        )
+        self.permissions_repository.revoke_from_source = AsyncMock(
+            side_effect=lambda *a, **kw: self.events.append("revoke")
+        )
+        self.requests_repository = MagicMock()
+        self.requests_repository.approvers_with_pending = AsyncMock(return_value=set())
+        self.service = EmploymentSyncService(
+            self.logger,
+            self.redis_client,
+            self.microsoft_service,
+            self.retry_utils,
+            self.database,
+            MagicMock(),
+            self.resolver,
+            self.permissions_repository,
+            self.requests_repository,
+        )
+
+    async def _resolve(self, session, ldaps):
+        by_ldap = {ldap: self.accounts[ldap] for ldap in ldaps if ldap in self.accounts}
+        unresolved = tuple(ldap for ldap in ldaps if ldap not in self.accounts)
+        return ResolvedParticipants(
+            by_ldap=by_ldap, unresolved=unresolved, not_internal=()
+        )
+
+    def _directory(self, *pairs):
+        """One in-scope employee per (employee, manager) pair."""
+        self.microsoft_service.get_all_microsoft_members = AsyncMock(
+            return_value=[
+                make_graph_user(
+                    f"id-{employee}",
+                    f"{employee}@circlecat.org",
+                    manager_mail=f"{manager}@circlecat.org" if manager else None,
+                )
+                for employee, manager in pairs
+            ]
+        )
+
+    def _granted(self):
+        return [
+            (call.args[1], call.args[2], call.args[3])
+            for call in self.permissions_repository.grant.await_args_list
+        ]
+
+    def _revoked(self):
+        calls = self.permissions_repository.revoke_from_source.await_args_list
+        self.assertEqual(len(calls), 1)
+        _, user_ids, permission, source = calls[0].args
+        self.assertEqual(permission, Permission.LEAVE_APPROVE)
+        self.assertEqual(source, AZURE_MANAGER_GRANT_SOURCE)
+        return user_ids
+
+    async def test_grants_each_manager_once_from_the_sync_source(self):
+        self._directory(("ivy", "mona"), ("jude", "mona"), ("kent", "nils"))
+
+        await self.service.sync_employment_profiles_to_redis()
+
+        self.assertEqual(
+            self.resolver.resolve.await_args_list[-1].args[1], ["mona", "nils"]
+        )
+        self.assertEqual(
+            self._granted(),
+            [
+                (31, [Permission.LEAVE_APPROVE], AZURE_MANAGER_GRANT_SOURCE),
+                (47, [Permission.LEAVE_APPROVE], AZURE_MANAGER_GRANT_SOURCE),
+            ],
+        )
+        self.assertEqual(self.events, ["grant", "grant", "revoke", "commit"])
+
+    async def test_a_manager_holding_it_from_an_admin_gets_no_second_row(self):
+        self._directory(("ivy", "mona"))
+        self.permissions_repository.get_active_sources_by_user.return_value = {
+            31: {"admin"}
+        }
+
+        await self.service.sync_employment_profiles_to_redis()
+
+        self.assertEqual(self._granted(), [])
+        self.assertEqual(self._revoked(), [])
+        self.session.commit.assert_not_awaited()
+
+    async def test_revokes_the_sync_row_of_somebody_no_longer_a_manager(self):
+        self._directory(("ivy", "mona"))
+        self.permissions_repository.get_active_sources_by_user.return_value = {
+            31: {AZURE_MANAGER_GRANT_SOURCE},
+            58: {AZURE_MANAGER_GRANT_SOURCE},
+        }
+
+        await self.service.sync_employment_profiles_to_redis()
+
+        self.assertEqual(self._revoked(), [58])
+        self.assertEqual(self.events, ["revoke", "commit"])
+
+    async def test_keeps_it_while_a_request_still_waits_on_a_former_manager(self):
+        self._directory(("ivy", "mona"))
+        self.permissions_repository.get_active_sources_by_user.return_value = {
+            47: {AZURE_MANAGER_GRANT_SOURCE},
+            58: {AZURE_MANAGER_GRANT_SOURCE},
+        }
+        self.requests_repository.approvers_with_pending.return_value = {47}
+
+        await self.service.sync_employment_profiles_to_redis()
+
+        self.assertEqual(
+            self.requests_repository.approvers_with_pending.await_args.args[1], [47, 58]
+        )
+        self.assertEqual(self._revoked(), [58])
+
+    async def test_never_revokes_a_grant_an_admin_made(self):
+        self._directory(("ivy", "mona"))
+        self.permissions_repository.get_active_sources_by_user.return_value = {
+            31: {AZURE_MANAGER_GRANT_SOURCE},
+            47: {"admin"},
+        }
+
+        await self.service.sync_employment_profiles_to_redis()
+
+        self.assertEqual(self._revoked(), [])
+        self.requests_repository.approvers_with_pending.assert_awaited_once()
+        self.assertEqual(
+            self.requests_repository.approvers_with_pending.await_args.args[1], []
+        )
+
+    async def test_nobody_in_scope_changes_no_grant(self):
+        """An empty directory read must not take every manager's permission."""
+        self._directory()
+        self.permissions_repository.get_active_sources_by_user.return_value = {
+            31: {AZURE_MANAGER_GRANT_SOURCE}
+        }
+
+        await self.service.sync_employment_profiles_to_redis()
+
+        self.permissions_repository.get_active_sources_by_user.assert_not_awaited()
+        self.permissions_repository.grant.assert_not_awaited()
+        self.permissions_repository.revoke_from_source.assert_not_awaited()
+
+    async def test_a_manager_without_an_account_is_named_and_skipped(self):
+        self._directory(("ivy", "mona"), ("kent", "pia"))
+
+        await self.service.sync_employment_profiles_to_redis()
+
+        self.assertEqual(
+            self._granted(),
+            [(31, [Permission.LEAVE_APPROVE], AZURE_MANAGER_GRANT_SOURCE)],
+        )
+        warning = self.logger.warning.call_args.args
+        self.assertIn("pia", warning[1])
+
+    async def test_somebody_with_no_manager_adds_nobody(self):
+        self._directory(("ivy", None))
+
+        await self.service.sync_employment_profiles_to_redis()
+
+        self.assertEqual(self.resolver.resolve.await_args_list[-1].args[1], [])
+        self.assertEqual(self._granted(), [])
 
 
 if __name__ == "__main__":
