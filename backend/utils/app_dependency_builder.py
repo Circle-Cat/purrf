@@ -538,6 +538,7 @@ class AppDependencyBuilder:
         self.user_emails_repository = UserEmailsRepository()
         self.leave_ledger_repository = LeaveLedgerRepository()
         self.leave_request_repository = LeaveRequestRepository()
+        self.user_permissions_repository = UserPermissionsRepository()
         self.leave_participant_resolver = LeaveParticipantResolver(
             logger=self.logger,
             user_emails_repository=self.user_emails_repository,
@@ -551,6 +552,8 @@ class AppDependencyBuilder:
             database=self.database,
             leave_ledger_repository=self.leave_ledger_repository,
             participant_resolver=self.leave_participant_resolver,
+            user_permissions_repository=self.user_permissions_repository,
+            leave_request_repository=self.leave_request_repository,
         )
         self.microsoft_chat_history_sync_service = MicrosoftChatHistorySyncService(
             logger=self.logger,
@@ -678,7 +681,6 @@ class AppDependencyBuilder:
             database=self.database,
         )
         self.user_identities_repository = UserIdentitiesRepository()
-        self.user_permissions_repository = UserPermissionsRepository()
         self.training_repository = TrainingRepository()
         self.training_course_repository = TrainingCourseRepository()
         self.training_course_package_repository = TrainingCoursePackageRepository()
@@ -1604,6 +1606,7 @@ class AppDependencyBuilder:
             participant_resolver=self.leave_participant_resolver,
             approval_service=self.approval_service,
             ldap_service=self.ldap_service,
+            user_permissions_repository=self.user_permissions_repository,
         )
         self.leave_request_controller = LeaveRequestController(
             self.leave_request_service,

@@ -8,7 +8,8 @@ class UserPermissionsEntity(Base):
     """
     One row per granted permission. A row is soft-deleted by setting
     revoked_timestamp, so the table doubles as the audit log; granted_source
-    distinguishes admin grants, lifecycle auto-injection, and migration seeds.
+    distinguishes admin grants, lifecycle auto-injection, the leave sync's
+    manager grants, and migration seeds.
     permission_name holds a Permission enum value (validated in the app layer,
     not the DB).
     """
@@ -21,7 +22,7 @@ class UserPermissionsEntity(Base):
 
     permission_name: Mapped[str] = mapped_column(String(64))
 
-    # 'admin' | 'system_internal' | 'migration'
+    # 'admin' | 'system_internal' | 'azure_manager' | 'migration'
     granted_source: Mapped[str] = mapped_column(String(32))
 
     granted_by: Mapped[int | None] = mapped_column(ForeignKey("users.user_id"))
