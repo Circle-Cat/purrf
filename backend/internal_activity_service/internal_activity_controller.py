@@ -237,7 +237,7 @@ class InternalActivityController:
 
     async def get_jira_brief(self, body: JiraBriefRequest):
         """Get Jira issue IDs in Redis by status."""
-        result = self.jira_analytics_service.get_issues_summary(
+        result = await self.jira_analytics_service.get_issues_summary(
             status_list=body.statusList,
             ldaps=body.ldaps,
             project_ids=body.projectIds,

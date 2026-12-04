@@ -22,6 +22,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         self.mock_calendar_service = Mock()
         self.mock_google_chat_service = Mock()
         self.mock_jira_service = Mock()
+        self.mock_jira_service.get_issues_summary = AsyncMock(return_value={})
         self.mock_code_service = Mock()
         self.mock_code_service.totals_by_ldap = AsyncMock(return_value={})
         # Neither end is a day of the range asked for, so a row that took
@@ -76,7 +77,8 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         }
 
         self.mock_jira_service.get_issues_summary.return_value = {
-            ldap_user: {"done": ["JIRA-1", "JIRA-2"]}
+            # The count can exceed the list, which holds only what Redis keeps.
+            ldap_user: {"done": ["JIRA-1", "JIRA-2"], "done_count": 6}
         }
 
         result = await self.service.get_summary(
@@ -93,7 +95,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
                 "meeting_hours": 4.5,
                 "cl_merged": 10,
                 "loc_merged": 500,
-                "jira_issue_done": 2,
+                "jira_issue_done": 6,
                 **SEPT_WEEKS,
             }
         ]
@@ -119,7 +121,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         self.mock_code_service.covered_days.assert_called_once_with(
             "2025-09-01", "2025-09-30"
         )
-        self.mock_jira_service.get_issues_summary.assert_called_once()
+        self.mock_jira_service.get_issues_summary.assert_awaited_once()
 
     async def test_get_summary_multiple_users(self):
         self.mock_ldap_service.get_ldaps_by_status_and_group.return_value = {
@@ -154,8 +156,8 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         }
 
         self.mock_jira_service.get_issues_summary.return_value = {
-            "alice": {"done": ["JIRA-1"]},
-            "bob": {"done": ["JIRA-2", "JIRA-3"]},
+            "alice": {"done": ["JIRA-1"], "done_count": 1},
+            "bob": {"done": ["JIRA-2", "JIRA-3"], "done_count": 2},
         }
 
         result = await self.service.get_summary(

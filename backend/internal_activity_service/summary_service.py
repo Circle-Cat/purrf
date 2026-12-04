@@ -50,8 +50,9 @@ class SummaryService:
     ) -> list:
         """Private method to fetch summary data for given LDAPs.
 
-        Code counts come from Postgres, which is read asynchronously, so they
-        are read before the cached computation rather than inside it. Each row
+        Code and finished Jira counts can come from Postgres, which is read
+        asynchronously, so they are read before the cached computation rather
+        than inside it. Each row
         also carries the days those counts cover, ``code_week_start`` and
         ``code_week_end``: the range itself when it is counted to the day,
         otherwise every whole week it touches.
@@ -68,6 +69,13 @@ class SummaryService:
         week_start, week_end = self.code_activity_service.covered_days(
             start_date, end_date
         )
+        jira_summary = await self.jira_analytics_service.get_issues_summary(
+            status_list=[JiraIssueStatus.DONE],
+            ldaps=ldaps,
+            project_ids=None,
+            start_date=start_date,
+            end_date=end_date,
+        )
         rows = self.activity_query_cache.get_or_compute(
             SUMMARY_QUERY,
             # One row per ldap, in the order given.
@@ -78,7 +86,7 @@ class SummaryService:
             ),
             end_dt,
             lambda: self._compute_summary_data(
-                ldaps, start_date, end_date, start_dt, end_dt, code_totals
+                ldaps, start_date, end_date, start_dt, end_dt, code_totals, jira_summary
             ),
         )
         return [
@@ -91,7 +99,14 @@ class SummaryService:
         ]
 
     def _compute_summary_data(
-        self, ldaps: list[str], start_date, end_date, start_dt, end_dt, code_totals
+        self,
+        ldaps: list[str],
+        start_date,
+        end_date,
+        start_dt,
+        end_dt,
+        code_totals,
+        jira_summary,
     ) -> list:
         """Uncached body of _search_summary_data."""
         ms_chat_data = self.microsoft_chat_analytics_service.count_microsoft_chat_messages_in_date_range(
@@ -118,14 +133,6 @@ class SummaryService:
             )
         )
 
-        jira_summary = self.jira_analytics_service.get_issues_summary(
-            status_list=[JiraIssueStatus.DONE],
-            ldaps=ldaps,
-            project_ids=None,
-            start_date=start_date,
-            end_date=end_date,
-        )
-
         summary_data = []
         for ldap_user in ldaps:
             ms_chat_count = ms_chat_data.get(ldap_user, 0)
@@ -150,8 +157,7 @@ class SummaryService:
             cl_merged = code.merged if code else 0
             loc_merged = code.loc_merged if code else 0
 
-            jira_done_issues = jira_summary.get(ldap_user, {}).get("done", [])
-            jira_done_count = len(jira_done_issues)
+            jira_done_count = jira_summary.get(ldap_user, {}).get("done_count", 0)
 
             summary_data.append({
                 "ldap": ldap_user,
