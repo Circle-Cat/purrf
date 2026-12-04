@@ -1,4 +1,5 @@
 import datetime
+from collections.abc import Iterable
 from decimal import Decimal
 
 from sqlalchemy import func, select, text
@@ -198,6 +199,31 @@ class LeaveRequestRepository:
             )
         )
         return list(result.scalars().all())
+
+    async def approvers_with_pending(
+        self, session: AsyncSession, approver_user_ids: Iterable[int]
+    ) -> set[int]:
+        """Which of these approvers still have a request waiting on them.
+
+        Args:
+            session: Active async session.
+            approver_user_ids: The approvers to check.
+
+        Returns:
+            The subset with at least one pending request.
+        """
+        ids = list(approver_user_ids)
+        if not ids:
+            return set()
+        result = await session.execute(
+            select(LeaveRequestEntity.approver_user_id)
+            .where(
+                LeaveRequestEntity.approver_user_id.in_(ids),
+                LeaveRequestEntity.status == LeaveRequestStatus.PENDING,
+            )
+            .distinct()
+        )
+        return set(result.scalars().all())
 
     async def list_for_approver(
         self,
