@@ -34,7 +34,6 @@ import BoardPage from "@/pages/Recruiting/board/BoardPage";
 import ApplicationDetailPage from "@/pages/Recruiting/applications/ApplicationDetailPage";
 import MyEvaluations from "@/pages/Recruiting/MyEvaluations";
 import Audit from "@/pages/Recruiting/audit/Audit";
-import LeaveApprovalsPage from "@/pages/Leave/ApprovalsPage";
 import BalanceHistoryPage from "@/pages/Leave/BalanceHistoryPage";
 import LeaveRequestsPage from "@/pages/Leave/RequestsPage";
 import LeaveAdminPage from "@/pages/Leave/AdminPage";
@@ -117,14 +116,14 @@ function App() {
                         path={ROUTE_PATHS.PERSONAL_DASHBOARD}
                         element={<PersonalDashboard />}
                       />
-                      {/* No permission gate: approving leave is not a
-                        permission -- the manager relationship comes from Azure
-                        and no role is built from it. The page shows only what
-                        was filed against the caller, so somebody who approves
-                        for nobody sees an empty page. */}
                       <Route
                         path={ROUTE_PATHS.LEAVE_APPROVALS}
-                        element={<LeaveApprovalsPage />}
+                        element={
+                          <Navigate
+                            to={ROUTE_PATHS.LEAVE_ADMIN_TAB("approvals")}
+                            replace
+                          />
+                        }
                       />
                       <Route
                         path={ROUTE_PATHS.LEAVE_BALANCE_HISTORY}
@@ -134,14 +133,16 @@ function App() {
                         path={ROUTE_PATHS.LEAVE_REQUESTS}
                         element={<LeaveRequestsPage />}
                       />
-                      {/* Unlike the employee-facing leave routes, entering
-                        the calendar is a real permission: it decides what
-                        every leave request in a year is measured against. */}
+                      {/* Either permission opens the page; each tab checks
+                        its own. */}
                       <Route
                         path={ROUTE_PATHS.LEAVE_ADMIN}
                         element={
                           <ProtectedRoute
-                            requiredPermissions={[PERMISSIONS.LEAVE_ADMIN]}
+                            requiredPermissions={[
+                              PERMISSIONS.LEAVE_ADMIN,
+                              PERMISSIONS.LEAVE_APPROVE,
+                            ]}
                           >
                             <LeaveAdminPage />
                           </ProtectedRoute>

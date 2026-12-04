@@ -20,6 +20,7 @@ export const PERMISSIONS = {
   RECRUITING_AUDIT_READ: "recruiting.audit.read",
   USER_ADMIN: "user.admin",
   LEAVE_ADMIN: "leave.admin",
+  LEAVE_APPROVE: "leave.approve",
   TRAINING_ADMIN_READ: "training.admin.read",
   TRAINING_ADMIN_WRITE: "training.admin.write",
   INQUIRIES_MANAGE: "inquiries.manage",

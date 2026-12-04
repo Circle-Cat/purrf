@@ -1,36 +1,23 @@
-import { Navigate } from "react-router-dom";
-
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import ApprovalRow from "@/pages/Leave/ApprovalsPage/components/ApprovalRow";
 import { useLeaveApprovals } from "@/pages/Leave/hooks/useLeaveApprovals";
-import { useLeaveEnabled } from "@/pages/Leave/hooks/useLeaveEnabled";
 import { LEAVE_CALENDAR_ZONE_LABEL } from "@/pages/Leave/utils/leaveDates";
-import { ROUTE_PATHS } from "@/constants/RoutePaths";
 
 /**
- * LeaveApprovalsPage
+ * LeaveApprovalsPanel
  *
- * The requests other people have filed against the signed-in user: what still
- * needs deciding, and what has already been settled.
+ * The Approvals tab of Leave management: the requests other people have filed
+ * against the signed-in user, what still needs deciding and what has already
+ * been settled.
  *
  * The settled half is not a nicety. Approval is the end of the line, so once a
  * manager has worked through their queue the only question they are left with
  * is "did I approve that", and this is the one place that answers it.
  *
- * Anyone signed in may open this page. It shows what was filed against them
- * and nothing else, so somebody who approves for nobody sees an empty page
- * rather than being refused -- there is no manager permission to check, and the
- * server decides ownership on every route.
- *
- * Behind the leave feature flag, and the address is covered as well as the entry
- * point: hiding the dashboard card alone would leave the page reachable by
- * anybody who typed its path.
- *
  * @returns {JSX.Element}
  */
-const LeaveApprovalsPage = () => {
-  const { isEnabled, isReady } = useLeaveEnabled();
+const LeaveApprovalsPanel = () => {
   const {
     pending,
     decided,
@@ -40,24 +27,13 @@ const LeaveApprovalsPage = () => {
     decideError,
     load,
     decide,
-  } = useLeaveApprovals({ enabled: isEnabled });
-
-  if (!isReady) {
-    return <p className="text-sm text-muted-foreground">Loading…</p>;
-  }
-
-  if (!isEnabled) {
-    return <Navigate to={ROUTE_PATHS.PERSONAL_DASHBOARD} replace />;
-  }
+  } = useLeaveApprovals();
 
   return (
     <div className="space-y-5">
-      <div className="flex items-baseline justify-between gap-4">
-        <h2 className="m-0 text-lg font-medium">Leave Approvals</h2>
-        <span className="text-sm text-muted-foreground">
-          {LEAVE_CALENDAR_ZONE_LABEL}
-        </span>
-      </div>
+      <p className="m-0 text-sm text-muted-foreground">
+        {LEAVE_CALENDAR_ZONE_LABEL}
+      </p>
 
       {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
 
@@ -130,4 +106,4 @@ const LeaveApprovalsPage = () => {
   );
 };
 
-export default LeaveApprovalsPage;
+export default LeaveApprovalsPanel;

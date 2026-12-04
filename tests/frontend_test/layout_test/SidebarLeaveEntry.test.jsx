@@ -21,7 +21,7 @@ const renderSidebar = () =>
     </MemoryRouter>,
   );
 
-describe("Sidebar leave administration entry", () => {
+describe("Sidebar leave management entry", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useAuth.mockReturnValue({ permissions: [PERMISSIONS.LEAVE_ADMIN] });
@@ -31,7 +31,15 @@ describe("Sidebar leave administration entry", () => {
   it("is shown to somebody who administers leave", () => {
     renderSidebar();
 
-    expect(screen.getByText("Leave Administration")).toBeInTheDocument();
+    expect(screen.getByText("Leave Management")).toBeInTheDocument();
+  });
+
+  it("is shown to somebody who approves leave", () => {
+    useAuth.mockReturnValue({ permissions: [PERMISSIONS.LEAVE_APPROVE] });
+
+    renderSidebar();
+
+    expect(screen.getByText("Leave Management")).toBeInTheDocument();
   });
 
   it("is hidden while the feature is switched off", () => {
@@ -41,7 +49,7 @@ describe("Sidebar leave administration entry", () => {
 
     renderSidebar();
 
-    expect(screen.queryByText("Leave Administration")).not.toBeInTheDocument();
+    expect(screen.queryByText("Leave Management")).not.toBeInTheDocument();
   });
 
   it("is hidden from somebody without the permission", () => {
@@ -49,13 +57,12 @@ describe("Sidebar leave administration entry", () => {
 
     renderSidebar();
 
-    expect(screen.queryByText("Leave Administration")).not.toBeInTheDocument();
+    expect(screen.queryByText("Leave Management")).not.toBeInTheDocument();
   });
 
   it("keeps the employee-facing leave screens out of the sidebar", () => {
-    // Whether leave applies to somebody is not a permission, and this sidebar
-    // is driven entirely by permissions -- so those entries live on the
-    // dashboard instead.
+    // Whether leave applies to somebody is not a permission, so those entries
+    // live on the dashboard.
     renderSidebar();
 
     expect(screen.queryByText("Time off")).not.toBeInTheDocument();
