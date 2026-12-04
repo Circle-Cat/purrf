@@ -360,6 +360,19 @@ variable "github_app_private_key" {
   }
 }
 
+variable "linear_client_id" {
+  description = "Client ID of the Linear OAuth app that reads finished tasks. Empty, or linear_client_secret empty, leaves Linear sync off."
+  type        = string
+  default     = ""
+}
+
+variable "linear_client_secret" {
+  description = "That app's client secret."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 variable "alerting" {
   description = "Where Cloud Monitoring alerts go: a mailbox, and the ID of a Google Chat space that has the Google Cloud Monitoring app installed (empty: email only). Null creates no alerting at all. Policies are made in the GCP project and, for the backend's pods and logs, in k8s_project_id."
   type = object({

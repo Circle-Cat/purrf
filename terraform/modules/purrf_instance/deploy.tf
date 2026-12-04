@@ -91,6 +91,12 @@ resource "kubernetes_secret" "purrf_app" {
     GITHUB_APP_INSTALLATION_ID = var.github_app_installation_id
     GITHUB_APP_PRIVATE_KEY     = var.github_app_private_key
 
+    # Linear OAuth app for finished-task counts, read with the client
+    # credentials grant. The backend leaves Linear sync off when either is
+    # empty.
+    LINEAR_CLIENT_ID     = var.linear_client_id
+    LINEAR_CLIENT_SECRET = var.linear_client_secret
+
     # Where notification messages are published. The full
     # projects/<project>/topics/<topic> path, not the bare name, because that
     # is what the publisher takes. The backend refuses to start without it, so
