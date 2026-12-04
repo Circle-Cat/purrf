@@ -1,0 +1,45 @@
+import unittest
+from datetime import date, datetime, timezone
+
+from backend.common.activity_window import (
+    ActivityRange,
+    resolve_range,
+    whole_weeks,
+    window_start,
+)
+
+UTC = timezone.utc
+# A Friday; its week starts Monday Nov 30, and the window 11 weeks before that.
+TODAY = date(2026, 12, 4)
+WINDOW_START = date(2026, 9, 14)
+
+
+class TestActivityWindow(unittest.TestCase):
+    def test_window_starts_on_the_monday_eleven_weeks_before_this_one(self):
+        self.assertEqual(window_start(TODAY), WINDOW_START)
+        self.assertEqual(window_start(date(2026, 11, 30)), WINDOW_START)
+        self.assertEqual(window_start(date(2026, 12, 7)), date(2026, 9, 21))
+
+    def test_range_starting_inside_the_window_is_exact(self):
+        r = resolve_range(WINDOW_START, date(2026, 10, 1), TODAY)
+
+        self.assertEqual(r, ActivityRange(WINDOW_START, date(2026, 10, 1), True))
+        self.assertEqual(r.start, datetime(2026, 9, 14, tzinfo=UTC))
+        self.assertEqual(r.end, datetime(2026, 10, 1, 23, 59, 59, 999999, tzinfo=UTC))
+
+    def test_range_starting_before_the_window_is_whole_weeks(self):
+        r = resolve_range(date(2026, 9, 13), date(2026, 10, 1), TODAY)
+
+        self.assertEqual(r, ActivityRange(date(2026, 9, 7), date(2026, 10, 4), False))
+        self.assertEqual(r.first_week, date(2026, 9, 7))
+        self.assertEqual(r.last_week, date(2026, 9, 28))
+
+    def test_whole_weeks_of_whole_weeks_are_the_same_days(self):
+        self.assertEqual(
+            whole_weeks(date(2026, 6, 1), date(2026, 6, 14)),
+            ActivityRange(date(2026, 6, 1), date(2026, 6, 14), False),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
