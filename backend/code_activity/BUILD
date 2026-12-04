@@ -48,7 +48,9 @@ py_library(
     name = "code_activity_service",
     srcs = ["code_activity_service.py"],
     deps = [
+        ":github_events",
         ":github_sync_service",
+        "//backend/common:activity_window",
         "//backend/repository:repositories",
     ],
 )
