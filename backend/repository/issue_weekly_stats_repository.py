@@ -127,7 +127,8 @@ class IssueWeeklyStatsRepository:
         An ldap stands for the user whose confirmed company address it names,
         and every row that user holds counts, whichever source and address it
         came from. A Jira row under this ldap counts too when it names no
-        user, so a leaver without a Purrf account keeps their history.
+        user, so a leaver without a Purrf account keeps their history; so does
+        a Linear row under the ldap's company address.
 
         Args:
             session (AsyncSession): The active async database session.
@@ -140,6 +141,8 @@ class IssueWeeklyStatsRepository:
             dict[str, IssueTotals]: Per ldap with any counts; ldaps with none
             are absent.
         """
+        # A repeated ldap would join every row twice.
+        ldaps = list(dict.fromkeys(ldaps))
         if not ldaps:
             return {}
         wanted = (
@@ -169,9 +172,18 @@ class IssueWeeklyStatsRepository:
                 or_(
                     view.user_id == owner.c.user_id,
                     and_(
-                        view.source == JIRA_SOURCE,
                         view.user_id.is_(None),
-                        func.lower(view.account) == func.lower(owner.c.ldap),
+                        or_(
+                            and_(
+                                view.source == JIRA_SOURCE,
+                                func.lower(view.account) == func.lower(owner.c.ldap),
+                            ),
+                            and_(
+                                view.source == LINEAR_SOURCE,
+                                func.lower(view.account)
+                                == func.lower(owner.c.ldap) + INTERNAL_DOMAIN,
+                            ),
+                        ),
                     ),
                 ),
             )

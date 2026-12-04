@@ -91,11 +91,13 @@ class TestIssueWeeklyStatsRepository(BaseRepositoryTestLib):
                 otp_confirmed=False,
                 is_primary=False,
             ),
+            # Confirmed, but not a company address, so the ldap still names
+            # no one.
             UserEmailsEntity(
                 user_id=self.unconfirmed.user_id,
                 email="unconfirmed.home@example.com",
-                otp_confirmed=False,
-                is_primary=False,
+                otp_confirmed=True,
+                is_primary=True,
             ),
         ])
 
@@ -173,12 +175,15 @@ class TestIssueWeeklyStatsRepository(BaseRepositoryTestLib):
             _row(JIRA_SOURCE, "alice", PURRF, WEEK_1, 4, 5.0),
             # Linear by a confirmed personal address, in another case.
             _row(LINEAR_SOURCE, "alice.home@example.com", LINEAR_TEAM, WEEK_2, 6),
-            # Bob's second company address.
-            _row(JIRA_SOURCE, "robert", MATCHER, WEEK_1, 2, 3.0),
+            # Bob's second company address, in another case.
+            _row(JIRA_SOURCE, "Robert", MATCHER, WEEK_1, 2, 3.0),
             _row(JIRA_SOURCE, "bob", PURRF, WEEK_2, 1, 0.5),
-            # A leaver with no Purrf account keeps their Jira history.
-            _row(JIRA_SOURCE, "carol", PURRF, WEEK_1, 7, 8.0),
-            # Unconfirmed addresses name nobody.
+            # A leaver with no Purrf account keeps their history, under any
+            # case.
+            _row(JIRA_SOURCE, "Carol", PURRF, WEEK_1, 7, 8.0),
+            _row(LINEAR_SOURCE, "Carol@circlecat.org", LINEAR_TEAM, WEEK_2, 12),
+            # An unconfirmed company address names nobody, so the user's rows
+            # under other addresses are not this ldap's.
             _row(JIRA_SOURCE, "unconfirmed", PURRF, WEEK_1, 9, 9.0),
             _row(
                 LINEAR_SOURCE, "unconfirmed.home@example.com", LINEAR_TEAM, WEEK_1, 11
@@ -190,7 +195,8 @@ class TestIssueWeeklyStatsRepository(BaseRepositoryTestLib):
         async with self.session_maker() as session:
             totals = await self.repo.totals_by_ldap(
                 session,
-                ["alice", "bob", "carol", "unconfirmed", "nobody"],
+                # A repeated ldap counts once.
+                ["alice", "bob", "carol", "unconfirmed", "nobody", "alice"],
                 WEEK_1,
                 WEEK_2,
             )
@@ -200,7 +206,7 @@ class TestIssueWeeklyStatsRepository(BaseRepositoryTestLib):
             {
                 "alice": IssueTotals(10, 5.0),
                 "bob": IssueTotals(3, 3.5),
-                "carol": IssueTotals(7, 8.0),
+                "carol": IssueTotals(19, 8.0),
                 # Only the Jira row under this very ldap, as for a leaver.
                 "unconfirmed": IssueTotals(9, 9.0),
             },
