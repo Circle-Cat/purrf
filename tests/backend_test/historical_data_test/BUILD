@@ -54,6 +54,17 @@ py_test(
 )
 
 py_test(
+    name = "jira_weekly_counter_test",
+    srcs = ["jira_weekly_counter_test.py"],
+    deps = [
+        "//backend/common:constants",
+        "//backend/historical_data:jira_weekly_counter",
+        "//backend/repository:repositories",
+        "//tests/backend_test/code_activity_test:fake_redis",
+    ],
+)
+
+py_test(
     name = "jira_history_sync_service_test",
     srcs = ["jira_history_sync_service_test.py"],
     deps = [
