@@ -229,6 +229,7 @@ py_library(
         ":leave_request_service",
         "//backend/common:api_endpoints",
         "//backend/common:fast_api_response_wrapper",
+        "//backend/common:permissions",
         "//backend/dto",
         "//backend/utils:permission_decorators",
         "@pypi//fastapi",

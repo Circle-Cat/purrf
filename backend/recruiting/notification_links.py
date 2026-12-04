@@ -91,6 +91,10 @@ def _path(base: str, **params) -> str:
     return f"{base}?{query}" if query else base
 
 
+# The Approvals tab of Leave management.
+_LEAVE_APPROVALS = _path("/leave/admin", tab="approvals")
+
+
 def _application_page(application_id) -> str:
     return f"/recruiting/applications/{application_id}"
 
@@ -243,7 +247,7 @@ class NotificationLinks:
     async def _leave_approvals(self, event: EventEntity) -> str:
         """The manager's approvals: a filed request waits there, and sick
         leave approved on submission is listed under Decided."""
-        return "/leave/approvals"
+        return _LEAVE_APPROVALS
 
     async def _leave_balance_history(self, event: EventEntity) -> str:
         """The employee's own balance history, where the adjustment is a
@@ -257,7 +261,7 @@ class NotificationLinks:
         leave = await _leave_requests.get_by_id(self.session, event.subject_id)
         if leave is not None and leave.user_id == self.user_id:
             return "/leave/requests"
-        return "/leave/approvals"
+        return _LEAVE_APPROVALS
 
     async def _mentorship_approval(
         self, event: EventEntity, review: bool

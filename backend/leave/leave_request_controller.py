@@ -9,6 +9,7 @@ from backend.common.api_endpoints import (
     LEAVE_REQUESTS_PREVIEW_ENDPOINT,
 )
 from backend.common.fast_api_response_wrapper import api_response
+from backend.common.permissions import Permission
 from backend.dto.leave_coverage_dto import LeaveCoverageDto
 from backend.dto.leave_request_dto import LeaveDecisionDto, LeaveRequestSubmitDto
 from backend.dto.user_context_dto import UserContextDto
@@ -19,13 +20,13 @@ from fastapi import APIRouter
 class LeaveRequestController:
     """Requests: filing, taking back, and deciding.
 
-    Every route is open to any signed-in employee, and none carries a
-    permission. Leave is not an administered feature -- everybody files their
-    own and managers decide for their own reports -- so a permission here would
-    have to be granted to every employee, which is the same as not having one.
-    Who may act on which request is decided by ownership inside the service:
-    only the person who filed it may take it back, and only the approver it was
-    filed against may decide it.
+    Filing, previewing and taking back are open to any signed-in employee:
+    everybody files their own, so a permission would have to be granted to
+    everyone. Reading and deciding approvals needs LEAVE_APPROVE, which the
+    employment sync keeps on the Azure managers. Either way, who may act on
+    which request is decided by ownership inside the service: only the person
+    who filed it may take it back, and only the approver it was filed against
+    may decide it.
 
     The acting user always comes from the token, never from the body. A user id
     in a payload would let anybody file leave against somebody else's balance.
@@ -72,7 +73,9 @@ class LeaveRequestController:
         )
         self.router.add_api_route(
             LEAVE_REQUESTS_APPROVALS_ENDPOINT,
-            endpoint=authenticate()(self.list_approvals),
+            endpoint=authenticate(permissions=[Permission.LEAVE_APPROVE])(
+                self.list_approvals
+            ),
             methods=["GET"],
             response_model=None,
         )
@@ -84,7 +87,7 @@ class LeaveRequestController:
         )
         self.router.add_api_route(
             LEAVE_REQUEST_DECISION_ENDPOINT,
-            endpoint=authenticate()(self.decide),
+            endpoint=authenticate(permissions=[Permission.LEAVE_APPROVE])(self.decide),
             methods=["POST"],
             response_model=None,
         )
@@ -149,9 +152,7 @@ class LeaveRequestController:
     async def list_approvals(self, current_user: UserContextDto):
         """Return every request ever filed against the signed-in employee.
 
-        Decided ones included: an empty list is the only thing that says
-        somebody does not approve for anybody, so the callers that decide
-        whether to offer an approvals view at all read it off this.
+        Decided ones included, so an approver can see what they settled.
         """
         async with self.database.session() as session:
             requests = await self.leave_request_service.list_for_approver(
