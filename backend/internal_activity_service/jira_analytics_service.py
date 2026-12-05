@@ -16,7 +16,7 @@ from itertools import product
 from collections import defaultdict
 
 from backend.common.activity_window import resolve_range
-from backend.common.linear_client import NO_PROJECT
+from backend.common.linear_client import is_linear_project
 from backend.repository.issue_weekly_stats_repository import IssueTotals
 
 
@@ -176,9 +176,8 @@ class JiraAnalyticsService:
             linear_projects = None
             project_ids = list(self.get_all_jira_projects())
         else:
-            linear_ids = self.linear_issues.project_names().keys() | {NO_PROJECT}
-            linear_projects = [p for p in weekly_projects if p in linear_ids]
-            project_ids = [p for p in weekly_projects if p not in linear_ids]
+            linear_projects = [p for p in weekly_projects if is_linear_project(p)]
+            project_ids = [p for p in weekly_projects if not is_linear_project(p)]
 
         cache = self.activity_query_cache
         summary = cache.get_or_compute(

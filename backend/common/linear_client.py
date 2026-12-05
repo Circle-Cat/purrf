@@ -1,6 +1,7 @@
 import os
 import threading
 import time
+import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
@@ -30,6 +31,18 @@ TODO_STATES = ("unstarted", "backlog")
 # Stands for the project of an issue that belongs to none. Linear's project
 # ids are UUIDs and Jira's are numbers, so it cannot name a real project.
 NO_PROJECT = "linear-no-project"
+
+
+def is_linear_project(project_id: str) -> bool:
+    """Whether a project id is Linear's: a UUID, or NO_PROJECT."""
+    if project_id == NO_PROJECT:
+        return True
+    try:
+        uuid.UUID(project_id)
+    except ValueError:
+        return False
+    return True
+
 
 _ISSUE_FIELDS = """
   identifier title url completedAt trashed

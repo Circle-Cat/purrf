@@ -10,6 +10,7 @@ from backend.common.linear_client import (
     LINEAR_TOKEN_URL,
     NO_PROJECT,
     LinearClient,
+    is_linear_project,
     LinearIssue,
 )
 
@@ -317,6 +318,18 @@ class TestLinearClient(unittest.TestCase):
 
         with self.assertRaises(requests.HTTPError):
             list(self.client.list_open())
+
+
+class TestIsLinearProject(unittest.TestCase):
+    def test_linear_projects_are_uuids_or_no_project(self):
+        for project_id, expected in (
+            ("4f2c9a1e-7b3d-4c8e-9a21-5d6f0b8c3e17", True),
+            (NO_PROJECT, True),
+            ("10100", False),
+            ("", False),
+        ):
+            with self.subTest(project_id=project_id):
+                self.assertEqual(is_linear_project(project_id), expected)
 
 
 if __name__ == "__main__":
