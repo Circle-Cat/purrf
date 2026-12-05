@@ -72,6 +72,13 @@ class TestIssueWeeklyStatsRepository(BaseRepositoryTestLib):
                 otp_confirmed=True,
                 is_primary=False,
             ),
+            # Alice's, but never confirmed: counts for no one.
+            UserEmailsEntity(
+                user_id=self.alice.user_id,
+                email="alice.old@example.com",
+                otp_confirmed=False,
+                is_primary=False,
+            ),
             UserEmailsEntity(
                 user_id=self.bob.user_id,
                 email="bob@circlecat.org",
@@ -235,6 +242,69 @@ class TestIssueWeeklyStatsRepository(BaseRepositoryTestLib):
             self.assertEqual(
                 await self.repo.totals_by_ldap(session, [], WEEK_1, WEEK_2), {}
             )
+
+    async def test_linear_accounts_are_the_users_confirmed_addresses(self):
+        async with self.session_maker() as session:
+            accounts = await self.repo.linear_accounts_by_ldap(
+                session, ["alice", "Bob", "robert", "unconfirmed", "left"]
+            )
+
+        self.assertEqual(
+            accounts,
+            {
+                "alice": {"alice@circlecat.org", "alice.home@example.com"},
+                "Bob": {"bob@circlecat.org", "robert@circlecat.org"},
+                # Bob's other company address names the same user.
+                "robert": {"bob@circlecat.org", "robert@circlecat.org"},
+                # Not confirmed, or no account at all: the company address
+                # alone, as for a leaver.
+                "unconfirmed": {"unconfirmed@circlecat.org"},
+                "left": {"left@circlecat.org"},
+            },
+        )
+
+    async def test_linear_accounts_of_ldaps_differing_in_case_are_both_kept(self):
+        async with self.session_maker() as session:
+            accounts = await self.repo.linear_accounts_by_ldap(
+                session, ["alice", "ALICE"]
+            )
+
+        self.assertEqual(accounts["alice"], accounts["ALICE"])
+        self.assertIn("alice.home@example.com", accounts["ALICE"])
+
+    async def test_linear_accounts_of_no_one_read_nothing(self):
+        async with self.session_maker() as session:
+            self.assertEqual(await self.repo.linear_accounts_by_ldap(session, []), {})
+
+    async def test_linear_accounts_count_the_rows_totals_add_up(self):
+        """The two reads must agree on whose Linear rows are whose."""
+        await self.insert_entities([
+            _row(LINEAR_SOURCE, "alice.home@example.com", LINEAR_PROJECT, WEEK_1, 2),
+            _row(LINEAR_SOURCE, "alice.old@example.com", LINEAR_PROJECT, WEEK_1, 11),
+            _row(LINEAR_SOURCE, "robert@circlecat.org", LINEAR_PROJECT, WEEK_1, 3),
+            _row(LINEAR_SOURCE, "left@circlecat.org", LINEAR_PROJECT, WEEK_1, 5),
+            _row(
+                LINEAR_SOURCE, "unconfirmed.home@example.com", LINEAR_PROJECT, WEEK_1, 7
+            ),
+        ])
+        ldaps = ["alice", "bob", "left", "unconfirmed"]
+
+        async with self.session_maker() as session:
+            totals = await self.repo.totals_by_ldap(session, ldaps, WEEK_1, WEEK_1)
+            accounts = await self.repo.linear_accounts_by_ldap(session, ldaps)
+            rows = dict(
+                (
+                    await session.execute(
+                        select(
+                            IssueWeeklyStatsEntity.account, IssueWeeklyStatsEntity.done
+                        ).where(IssueWeeklyStatsEntity.source == LINEAR_SOURCE)
+                    )
+                ).all()
+            )
+
+        for ldap in ldaps:
+            from_accounts = sum(rows.get(a, 0) for a in accounts[ldap])
+            self.assertEqual(from_accounts, totals.get(ldap, IssueTotals()).done, ldap)
 
 
 if __name__ == "__main__":
