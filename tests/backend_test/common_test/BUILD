@@ -141,6 +141,15 @@ py_test(
 )
 
 py_test(
+    name = "linear_client_test",
+    srcs = ["linear_client_test.py"],
+    deps = [
+        "//backend/common:linear_client",
+        "@pypi//requests",
+    ],
+)
+
+py_test(
     name = "github_client_test",
     srcs = ["github_client_test.py"],
     deps = [
