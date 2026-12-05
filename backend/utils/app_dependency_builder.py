@@ -172,6 +172,9 @@ from backend.code_activity.github_identity_service import GitHubIdentityService
 from backend.code_activity.github_sync_controller import GitHubSyncController
 from backend.code_activity.github_sync_service import GitHubSyncService
 from backend.common.github_client import GitHubClient
+from backend.common.linear_client import LinearClient
+from backend.historical_data.linear_sync_controller import LinearSyncController
+from backend.historical_data.linear_sync_service import LinearSyncService
 from backend.repository.code_weekly_stats_repository import (
     CodeWeeklyStatsRepository,
 )
@@ -409,6 +412,12 @@ class AppDependencyBuilder:
         except ValueError as error:
             self.logger.warning("GitHub disabled: %s", error)
             self.github_client = None
+        # Likewise for Linear.
+        try:
+            self.linear_client = LinearClient(logger=self.logger)
+        except ValueError as error:
+            self.logger.warning("Linear disabled: %s", error)
+            self.linear_client = None
         self.redis_client = RedisClient(
             logger=self.logger,
             retry_utils=self.retry_utils,
@@ -1526,6 +1535,17 @@ class AppDependencyBuilder:
             database=self.database,
             activity_query_cache=self.activity_query_cache,
         )
+        self.linear_sync_service = LinearSyncService(
+            logger=self.logger,
+            linear_client=self.linear_client,
+            redis_client=self.redis_client,
+            issue_weekly_stats_repository=self.issue_weekly_stats_repository,
+        )
+        self.linear_sync_controller = LinearSyncController(
+            linear_sync_service=self.linear_sync_service,
+            database=self.database,
+            activity_query_cache=self.activity_query_cache,
+        )
         self.training_course_service = TrainingCourseService(
             logger=self.logger,
             training_course_repository=self.training_course_repository,
@@ -1674,6 +1694,7 @@ class AppDependencyBuilder:
             training_content_host=self.training_content_host,
             leave_job_controller=self.leave_job_controller,
             github_sync_controller=self.github_sync_controller,
+            linear_sync_controller=self.linear_sync_controller,
             code_activity_controller=self.code_activity_controller,
             leave_request_controller=self.leave_request_controller,
             leave_calendar_controller=self.leave_calendar_controller,
