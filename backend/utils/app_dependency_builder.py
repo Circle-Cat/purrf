@@ -62,6 +62,10 @@ from backend.historical_data.microsoft_chat_history_sync_service import (
     MicrosoftChatHistorySyncService,
 )
 from backend.historical_data.jira_history_sync_service import JiraHistorySyncService
+from backend.historical_data.jira_weekly_counter import JiraWeeklyCounter
+from backend.repository.issue_weekly_stats_repository import (
+    IssueWeeklyStatsRepository,
+)
 from backend.service.jira_search_service import JiraSearchService
 from backend.internal_activity_service.google_chat_analytics_service import (
     GoogleChatAnalyticsService,
@@ -573,6 +577,12 @@ class AppDependencyBuilder:
             date_time_util=self.date_time_util,
             retry_utils=self.retry_utils,
         )
+        self.jira_weekly_counter = JiraWeeklyCounter(
+            logger=self.logger,
+            redis_client=self.redis_client,
+            issue_weekly_stats_repository=IssueWeeklyStatsRepository(),
+            date_time_util=self.date_time_util,
+        )
         self.ldap_service = LdapService(
             logger=self.logger,
             redis_client=self.redis_client,
@@ -604,6 +614,8 @@ class AppDependencyBuilder:
             google_chat_history_sync_service=self.google_chat_history_sync_service,
             employment_sync_service=self.employment_sync_service,
             activity_query_cache=self.activity_query_cache,
+            jira_weekly_counter=self.jira_weekly_counter,
+            database=self.database,
         )
         self.microsoft_chat_analytics_service = MicrosoftChatAnalyticsService(
             logger=self.logger,

@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+from contextlib import asynccontextmanager
 from unittest.mock import MagicMock, AsyncMock, patch
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
@@ -47,6 +48,19 @@ class TestHistoricalController(unittest.TestCase):
         self.mock_google_chat_service = MagicMock()
         self.mock_employment_sync_service = AsyncMock()
         self.mock_activity_query_cache = MagicMock()
+        self.mock_jira_weekly_counter = MagicMock()
+        self.weekly_report = {"weeks": 12, "rows": 7, "first_run": False}
+        self.mock_jira_weekly_counter.recount = AsyncMock(
+            return_value=self.weekly_report
+        )
+        self.mock_session = MagicMock()
+        self.mock_database = MagicMock()
+
+        @asynccontextmanager
+        async def session():
+            yield self.mock_session
+
+        self.mock_database.session = session
 
         # Initialize controller with mocked services
         self.controller = HistoricalController(
@@ -60,6 +74,8 @@ class TestHistoricalController(unittest.TestCase):
             google_chat_history_sync_service=self.mock_google_chat_service,
             employment_sync_service=self.mock_employment_sync_service,
             activity_query_cache=self.mock_activity_query_cache,
+            jira_weekly_counter=self.mock_jira_weekly_counter,
+            database=self.mock_database,
         )
 
         # Assemble FastAPI app. Instead of the real AuthMiddleware (whose
@@ -163,6 +179,38 @@ class TestHistoricalController(unittest.TestCase):
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.mock_jira_service.process_update_jira_issues.assert_called_once_with(hours)
+        self.mock_jira_weekly_counter.recount.assert_awaited_once_with(
+            self.mock_session
+        )
+        self.assertEqual(response.json()["data"]["weekly_counts"], self.weekly_report)
+
+    def test_backfill_jira_issues_recounts_the_weeks(self):
+        self._set_authenticated_user()
+        order = []
+        self.mock_jira_service.backfill_all_jira_issues.side_effect = (
+            lambda: order.append("backfill") or 0
+        )
+        self.mock_jira_weekly_counter.recount.side_effect = (
+            lambda session: order.append("recount") or self.weekly_report
+        )
+
+        response = self.client.post(JIRA_BACKFILL_ISSUES_ENDPOINT, headers=self.headers)
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(order, ["backfill", "recount"])
+
+    def test_failed_jira_update_does_not_recount(self):
+        self._set_authenticated_user()
+        self.mock_jira_service.process_update_jira_issues.side_effect = RuntimeError(
+            "Jira unreachable"
+        )
+
+        with self.assertRaises(RuntimeError):
+            self.client.post(
+                f"{JIRA_UPDATE_ISSUES_ENDPOINT}?hours=1", headers=self.headers
+            )
+
+        self.mock_jira_weekly_counter.recount.assert_not_awaited()
 
     def test_update_jira_issues_invalid_param(self):
         """Test Jira update endpoint with missing or invalid parameter (should return 400)."""
