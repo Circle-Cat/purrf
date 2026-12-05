@@ -35,6 +35,10 @@ class TestJiraAnalyticsService(IsolatedAsyncioTestCase):
         self.mock_database.session = session
         self.mock_weekly_repo = Mock()
         self.mock_weekly_repo.totals_by_ldap = AsyncMock(return_value={})
+        self.mock_weekly_repo.linear_accounts_by_ldap = AsyncMock(return_value={})
+        self.mock_linear = Mock()
+        self.mock_linear.done_counts.return_value = {}
+        self.mock_linear.current_open_counts.return_value = ({}, {})
 
         # Make retry util execute the function directly
         self.mock_retry_utils.get_retry_on_transient.side_effect = (
@@ -53,6 +57,7 @@ class TestJiraAnalyticsService(IsolatedAsyncioTestCase):
             activity_query_cache=ActivityQueryCache(logger=Mock()),
             database=self.mock_database,
             issue_weekly_stats_repository=self.mock_weekly_repo,
+            linear_issues=self.mock_linear,
             # The window then starts on Monday 2022-11-14, so January 2023
             # is counted to the day.
             today=lambda: date(2023, 2, 1),
@@ -586,6 +591,164 @@ class TestJiraAnalyticsService(IsolatedAsyncioTestCase):
 
         self.mock_weekly_repo.totals_by_ldap.assert_not_awaited()
         self.assertEqual(result["user1"]["todo"], ["issue-1"])
+
+    # Linear. Each user's addresses differ, so a count read for the wrong
+    # one shows up.
+    LINEAR_ACCOUNTS = {
+        "user1": {"user1@circlecat.org", "user1.home@example.com"},
+        "user2": {"user2@circlecat.org"},
+    }
+
+    @patch(
+        "backend.internal_activity_service.jira_analytics_service.JiraAnalyticsService.get_all_jira_projects",
+        return_value={"proj1": "Project 1"},
+    )
+    async def test_linear_issues_finished_inside_the_window_add_to_the_count(self, _):
+        first_pipeline = MagicMock()
+        story_point_pipeline = MagicMock()
+        self.mock_redis.pipeline.side_effect = [first_pipeline, story_point_pipeline]
+        first_pipeline.execute.return_value = [["done-1", "done-2"], []]
+        story_point_pipeline.execute.return_value = ["3", "5"]
+        self.mock_weekly_repo.linear_accounts_by_ldap.return_value = (
+            self.LINEAR_ACCOUNTS
+        )
+        self.mock_linear.done_counts.return_value = {
+            "user1@circlecat.org": 4,
+            "user1.home@example.com": 1,
+            "user2@circlecat.org": 6,
+        }
+
+        result = await self.jira_service.get_issues_summary(
+            status_list=[JiraIssueStatus.DONE],
+            ldaps=["user1", "user2"],
+            project_ids=None,
+            start_date="2023-01-01",
+            end_date="2023-01-31",
+        )
+
+        self.mock_weekly_repo.linear_accounts_by_ldap.assert_awaited_once_with(
+            self.mock_session, ["user1", "user2"]
+        )
+        emails, start, end = self.mock_linear.done_counts.call_args.args
+        self.assertEqual(
+            set(emails),
+            {"user1@circlecat.org", "user1.home@example.com", "user2@circlecat.org"},
+        )
+        self.assertEqual(start, datetime(2023, 1, 1, tzinfo=timezone.utc))
+        self.assertTrue(end.isoformat().startswith("2023-01-31T23:59:59"))
+        self.assertEqual(result["user1"]["done_count"], 7)
+        self.assertEqual(result["user2"]["done_count"], 6)
+        # Linear adds to the count only: no ids in the list, no story points.
+        self.assertEqual(result["user1"]["done"], ["done-1", "done-2"])
+        self.assertEqual(result["user1"]["done_story_points_total"], 8.0)
+        self.mock_linear.current_open_counts.assert_not_called()
+        self.assertEqual(result["user1"]["in_progress_count"], 0)
+
+    @patch(
+        "backend.internal_activity_service.jira_analytics_service.JiraAnalyticsService.get_all_jira_projects",
+        return_value={"proj1": "Project 1"},
+    )
+    async def test_linear_open_issues_add_to_the_current_counts(self, _):
+        mock_pipeline = MagicMock()
+        self.mock_redis.pipeline.return_value = mock_pipeline
+        # user1 in progress, user1 to do, user2 in progress, user2 to do.
+        mock_pipeline.execute.return_value = [{"j-1"}, {"j-2", "j-3"}, set(), set()]
+        self.mock_weekly_repo.linear_accounts_by_ldap.return_value = (
+            self.LINEAR_ACCOUNTS
+        )
+        self.mock_linear.current_open_counts.return_value = (
+            {"user1.home@example.com": 2, "user2@circlecat.org": 1},
+            {"user1@circlecat.org": 5},
+        )
+
+        result = await self.jira_service.get_issues_summary(
+            status_list=[JiraIssueStatus.IN_PROGRESS, JiraIssueStatus.TODO],
+            ldaps=["user1", "user2"],
+            project_ids=None,
+            start_date="2023-01-01",
+            end_date="2023-01-31",
+        )
+
+        self.assertEqual(result["user1"]["in_progress_count"], 3)
+        self.assertEqual(result["user1"]["todo_count"], 7)
+        self.assertEqual(result["user2"]["in_progress_count"], 1)
+        self.assertEqual(result["user2"]["todo_count"], 0)
+        self.assertEqual(result["user1"]["in_progress"], ["j-1"])
+        self.mock_linear.done_counts.assert_not_called()
+
+    @patch(
+        "backend.internal_activity_service.jira_analytics_service.JiraAnalyticsService.get_all_jira_projects",
+        return_value={"proj1": "Project 1"},
+    )
+    async def test_a_status_not_asked_for_counts_no_linear_issues(self, _):
+        mock_pipeline = MagicMock()
+        self.mock_redis.pipeline.return_value = mock_pipeline
+        mock_pipeline.execute.return_value = [{"j-1"}]
+        self.mock_weekly_repo.linear_accounts_by_ldap.return_value = {
+            "user1": {"user1@circlecat.org"}
+        }
+        self.mock_linear.current_open_counts.return_value = (
+            {"user1@circlecat.org": 2},
+            {"user1@circlecat.org": 5},
+        )
+
+        result = await self.jira_service.get_issues_summary(
+            status_list=[JiraIssueStatus.IN_PROGRESS],
+            ldaps=["user1"],
+            project_ids=None,
+            start_date="2023-01-01",
+            end_date="2023-01-31",
+        )
+
+        self.assertEqual(result["user1"]["in_progress_count"], 3)
+        self.assertEqual(result["user1"]["todo_count"], 0)
+
+    async def test_asking_for_projects_leaves_linear_out(self):
+        mock_pipeline = MagicMock()
+        self.mock_redis.pipeline.return_value = mock_pipeline
+        mock_pipeline.execute.return_value = [{"j-1"}]
+
+        result = await self.jira_service.get_issues_summary(
+            status_list=[JiraIssueStatus.IN_PROGRESS],
+            ldaps=["user1"],
+            project_ids=["proj1"],
+            start_date="2023-01-01",
+            end_date="2023-01-31",
+        )
+
+        self.mock_weekly_repo.linear_accounts_by_ldap.assert_not_awaited()
+        self.mock_linear.current_open_counts.assert_not_called()
+        self.mock_linear.done_counts.assert_not_called()
+        self.assertEqual(result["user1"]["in_progress_count"], 1)
+
+    @patch(
+        "backend.internal_activity_service.jira_analytics_service.JiraAnalyticsService.get_all_jira_projects",
+        return_value={"proj1": "Project 1"},
+    )
+    async def test_whole_weeks_take_linear_from_the_totals_alone(self, _):
+        self.mock_date_time_util.get_start_end_timestamps.return_value = (
+            datetime(2022, 10, 5, tzinfo=timezone.utc),
+            datetime(2023, 1, 31, tzinfo=timezone.utc),
+        )
+        first_pipeline = MagicMock()
+        self.mock_redis.pipeline.side_effect = [first_pipeline, MagicMock()]
+        first_pipeline.execute.return_value = [[]]
+        # The totals add up Jira and Linear rows together.
+        self.mock_weekly_repo.totals_by_ldap.return_value = {
+            "user1": IssueTotals(done=9, done_points=2.0)
+        }
+
+        result = await self.jira_service.get_issues_summary(
+            status_list=[JiraIssueStatus.DONE],
+            ldaps=["user1"],
+            project_ids=None,
+            start_date="2022-10-05",
+            end_date="2023-01-31",
+        )
+
+        self.assertEqual(result["user1"]["done_count"], 9)
+        self.mock_linear.done_counts.assert_not_called()
+        self.mock_weekly_repo.linear_accounts_by_ldap.assert_not_awaited()
 
 
 if __name__ == "__main__":

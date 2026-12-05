@@ -173,6 +173,7 @@ from backend.code_activity.github_sync_controller import GitHubSyncController
 from backend.code_activity.github_sync_service import GitHubSyncService
 from backend.common.github_client import GitHubClient
 from backend.common.linear_client import LinearClient
+from backend.historical_data.linear_issues import LinearIssues
 from backend.historical_data.linear_sync_controller import LinearSyncController
 from backend.historical_data.linear_sync_service import LinearSyncService
 from backend.repository.code_weekly_stats_repository import (
@@ -652,6 +653,7 @@ class AppDependencyBuilder:
             activity_query_cache=self.activity_query_cache,
             database=self.database,
             issue_weekly_stats_repository=self.issue_weekly_stats_repository,
+            linear_issues=LinearIssues(self.redis_client),
         )
         self.google_calendar_analytics_service = GoogleCalendarAnalyticsService(
             logger=self.logger,

@@ -93,3 +93,12 @@ py_test(
         "//backend/historical_data:linear_sync_controller",
     ],
 )
+
+py_test(
+    name = "linear_issues_test",
+    srcs = ["linear_issues_test.py"],
+    deps = [
+        "//backend/historical_data:linear_issues",
+        "//tests/backend_test/code_activity_test:fake_redis",
+    ],
+)

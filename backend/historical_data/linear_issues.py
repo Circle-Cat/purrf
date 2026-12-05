@@ -91,7 +91,7 @@ def open_counts(issues: Iterable[LinearIssue]) -> tuple[dict[str, int], dict[str
 
 
 class LinearIssues:
-    """Rebuilds the Linear issue sets and counts in Redis."""
+    """Reads and rebuilds the Linear issue sets and counts in Redis."""
 
     def __init__(self, redis_client):
         """
@@ -166,3 +166,55 @@ class LinearIssues:
         """
         if projects:
             self.redis_client.hset(PROJECTS_KEY, mapping=projects)
+
+    def done_counts(
+        self, emails: Iterable[str], start: datetime, end: datetime
+    ) -> dict[str, int]:
+        """How many issues each address finished between two moments, both
+        included.
+
+        Only moments inside the window the sets were built for are counted;
+        an address with no set, or no Linear sync yet, counts 0.
+
+        Args:
+            emails: Assignee addresses, lowercase.
+            start: First moment counted.
+            end: Last moment counted.
+
+        Returns:
+            dict[str, int]: Per address given.
+        """
+        emails = list(dict.fromkeys(emails))
+        if not emails:
+            return {}
+        pipe = self.redis_client.pipeline(transaction=False)
+        for email in emails:
+            pipe.zcount(
+                DONE_KEY.format(email=email), start.timestamp(), end.timestamp()
+            )
+        return dict(zip(emails, pipe.execute()))
+
+    def current_open_counts(
+        self, emails: Iterable[str]
+    ) -> tuple[dict[str, int], dict[str, int]]:
+        """How many issues each address has in progress, and still to do,
+        as of the last sync.
+
+        Args:
+            emails: Assignee addresses, lowercase.
+
+        Returns:
+            tuple[dict[str, int], dict[str, int]]: In progress and to do, per
+            address given; 0 for none.
+        """
+        emails = list(dict.fromkeys(emails))
+        if not emails:
+            return {}, {}
+        pipe = self.redis_client.pipeline(transaction=False)
+        pipe.hmget(IN_PROGRESS_KEY, emails)
+        pipe.hmget(TODO_KEY, emails)
+        in_progress, todo = pipe.execute()
+        return (
+            {email: int(n or 0) for email, n in zip(emails, in_progress)},
+            {email: int(n or 0) for email, n in zip(emails, todo)},
+        )
