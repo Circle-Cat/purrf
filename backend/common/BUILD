@@ -13,6 +13,14 @@ py_library(
 )
 
 py_library(
+    name = "gerrit_collection",
+    srcs = ["gerrit_collection.py"],
+    deps = [
+        ":environment_constants",
+    ],
+)
+
+py_library(
     name = "activity_window",
     srcs = ["activity_window.py"],
 )
