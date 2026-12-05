@@ -15,6 +15,17 @@ ALICE = "alice@example.org"
 BOB = "bob@example.org"
 
 
+class RecordingRetry:
+    """Stands in for RetryUtils: runs each pipeline once and notes it."""
+
+    def __init__(self):
+        self.pipelines = 0
+
+    def execute_pipeline(self, pipeline):
+        self.pipelines += 1
+        return pipeline.execute()
+
+
 def _ts(day, hour=0, minute=0, second=0):
     return datetime(2026, 11, day, hour, minute, second, tzinfo=timezone.utc)
 
@@ -58,6 +69,16 @@ class TestLinearIssuesReads(unittest.TestCase):
         self.assertEqual(in_progress, {ALICE: 2, BOB: 0})
         self.assertEqual(todo, {ALICE: 1, BOB: 4})
         self.assertEqual(self.issues.current_open_counts([]), ({}, {}))
+
+    def test_reads_go_through_the_retry(self):
+        retry = RecordingRetry()
+        issues = LinearIssues(self.redis, retry_utils=retry)
+        self.redis.zadd(DONE_KEY.format(email=ALICE), {"CIR-1": _ts(3).timestamp()})
+        self.redis.hset(TODO_KEY, mapping={ALICE: 2})
+
+        self.assertEqual(issues.done_counts([ALICE], _ts(1), _ts(30)), {ALICE: 1})
+        self.assertEqual(issues.current_open_counts([ALICE]), ({ALICE: 0}, {ALICE: 2}))
+        self.assertEqual(retry.pipelines, 2)
 
 
 if __name__ == "__main__":

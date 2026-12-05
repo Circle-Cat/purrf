@@ -653,7 +653,7 @@ class AppDependencyBuilder:
             activity_query_cache=self.activity_query_cache,
             database=self.database,
             issue_weekly_stats_repository=self.issue_weekly_stats_repository,
-            linear_issues=LinearIssues(self.redis_client),
+            linear_issues=LinearIssues(self.redis_client, self.retry_utils),
         )
         self.google_calendar_analytics_service = GoogleCalendarAnalyticsService(
             logger=self.logger,

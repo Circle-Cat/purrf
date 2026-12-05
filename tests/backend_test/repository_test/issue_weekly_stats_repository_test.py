@@ -72,6 +72,13 @@ class TestIssueWeeklyStatsRepository(BaseRepositoryTestLib):
                 otp_confirmed=True,
                 is_primary=False,
             ),
+            # Alice's, but never confirmed: counts for no one.
+            UserEmailsEntity(
+                user_id=self.alice.user_id,
+                email="alice.old@example.com",
+                otp_confirmed=False,
+                is_primary=False,
+            ),
             UserEmailsEntity(
                 user_id=self.bob.user_id,
                 email="bob@circlecat.org",
@@ -273,6 +280,7 @@ class TestIssueWeeklyStatsRepository(BaseRepositoryTestLib):
         """The two reads must agree on whose Linear rows are whose."""
         await self.insert_entities([
             _row(LINEAR_SOURCE, "alice.home@example.com", LINEAR_TEAM, WEEK_1, 2),
+            _row(LINEAR_SOURCE, "alice.old@example.com", LINEAR_TEAM, WEEK_1, 11),
             _row(LINEAR_SOURCE, "robert@circlecat.org", LINEAR_TEAM, WEEK_1, 3),
             _row(LINEAR_SOURCE, "left@circlecat.org", LINEAR_TEAM, WEEK_1, 5),
             _row(LINEAR_SOURCE, "unconfirmed.home@example.com", LINEAR_TEAM, WEEK_1, 7),

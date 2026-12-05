@@ -93,12 +93,20 @@ def open_counts(issues: Iterable[LinearIssue]) -> tuple[dict[str, int], dict[str
 class LinearIssues:
     """Reads and rebuilds the Linear issue sets and counts in Redis."""
 
-    def __init__(self, redis_client):
+    def __init__(self, redis_client, retry_utils=None):
         """
         Args:
             redis_client: Redis client with decoded responses.
+            retry_utils: RetryUtils the reads retry transient errors with;
+                without it they run once.
         """
         self.redis_client = redis_client
+        self.retry_utils = retry_utils
+
+    def _execute(self, pipe) -> list:
+        if self.retry_utils:
+            return self.retry_utils.execute_pipeline(pipe)
+        return pipe.execute()
 
     def rebuild_done(self, issues: Iterable[LinearIssue], since: datetime) -> int:
         """Replace every assignee's finished issues with those in ``issues``.
@@ -192,7 +200,7 @@ class LinearIssues:
             pipe.zcount(
                 DONE_KEY.format(email=email), start.timestamp(), end.timestamp()
             )
-        return dict(zip(emails, pipe.execute()))
+        return dict(zip(emails, self._execute(pipe)))
 
     def current_open_counts(
         self, emails: Iterable[str]
@@ -213,7 +221,7 @@ class LinearIssues:
         pipe = self.redis_client.pipeline(transaction=False)
         pipe.hmget(IN_PROGRESS_KEY, emails)
         pipe.hmget(TODO_KEY, emails)
-        in_progress, todo = pipe.execute()
+        in_progress, todo = self._execute(pipe)
         return (
             {email: int(n or 0) for email, n in zip(emails, in_progress)},
             {email: int(n or 0) for email, n in zip(emails, todo)},

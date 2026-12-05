@@ -721,6 +721,60 @@ class TestJiraAnalyticsService(IsolatedAsyncioTestCase):
         self.mock_linear.done_counts.assert_not_called()
         self.assertEqual(result["user1"]["in_progress_count"], 1)
 
+    async def test_asking_for_projects_counts_no_finished_linear_issues(self):
+        first_pipeline = MagicMock()
+        story_point_pipeline = MagicMock()
+        self.mock_redis.pipeline.side_effect = [first_pipeline, story_point_pipeline]
+        first_pipeline.execute.return_value = [["done-1"]]
+        story_point_pipeline.execute.return_value = ["3"]
+
+        result = await self.jira_service.get_issues_summary(
+            status_list=[JiraIssueStatus.DONE],
+            ldaps=["user1"],
+            project_ids=["proj1"],
+            start_date="2023-01-01",
+            end_date="2023-01-31",
+        )
+
+        self.mock_linear.done_counts.assert_not_called()
+        self.assertEqual(result["user1"]["done_count"], 1)
+
+    @patch(
+        "backend.internal_activity_service.jira_analytics_service.JiraAnalyticsService.get_all_jira_projects",
+        return_value={"proj1": "Project 1"},
+    )
+    async def test_whole_weeks_still_add_linear_open_issues(self, _):
+        self.mock_date_time_util.get_start_end_timestamps.return_value = (
+            datetime(2022, 10, 5, tzinfo=timezone.utc),
+            datetime(2023, 1, 31, tzinfo=timezone.utc),
+        )
+        first_pipeline = MagicMock()
+        self.mock_redis.pipeline.side_effect = [first_pipeline, MagicMock()]
+        first_pipeline.execute.return_value = [[], {"j-1"}]
+        self.mock_weekly_repo.totals_by_ldap.return_value = {
+            "user1": IssueTotals(done=9, done_points=2.0)
+        }
+        self.mock_weekly_repo.linear_accounts_by_ldap.return_value = {
+            "user1": {"user1@circlecat.org"}
+        }
+        self.mock_linear.current_open_counts.return_value = (
+            {"user1@circlecat.org": 2},
+            {"user1@circlecat.org": 5},
+        )
+
+        result = await self.jira_service.get_issues_summary(
+            status_list=[JiraIssueStatus.DONE, JiraIssueStatus.IN_PROGRESS],
+            ldaps=["user1"],
+            project_ids=None,
+            start_date="2022-10-05",
+            end_date="2023-01-31",
+        )
+
+        self.assertEqual(result["user1"]["done_count"], 9)
+        self.assertEqual(result["user1"]["in_progress_count"], 3)
+        self.assertEqual(result["user1"]["todo_count"], 0)
+        self.mock_linear.done_counts.assert_not_called()
+
     @patch(
         "backend.internal_activity_service.jira_analytics_service.JiraAnalyticsService.get_all_jira_projects",
         return_value={"proj1": "Project 1"},

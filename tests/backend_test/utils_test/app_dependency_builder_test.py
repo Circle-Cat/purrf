@@ -453,6 +453,7 @@ class TestAppDependencyBuilder(TestCase):
             "linear_issues"
         ]
         self.assertIs(linear_issues.redis_client, mock_redis_client)
+        self.assertIs(linear_issues.retry_utils, mock_retry_utils_instance)
         self.assertIs(
             builder.jira_weekly_counter.issue_weekly_stats_repository,
             builder.issue_weekly_stats_repository,
