@@ -1,5 +1,6 @@
-from unittest import TestCase, main
-from unittest.mock import Mock, MagicMock, patch, ANY
+from contextlib import asynccontextmanager
+from unittest import IsolatedAsyncioTestCase, main
+from unittest.mock import AsyncMock, Mock, MagicMock, patch, ANY
 from backend.common.exceptions import ActivityDataUnavailableError
 from backend.common.constants import (
     JIRA_PROJECTS_KEY,
@@ -12,16 +13,28 @@ from backend.internal_activity_service.activity_query_cache import (
 from backend.internal_activity_service.jira_analytics_service import (
     JiraAnalyticsService,
 )
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+
+from backend.repository.issue_weekly_stats_repository import IssueTotals
 
 
-class TestJiraAnalyticsService(TestCase):
+class TestJiraAnalyticsService(IsolatedAsyncioTestCase):
     def setUp(self):
         self.mock_logger = Mock()
         self.mock_redis = Mock()
         self.mock_date_time_util = Mock()
         self.mock_ldap_service = Mock()
         self.mock_retry_utils = Mock()
+        self.mock_session = Mock()
+        self.mock_database = Mock()
+
+        @asynccontextmanager
+        async def session():
+            yield self.mock_session
+
+        self.mock_database.session = session
+        self.mock_weekly_repo = Mock()
+        self.mock_weekly_repo.totals_by_ldap = AsyncMock(return_value={})
 
         # Make retry util execute the function directly
         self.mock_retry_utils.get_retry_on_transient.side_effect = (
@@ -38,6 +51,11 @@ class TestJiraAnalyticsService(TestCase):
             ldap_service=self.mock_ldap_service,
             retry_utils=self.mock_retry_utils,
             activity_query_cache=ActivityQueryCache(logger=Mock()),
+            database=self.mock_database,
+            issue_weekly_stats_repository=self.mock_weekly_repo,
+            # The window then starts on Monday 2022-11-14, so January 2023
+            # is counted to the day.
+            today=lambda: date(2023, 2, 1),
         )
 
         # Common mock data for date/time
@@ -84,7 +102,7 @@ class TestJiraAnalyticsService(TestCase):
 
         self.assertEqual(self.mock_retry_utils.get_retry_on_transient.call_count, 1)
 
-    def test_get_issues_summary_without_done_status(self):
+    async def test_get_issues_summary_without_done_status(self):
         """Test summary generation for statuses other than DONE."""
         mock_pipeline = MagicMock()
         self.mock_redis.pipeline.return_value = mock_pipeline
@@ -93,7 +111,7 @@ class TestJiraAnalyticsService(TestCase):
             {"issue-103"},  # user1, todo, proj1
         ]
 
-        result = self.jira_service.get_issues_summary(
+        result = await self.jira_service.get_issues_summary(
             status_list=[JiraIssueStatus.IN_PROGRESS, JiraIssueStatus.TODO],
             ldaps=["user1"],
             project_ids=["proj1"],
@@ -114,7 +132,7 @@ class TestJiraAnalyticsService(TestCase):
         self.assertCountEqual(result["user1"]["todo"], ["issue-103"])
         self.assertEqual(result["user1"]["done_story_points_total"], 0.0)
 
-    def test_get_issues_summary_with_done_status_and_story_points(self):
+    async def test_get_issues_summary_with_done_status_and_story_points(self):
         """Test summary generation including DONE status and story point calculation."""
         first_pipeline = MagicMock()
         story_point_pipeline = MagicMock()
@@ -129,7 +147,7 @@ class TestJiraAnalyticsService(TestCase):
             "3.0",  # story point for done-issue-2
         ]
 
-        result = self.jira_service.get_issues_summary(
+        result = await self.jira_service.get_issues_summary(
             status_list=[JiraIssueStatus.DONE, JiraIssueStatus.IN_PROGRESS],
             ldaps=["user1"],
             project_ids=["proj1"],
@@ -154,7 +172,7 @@ class TestJiraAnalyticsService(TestCase):
         "backend.internal_activity_service.jira_analytics_service.JiraAnalyticsService.get_all_jira_projects",
         return_value={"proj1": "Project 1"},
     )
-    def test_get_issues_summary_with_defaults(self, mock_get_projects):
+    async def test_get_issues_summary_with_defaults(self, mock_get_projects):
         """Test that the method correctly uses defaults for ldaps and project_ids."""
         self.mock_ldap_service.get_all_active_interns_and_employees_ldaps.return_value = [
             "intern1",
@@ -169,7 +187,7 @@ class TestJiraAnalyticsService(TestCase):
 
         mock_get_projects.return_value = ["test_project-1"]
 
-        self.jira_service.get_issues_summary(
+        await self.jira_service.get_issues_summary(
             status_list=[JiraIssueStatus.IN_PROGRESS, JiraIssueStatus.DONE],
             ldaps=None,
             project_ids=None,
@@ -191,12 +209,12 @@ class TestJiraAnalyticsService(TestCase):
             else:
                 mock_pipeline.zrange.assert_any_call(key, ANY, ANY, byscore=True)
 
-    def test_get_issues_summary_with_no_results(self):
+    async def test_get_issues_summary_with_no_results(self):
         mock_pipeline = MagicMock()
         self.mock_redis.pipeline.return_value = mock_pipeline
         mock_pipeline.execute.return_value = [set(), set()]
 
-        result = self.jira_service.get_issues_summary(
+        result = await self.jira_service.get_issues_summary(
             status_list=[JiraIssueStatus.IN_PROGRESS, JiraIssueStatus.TODO],
             ldaps=["user1"],
             project_ids=["proj1"],
@@ -208,7 +226,7 @@ class TestJiraAnalyticsService(TestCase):
         self.assertEqual(result["user1"]["todo"], [])
         self.assertEqual(result["user1"]["done_story_points_total"], 0.0)
 
-    def test_get_issues_summary_done_with_missing_story_points(self):
+    async def test_get_issues_summary_done_with_missing_story_points(self):
         first_pipeline = MagicMock()
         story_point_pipeline = MagicMock()
         self.mock_redis.pipeline.side_effect = [first_pipeline, story_point_pipeline]
@@ -221,7 +239,7 @@ class TestJiraAnalyticsService(TestCase):
             None,  # missing
         ]
 
-        result = self.jira_service.get_issues_summary(
+        result = await self.jira_service.get_issues_summary(
             status_list=[JiraIssueStatus.DONE],
             ldaps=["user1"],
             project_ids=["proj1"],
@@ -317,19 +335,19 @@ class TestJiraAnalyticsService(TestCase):
         self.mock_redis.pipeline.return_value.hgetall.assert_not_called()
         self.mock_redis.pipeline.return_value.execute.assert_not_called()
 
-    def test_get_issues_summary_repeated_query_reads_redis_once(self):
+    async def test_get_issues_summary_repeated_query_reads_redis_once(self):
         mock_pipeline = MagicMock()
         self.mock_redis.pipeline.return_value = mock_pipeline
         mock_pipeline.execute.return_value = [{"issue-1"}, {"issue-2"}]
 
-        first = self.jira_service.get_issues_summary(
+        first = await self.jira_service.get_issues_summary(
             status_list=[JiraIssueStatus.IN_PROGRESS],
             ldaps=["user1", "user2"],
             project_ids=["p1"],
             start_date="2023-01-01",
             end_date="2023-01-31",
         )
-        second = self.jira_service.get_issues_summary(
+        second = await self.jira_service.get_issues_summary(
             status_list=[JiraIssueStatus.IN_PROGRESS],
             ldaps=["user2", "user1"],
             project_ids=["p1"],
@@ -341,21 +359,21 @@ class TestJiraAnalyticsService(TestCase):
         self.assertEqual(second["user1"]["in_progress"], ["issue-1"])
         mock_pipeline.execute.assert_called_once()
 
-    def test_get_issues_summary_project_order_is_part_of_the_key(self):
+    async def test_get_issues_summary_project_order_is_part_of_the_key(self):
         mock_pipeline = MagicMock()
         self.mock_redis.pipeline.return_value = mock_pipeline
         mock_pipeline.execute.side_effect = [[{"a"}, {"b"}], [{"b"}, {"a"}]]
         self.mock_date_time_util.format_datetime_to_int.side_effect = None
         self.mock_date_time_util.format_datetime_to_int.return_value = 1
 
-        first = self.jira_service.get_issues_summary(
+        first = await self.jira_service.get_issues_summary(
             status_list=[JiraIssueStatus.TODO],
             ldaps=["user1"],
             project_ids=["p1", "p2"],
             start_date=None,
             end_date=None,
         )
-        second = self.jira_service.get_issues_summary(
+        second = await self.jira_service.get_issues_summary(
             status_list=[JiraIssueStatus.TODO],
             ldaps=["user1"],
             project_ids=["p2", "p1"],
@@ -366,13 +384,13 @@ class TestJiraAnalyticsService(TestCase):
         self.assertEqual(first["user1"]["todo"], ["a", "b"])
         self.assertEqual(second["user1"]["todo"], ["b", "a"])
 
-    def test_get_issues_summary_short_first_pipeline_raises(self):
+    async def test_get_issues_summary_short_first_pipeline_raises(self):
         mock_pipeline = MagicMock()
         self.mock_redis.pipeline.return_value = mock_pipeline
         mock_pipeline.execute.return_value = [set()]
 
         with self.assertRaises(ActivityDataUnavailableError):
-            self.jira_service.get_issues_summary(
+            await self.jira_service.get_issues_summary(
                 status_list=[JiraIssueStatus.TODO],
                 ldaps=["user1", "user2"],
                 project_ids=["p1"],
@@ -380,13 +398,13 @@ class TestJiraAnalyticsService(TestCase):
                 end_date=None,
             )
 
-    def test_get_issues_summary_short_story_point_pipeline_raises(self):
+    async def test_get_issues_summary_short_story_point_pipeline_raises(self):
         mock_pipeline = MagicMock()
         self.mock_redis.pipeline.return_value = mock_pipeline
         mock_pipeline.execute.side_effect = [[["done-1", "done-2"]], ["3"]]
 
         with self.assertRaises(ActivityDataUnavailableError):
-            self.jira_service.get_issues_summary(
+            await self.jira_service.get_issues_summary(
                 status_list=[JiraIssueStatus.DONE],
                 ldaps=["user1"],
                 project_ids=["p1"],
@@ -394,7 +412,7 @@ class TestJiraAnalyticsService(TestCase):
                 end_date=None,
             )
 
-    def test_get_issues_summary_error_in_pipeline_results_raises(self):
+    async def test_get_issues_summary_error_in_pipeline_results_raises(self):
         mock_pipeline = MagicMock()
         self.mock_redis.pipeline.return_value = mock_pipeline
         mock_pipeline.execute.side_effect = [
@@ -403,7 +421,7 @@ class TestJiraAnalyticsService(TestCase):
         ]
 
         with self.assertRaises(ActivityDataUnavailableError):
-            self.jira_service.get_issues_summary(
+            await self.jira_service.get_issues_summary(
                 status_list=[JiraIssueStatus.DONE],
                 ldaps=["user1"],
                 project_ids=["p1"],
@@ -455,6 +473,119 @@ class TestJiraAnalyticsService(TestCase):
 
         with self.assertRaises(ActivityDataUnavailableError):
             self.jira_service.process_get_issue_detail_batch(["1", "2"])
+
+    async def test_range_inside_the_window_counts_the_listed_issues(self):
+        first_pipeline = MagicMock()
+        story_point_pipeline = MagicMock()
+        self.mock_redis.pipeline.side_effect = [first_pipeline, story_point_pipeline]
+        first_pipeline.execute.return_value = [["done-1", "done-2", "done-3"]]
+        story_point_pipeline.execute.return_value = ["2", "3", "5"]
+
+        result = await self.jira_service.get_issues_summary(
+            status_list=[JiraIssueStatus.DONE],
+            ldaps=["user1"],
+            project_ids=["proj1"],
+            start_date="2023-01-01",
+            end_date="2023-01-31",
+        )
+
+        self.assertEqual(result["user1"]["done_count"], 3)
+        self.assertEqual(result["user1"]["done_story_points_total"], 10.0)
+        self.assertFalse(result["time_range"]["whole_weeks"])
+        self.assertEqual(result["time_range"]["start_dt"], "2023-01-01T00:00:00+00:00")
+        self.mock_weekly_repo.totals_by_ldap.assert_not_awaited()
+
+    async def test_range_before_the_window_reads_whole_weeks_from_the_totals(self):
+        # Wednesday 2022-10-05 is before the window; Tuesday 2023-01-31 ends it.
+        self.mock_date_time_util.get_start_end_timestamps.return_value = (
+            datetime(2022, 10, 5, tzinfo=timezone.utc),
+            datetime(2023, 1, 31, 23, 59, 59, tzinfo=timezone.utc),
+        )
+        first_pipeline = MagicMock()
+        story_point_pipeline = MagicMock()
+        self.mock_redis.pipeline.side_effect = [first_pipeline, story_point_pipeline]
+        # Redis still lists one issue; the totals know of more.
+        first_pipeline.execute.return_value = [["done-1"], ["done-9"]]
+        story_point_pipeline.execute.return_value = ["2", "8"]
+        self.mock_weekly_repo.totals_by_ldap.return_value = {
+            "user1": IssueTotals(done=7, done_points=13.5)
+        }
+
+        result = await self.jira_service.get_issues_summary(
+            status_list=[JiraIssueStatus.DONE],
+            ldaps=["user1", "user2"],
+            project_ids=["proj1"],
+            start_date="2022-10-05",
+            end_date="2023-01-31",
+        )
+
+        self.mock_weekly_repo.totals_by_ldap.assert_awaited_once_with(
+            self.mock_session,
+            ["user1", "user2"],
+            date(2022, 10, 3),
+            date(2023, 1, 30),
+            ["proj1"],
+        )
+        self.assertEqual(result["user1"]["done"], ["done-1"])
+        self.assertEqual(result["user1"]["done_count"], 7)
+        self.assertEqual(result["user1"]["done_story_points_total"], 13.5)
+        self.assertEqual(result["user2"]["done_count"], 0)
+        self.assertEqual(result["user2"]["done_story_points_total"], 0.0)
+        self.assertTrue(result["time_range"]["whole_weeks"])
+        self.assertEqual(result["time_range"]["start_dt"], "2022-10-03T00:00:00+00:00")
+        self.assertTrue(
+            result["time_range"]["end_dt"].startswith("2023-02-05T23:59:59")
+        )
+        self.mock_date_time_util.format_datetime_to_int.assert_any_call(
+            datetime(2022, 10, 3, tzinfo=timezone.utc)
+        )
+
+    @patch(
+        "backend.internal_activity_service.jira_analytics_service.JiraAnalyticsService.get_all_jira_projects",
+        return_value={"proj1": "Project 1"},
+    )
+    async def test_range_before_the_window_with_no_projects_reads_every_project(
+        self, _
+    ):
+        self.mock_date_time_util.get_start_end_timestamps.return_value = (
+            datetime(2022, 10, 5, tzinfo=timezone.utc),
+            datetime(2023, 1, 31, tzinfo=timezone.utc),
+        )
+        first_pipeline = MagicMock()
+        self.mock_redis.pipeline.side_effect = [first_pipeline, MagicMock()]
+        first_pipeline.execute.return_value = [[]]
+
+        await self.jira_service.get_issues_summary(
+            status_list=[JiraIssueStatus.DONE],
+            ldaps=["user1"],
+            project_ids=None,
+            start_date="2022-10-05",
+            end_date="2023-01-31",
+        )
+
+        self.mock_weekly_repo.totals_by_ldap.assert_awaited_once_with(
+            self.mock_session, ["user1"], date(2022, 10, 3), date(2023, 1, 30), None
+        )
+
+    async def test_range_before_the_window_without_done_skips_the_totals(self):
+        self.mock_date_time_util.get_start_end_timestamps.return_value = (
+            datetime(2022, 10, 5, tzinfo=timezone.utc),
+            datetime(2023, 1, 31, tzinfo=timezone.utc),
+        )
+        mock_pipeline = MagicMock()
+        self.mock_redis.pipeline.return_value = mock_pipeline
+        mock_pipeline.execute.return_value = [{"issue-1"}]
+
+        result = await self.jira_service.get_issues_summary(
+            status_list=[JiraIssueStatus.TODO],
+            ldaps=["user1"],
+            project_ids=["proj1"],
+            start_date="2022-10-05",
+            end_date="2023-01-31",
+        )
+
+        self.mock_weekly_repo.totals_by_ldap.assert_not_awaited()
+        self.assertEqual(result["user1"]["todo"], ["issue-1"])
 
 
 if __name__ == "__main__":

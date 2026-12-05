@@ -80,7 +80,9 @@ py_library(
     deps = [
         ":activity_query_cache",
         ":pipeline_results",
+        "//backend/common:activity_window",
         "//backend/common:constants",
+        "//backend/repository:repositories",
     ],
 )
 
