@@ -43,6 +43,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         self.microsoft_chat_analytics_service = MagicMock()
         self.microsoft_meeting_chat_topic_cache_service = AsyncMock()
         self.jira_analytics_service = MagicMock()
+        self.jira_analytics_service.get_issues_summary = AsyncMock(return_value={})
         self.google_calendar_analytics_service = MagicMock()
         self.google_chat_analytics_service = MagicMock()
         self.date_time_util = MagicMock()
@@ -177,7 +178,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.jira_analytics_service.get_issues_summary.assert_called_once()
+        self.jira_analytics_service.get_issues_summary.assert_awaited_once()
 
     def test_get_issue_detail_batch(self):
         """Test JIRA_DETAIL_BATCH_ENDPOINT (POST)."""

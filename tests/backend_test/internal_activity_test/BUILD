@@ -74,6 +74,7 @@ py_test(
         "//backend/common:exceptions",
         "//backend/internal_activity_service:activity_query_cache",
         "//backend/internal_activity_service:jira_analytics_service",
+        "//backend/repository:repositories",
     ],
 )
 

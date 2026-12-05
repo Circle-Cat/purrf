@@ -445,6 +445,12 @@ class TestAppDependencyBuilder(TestCase):
             date_time_util=mock_date_time_util_cls.return_value,
             ldap_service=mock_ldap_service_cls.return_value,
             activity_query_cache=activity_query_cache,
+            database=mock_database_cls.return_value,
+            issue_weekly_stats_repository=builder.issue_weekly_stats_repository,
+        )
+        self.assertIs(
+            builder.jira_weekly_counter.issue_weekly_stats_repository,
+            builder.issue_weekly_stats_repository,
         )
         mock_google_calendar_analytics_service_cls.assert_called_once_with(
             logger=mock_logger,
