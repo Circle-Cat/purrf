@@ -310,6 +310,11 @@ class HistoricalController:
         )
 
     async def backfill_gerrit_changes(self, request_body: GerritBackfillRequest):
+        """API endpoint to backfill Gerrit changes into Redis.
+
+        Returns 200 with ``success: false`` without touching the Gerrit service
+        while collection is disabled; see GERRIT_COLLECTION_ENABLED.
+        """
         if not is_gerrit_collection_enabled():
             return _gerrit_collection_disabled_response()
 
@@ -327,6 +332,11 @@ class HistoricalController:
         )
 
     async def backfill_gerrit_projects(self):
+        """API endpoint to backfill Gerrit changes into Redis.
+
+        Returns 200 with ``success: false`` without touching the Gerrit service
+        while collection is disabled; see GERRIT_COLLECTION_ENABLED.
+        """
         if not is_gerrit_collection_enabled():
             return _gerrit_collection_disabled_response()
 
