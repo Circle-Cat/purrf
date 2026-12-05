@@ -5,7 +5,8 @@ activity window (see ``backend.common.activity_window``), finished issues come
 from here instead: one sorted set per assignee address, holding every issue
 they finished in the window, scored by when it was finished, plus the
 details to list them. Issues in progress or still to do are kept only as a
-count of right now. The Linear sync rebuilds all of it after every run.
+count of right now, per assignee and project. The Linear sync rebuilds all of
+it after every run, along with the names of Linear's projects.
 """
 
 import json
@@ -22,12 +23,24 @@ DONE_ACCOUNTS_KEY = "linear:done:accounts"
 # The earliest moment the done sets cover, ISO 8601; absent until the first
 # build.
 DONE_SINCE_KEY = "linear:done:since"
-# Issue identifier -> JSON with its title, url and team id, for every issue in
-# the done sets.
+# Issue identifier -> JSON with its title, url and project id, for every issue
+# in the done sets.
 DONE_DETAILS_KEY = "linear:done:details"
-# Assignee address -> how many issues they have in progress, and still to do.
+# open_field(address, project id) -> how many issues the assignee has in
+# progress in that project, and still to do.
 IN_PROGRESS_KEY = "linear:in_progress"
 TODO_KEY = "linear:todo"
+# Project id -> name, for every Linear project seen. Names are never removed:
+# weeks no longer rewritten still name projects Linear has since purged.
+PROJECTS_KEY = "linear:projects"
+
+
+def open_field(email: str, project_id: str) -> str:
+    """The field of an assignee's open issues in one project.
+
+    A project id holds no space, so ``field.rsplit(" ", 1)`` splits it back.
+    """
+    return f"{email} {project_id}"
 
 
 def done_by_account(
@@ -54,11 +67,12 @@ def done_by_account(
 
 
 def open_counts(issues: Iterable[LinearIssue]) -> tuple[dict[str, int], dict[str, int]]:
-    """How many issues each assignee has in progress, and still to do.
+    """How many issues each assignee has in progress, and still to do, in
+    each project.
 
     Returns:
         tuple[dict[str, int], dict[str, int]]: In progress and to do, per
-        address; unassigned issues are left out.
+        open_field; unassigned issues are left out.
     """
     in_progress: dict[str, int] = {}
     todo: dict[str, int] = {}
@@ -71,7 +85,8 @@ def open_counts(issues: Iterable[LinearIssue]) -> tuple[dict[str, int], dict[str
             counts = todo
         else:
             continue
-        counts[issue.assignee_email] = counts.get(issue.assignee_email, 0) + 1
+        field = open_field(issue.assignee_email, issue.project_id)
+        counts[field] = counts.get(field, 0) + 1
     return in_progress, todo
 
 
@@ -107,7 +122,7 @@ class LinearIssues:
             issue.identifier: json.dumps({
                 "title": issue.title,
                 "url": issue.url,
-                "team_id": issue.team_id,
+                "project_id": issue.project_id,
             })
             for issue in issues
             if issue.identifier in kept
@@ -142,3 +157,12 @@ class LinearIssues:
         if todo:
             pipe.hset(TODO_KEY, mapping=todo)
         pipe.execute()
+
+    def update_projects(self, projects: dict[str, str]) -> None:
+        """Add or rename projects, keeping those Linear no longer lists.
+
+        Args:
+            projects: Project id to name.
+        """
+        if projects:
+            self.redis_client.hset(PROJECTS_KEY, mapping=projects)
