@@ -73,3 +73,24 @@ py_test(
         "//backend/historical_data:jira_history_sync_service",
     ],
 )
+
+py_test(
+    name = "linear_sync_service_test",
+    srcs = ["linear_sync_service_test.py"],
+    deps = [
+        "//backend/common:linear_client",
+        "//backend/historical_data:linear_issues",
+        "//backend/historical_data:linear_sync_service",
+        "//backend/repository:repositories",
+        "//tests/backend_test/code_activity_test:fake_redis",
+    ],
+)
+
+py_test(
+    name = "linear_sync_controller_test",
+    srcs = ["linear_sync_controller_test.py"],
+    deps = [
+        "//backend/common:permissions",
+        "//backend/historical_data:linear_sync_controller",
+    ],
+)
