@@ -25,9 +25,9 @@ class IssueWeeklyStatsEntity(Base):
     Jira and Linear share this table, and a person's tasks from both add up.
     Each keeps its own identifier in ``account``: the assignee's ldap for
     Jira, the assignee's email address (lowercase) for Linear. ``project`` is
-    the Jira project id or the Linear team id. Nothing here names a Purrf
-    user; the ``issue_weekly_stats_by_user`` view works out the user at query
-    time.
+    the Jira project id, or the Linear project id (``NO_PROJECT`` for a Linear
+    issue in none). Nothing here names a Purrf user; the
+    ``issue_weekly_stats_by_user`` view works out the user at query time.
 
     Only finished tasks are counted by week: tasks in progress or still to do
     are a count of right now, kept with the detail. ``done_points`` is Jira's
