@@ -175,8 +175,19 @@ class LinearIssues:
         if projects:
             self.redis_client.hset(PROJECTS_KEY, mapping=projects)
 
+    def project_names(self) -> dict[str, str]:
+        """Every Linear project's name by id, as of the last sync."""
+        pipe = self.redis_client.pipeline(transaction=False)
+        pipe.hgetall(PROJECTS_KEY)
+        [names] = self._execute(pipe)
+        return names or {}
+
     def done_counts(
-        self, emails: Iterable[str], start: datetime, end: datetime
+        self,
+        emails: Iterable[str],
+        start: datetime,
+        end: datetime,
+        projects: Iterable[str] | None = None,
     ) -> dict[str, int]:
         """How many issues each address finished between two moments, both
         included.
@@ -188,6 +199,8 @@ class LinearIssues:
             emails: Assignee addresses, lowercase.
             start: First moment counted.
             end: Last moment counted.
+            projects: Only issues in these projects (NO_PROJECT for those in
+                none); None for every project.
 
         Returns:
             dict[str, int]: Per address given.
@@ -195,21 +208,43 @@ class LinearIssues:
         emails = list(dict.fromkeys(emails))
         if not emails:
             return {}
+        low, high = start.timestamp(), end.timestamp()
         pipe = self.redis_client.pipeline(transaction=False)
+        if projects is None:
+            for email in emails:
+                pipe.zcount(DONE_KEY.format(email=email), low, high)
+            return dict(zip(emails, self._execute(pipe)))
+
         for email in emails:
-            pipe.zcount(
-                DONE_KEY.format(email=email), start.timestamp(), end.timestamp()
-            )
-        return dict(zip(emails, self._execute(pipe)))
+            pipe.zrangebyscore(DONE_KEY.format(email=email), low, high)
+        finished = dict(zip(emails, self._execute(pipe)))
+        identifiers = sorted({i for found in finished.values() for i in found})
+        if not identifiers:
+            return dict.fromkeys(emails, 0)
+        pipe = self.redis_client.pipeline(transaction=False)
+        pipe.hmget(DONE_DETAILS_KEY, identifiers)
+        [details] = self._execute(pipe)
+        wanted = set(projects)
+        kept = {
+            identifier
+            for identifier, detail in zip(identifiers, details)
+            if detail and json.loads(detail).get("project_id") in wanted
+        }
+        return {
+            email: sum(1 for i in found if i in kept)
+            for email, found in finished.items()
+        }
 
     def current_open_counts(
-        self, emails: Iterable[str]
+        self, emails: Iterable[str], projects: Iterable[str] | None = None
     ) -> tuple[dict[str, int], dict[str, int]]:
         """How many issues each address has in progress, and still to do,
         as of the last sync.
 
         Args:
             emails: Assignee addresses, lowercase.
+            projects: Only issues in these projects (NO_PROJECT for those in
+                none); None for every project.
 
         Returns:
             tuple[dict[str, int], dict[str, int]]: In progress and to do, per
@@ -219,10 +254,17 @@ class LinearIssues:
         if not emails:
             return {}, {}
         pipe = self.redis_client.pipeline(transaction=False)
-        pipe.hmget(IN_PROGRESS_KEY, emails)
-        pipe.hmget(TODO_KEY, emails)
+        pipe.hgetall(IN_PROGRESS_KEY)
+        pipe.hgetall(TODO_KEY)
+        wanted = None if projects is None else set(projects)
+
+        def per_address(counts):
+            totals = dict.fromkeys(emails, 0)
+            for field, n in (counts or {}).items():
+                email, project = field.rsplit(" ", 1)
+                if email in totals and (wanted is None or project in wanted):
+                    totals[email] += int(n)
+            return totals
+
         in_progress, todo = self._execute(pipe)
-        return (
-            {email: int(n or 0) for email, n in zip(emails, in_progress)},
-            {email: int(n or 0) for email, n in zip(emails, todo)},
-        )
+        return per_address(in_progress), per_address(todo)

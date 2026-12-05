@@ -16,6 +16,7 @@ from itertools import product
 from collections import defaultdict
 
 from backend.common.activity_window import resolve_range
+from backend.common.linear_client import NO_PROJECT
 from backend.repository.issue_weekly_stats_repository import IssueTotals
 
 
@@ -104,12 +105,12 @@ class JiraAnalyticsService:
         be shorter than the count. In-progress and to-do issues are always the
         current ones, whatever the range.
 
-        Linear issues add to the counts, never to the lists: Linear has no
-        projects, so it counts only when no projects are asked for. Inside
-        the window its finished issues are counted from Redis; whole weeks
-        already hold both in the weekly totals. An ldap's Linear issues are
-        those assigned to any confirmed address of its user, or to its
-        company address.
+        Linear issues add to the counts, never to the lists. Projects asked
+        for may be Jira's or Linear's (NO_PROJECT for Linear issues in none),
+        and each source counts only its own. Inside the window Linear's
+        finished issues are counted from Redis; whole weeks already hold both
+        in the weekly totals. An ldap's Linear issues are those assigned to
+        any confirmed address of its user, or to its company address.
 
         Args:
             status_list : list[JiraIssueStatus] | None
@@ -118,7 +119,8 @@ class JiraAnalyticsService:
             ldaps : list[str] | None
                 List of user LDAPs to include in the summary. If None, uses all active interns and employees.
             project_ids : list[str] | None
-                List of Jira project IDs to include. If None, fetches all available projects.
+                Jira and Linear project IDs to include. If None, every project
+                of both.
             start_date : str | None
                 Start date of the range (ISO format or other accepted by date_time_util).
                 If None, a default range is used.
@@ -170,7 +172,13 @@ class JiraAnalyticsService:
         # The weekly totals keep projects since removed from Jira's list, so
         # with no projects asked for they are read unfiltered.
         weekly_projects = list(project_ids) if project_ids else None
-        project_ids = list(project_ids or self.get_all_jira_projects())
+        if weekly_projects is None:
+            linear_projects = None
+            project_ids = list(self.get_all_jira_projects())
+        else:
+            linear_ids = self.linear_issues.project_names().keys() | {NO_PROJECT}
+            linear_projects = [p for p in weekly_projects if p in linear_ids]
+            project_ids = [p for p in weekly_projects if p not in linear_ids]
 
         cache = self.activity_query_cache
         summary = cache.get_or_compute(
@@ -192,8 +200,9 @@ class JiraAnalyticsService:
 
         done = JiraIssueStatus.DONE in status_list
         read_weekly = done and not covered.exact
-        linear_done = done and covered.exact and weekly_projects is None
-        linear_open = weekly_projects is None and (
+        counts_linear = linear_projects is None or bool(linear_projects)
+        linear_done = done and covered.exact and counts_linear
+        linear_open = counts_linear and (
             JiraIssueStatus.IN_PROGRESS in status_list
             or JiraIssueStatus.TODO in status_list
         )
@@ -215,12 +224,16 @@ class JiraAnalyticsService:
                     )
         emails = {email for accounts in linear_accounts.values() for email in accounts}
         done_by_email = (
-            self.linear_issues.done_counts(emails, covered.start, covered.end)
+            self.linear_issues.done_counts(
+                emails, covered.start, covered.end, linear_projects
+            )
             if linear_done
             else {}
         )
         in_progress_by_email, todo_by_email = (
-            self.linear_issues.current_open_counts(emails) if linear_open else ({}, {})
+            self.linear_issues.current_open_counts(emails, linear_projects)
+            if linear_open
+            else ({}, {})
         )
         # Both come back together; a status not asked for counts nothing.
         if JiraIssueStatus.IN_PROGRESS not in status_list:

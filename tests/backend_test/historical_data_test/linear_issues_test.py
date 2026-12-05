@@ -1,18 +1,25 @@
 """Reading the Linear sets and counts the sync keeps in Redis."""
 
+import json
 import unittest
 from datetime import datetime, timezone
 
+from backend.common.linear_client import NO_PROJECT
 from backend.historical_data.linear_issues import (
+    DONE_DETAILS_KEY,
     DONE_KEY,
     IN_PROGRESS_KEY,
+    PROJECTS_KEY,
     TODO_KEY,
+    open_field,
     LinearIssues,
 )
 from tests.backend_test.code_activity_test.fake_redis import FakeRedis
 
 ALICE = "alice@example.org"
 BOB = "bob@example.org"
+PROJECT_A = "project-a-id"
+PROJECT_B = "project-b-id"
 
 
 class RecordingRetry:
@@ -60,21 +67,82 @@ class TestLinearIssuesReads(unittest.TestCase):
         )
         self.assertEqual(self.issues.done_counts([], _ts(1), _ts(30)), {})
 
+    def test_done_counts_of_some_projects(self):
+        self.redis.zadd(
+            DONE_KEY.format(email=ALICE),
+            {
+                "CIR-1": _ts(3).timestamp(),
+                "CIR-2": _ts(4).timestamp(),
+                "CIR-3": _ts(5).timestamp(),
+                "CIR-4": _ts(20).timestamp(),
+            },
+        )
+        self.redis.zadd(DONE_KEY.format(email=BOB), {"CIR-5": _ts(6).timestamp()})
+        self.redis.hset(
+            DONE_DETAILS_KEY,
+            mapping={
+                identifier: json.dumps({"project_id": project})
+                for identifier, project in (
+                    ("CIR-1", PROJECT_A),
+                    ("CIR-2", PROJECT_B),
+                    ("CIR-3", NO_PROJECT),
+                    ("CIR-4", PROJECT_A),
+                    ("CIR-5", PROJECT_B),
+                )
+            },
+        )
+
+        counts = self.issues.done_counts(
+            [ALICE, BOB], _ts(1), _ts(10), projects=[PROJECT_A, NO_PROJECT]
+        )
+
+        self.assertEqual(counts, {ALICE: 2, BOB: 0})
+
     def test_current_open_counts_per_address(self):
-        self.redis.hset(IN_PROGRESS_KEY, mapping={ALICE: 2})
-        self.redis.hset(TODO_KEY, mapping={ALICE: 1, BOB: 4})
+        self.redis.hset(
+            IN_PROGRESS_KEY,
+            mapping={
+                open_field(ALICE, PROJECT_A): 2,
+                open_field(ALICE, NO_PROJECT): 3,
+                open_field("other@example.org", PROJECT_A): 9,
+            },
+        )
+        self.redis.hset(
+            TODO_KEY,
+            mapping={open_field(ALICE, PROJECT_B): 1, open_field(BOB, PROJECT_A): 4},
+        )
 
         in_progress, todo = self.issues.current_open_counts([ALICE, BOB])
 
-        self.assertEqual(in_progress, {ALICE: 2, BOB: 0})
+        self.assertEqual(in_progress, {ALICE: 5, BOB: 0})
         self.assertEqual(todo, {ALICE: 1, BOB: 4})
         self.assertEqual(self.issues.current_open_counts([]), ({}, {}))
+
+    def test_current_open_counts_of_some_projects(self):
+        self.redis.hset(
+            IN_PROGRESS_KEY,
+            mapping={open_field(ALICE, PROJECT_A): 2, open_field(ALICE, PROJECT_B): 3},
+        )
+        self.redis.hset(TODO_KEY, mapping={open_field(BOB, PROJECT_A): 4})
+
+        in_progress, todo = self.issues.current_open_counts(
+            [ALICE, BOB], projects=[PROJECT_B]
+        )
+
+        self.assertEqual(in_progress, {ALICE: 3, BOB: 0})
+        self.assertEqual(todo, {ALICE: 0, BOB: 0})
+
+    def test_project_names(self):
+        self.assertEqual(self.issues.project_names(), {})
+        self.redis.hset(PROJECTS_KEY, mapping={PROJECT_A: "Chat Service"})
+
+        self.assertEqual(self.issues.project_names(), {PROJECT_A: "Chat Service"})
 
     def test_reads_go_through_the_retry(self):
         retry = RecordingRetry()
         issues = LinearIssues(self.redis, retry_utils=retry)
         self.redis.zadd(DONE_KEY.format(email=ALICE), {"CIR-1": _ts(3).timestamp()})
-        self.redis.hset(TODO_KEY, mapping={ALICE: 2})
+        self.redis.hset(TODO_KEY, mapping={open_field(ALICE, PROJECT_A): 2})
 
         self.assertEqual(issues.done_counts([ALICE], _ts(1), _ts(30)), {ALICE: 1})
         self.assertEqual(issues.current_open_counts([ALICE]), ({ALICE: 0}, {ALICE: 2}))
