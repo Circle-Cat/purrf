@@ -424,7 +424,8 @@ class TestHistoricalController(unittest.TestCase):
         """When collection is disabled, the endpoint is a no-op and reports it."""
         self._set_authenticated_user()
 
-        with patch.dict(os.environ, {GERRIT_COLLECTION_ENABLED: "false"}):
+        with patch.dict(os.environ):
+            os.environ.pop(GERRIT_COLLECTION_ENABLED, None)
             response = self.client.post(
                 GERRIT_BACKFILL_PROJECTS_ENDPOINT, headers=self.headers
             )
