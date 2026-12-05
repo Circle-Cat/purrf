@@ -577,10 +577,11 @@ class AppDependencyBuilder:
             date_time_util=self.date_time_util,
             retry_utils=self.retry_utils,
         )
+        self.issue_weekly_stats_repository = IssueWeeklyStatsRepository()
         self.jira_weekly_counter = JiraWeeklyCounter(
             logger=self.logger,
             redis_client=self.redis_client,
-            issue_weekly_stats_repository=IssueWeeklyStatsRepository(),
+            issue_weekly_stats_repository=self.issue_weekly_stats_repository,
             date_time_util=self.date_time_util,
         )
         self.ldap_service = LdapService(
@@ -640,6 +641,8 @@ class AppDependencyBuilder:
             date_time_util=self.date_time_util,
             ldap_service=self.ldap_service,
             activity_query_cache=self.activity_query_cache,
+            database=self.database,
+            issue_weekly_stats_repository=self.issue_weekly_stats_repository,
         )
         self.google_calendar_analytics_service = GoogleCalendarAnalyticsService(
             logger=self.logger,

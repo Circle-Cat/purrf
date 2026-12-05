@@ -11,9 +11,12 @@ from backend.common.constants import (
 from backend.internal_activity_service.pipeline_results import (
     checked_pipeline_results,
 )
-from datetime import datetime
+from datetime import datetime, timezone
 from itertools import product
 from collections import defaultdict
+
+from backend.common.activity_window import resolve_range
+from backend.repository.issue_weekly_stats_repository import IssueTotals
 
 
 class JiraAnalyticsService:
@@ -25,9 +28,12 @@ class JiraAnalyticsService:
         ldap_service,
         retry_utils,
         activity_query_cache,
+        database,
+        issue_weekly_stats_repository,
+        today=lambda: datetime.now(timezone.utc).date(),
     ):
         """
-        Initializes the MicrosoftChatAnalyticsService.
+        Initializes the JiraAnalyticsService.
 
         Args:
             logger: The logger instance for logging messages.
@@ -36,6 +42,10 @@ class JiraAnalyticsService:
             ldap_service: A LdapService instance for performing LDAP lookups.
             retry_utils: A RetryUtils for handling retries on transient errors.
             activity_query_cache: ActivityQueryCache shared by the activity read paths.
+            database: Database, for read-only sessions.
+            issue_weekly_stats_repository: IssueWeeklyStatsRepository, for
+                finished issues before the activity window.
+            today: Today's UTC date; replaceable in tests.
         """
         self.logger = logger
         self.redis_client = redis_client
@@ -43,6 +53,9 @@ class JiraAnalyticsService:
         self.ldap_service = ldap_service
         self.retry_utils = retry_utils
         self.activity_query_cache = activity_query_cache
+        self.database = database
+        self.issue_weekly_stats_repository = issue_weekly_stats_repository
+        self.today = today
 
         if not self.logger:
             raise ValueError("Logger not provided.")
@@ -67,7 +80,7 @@ class JiraAnalyticsService:
         )
         return project_data
 
-    def get_issues_summary(
+    async def get_issues_summary(
         self,
         status_list: list[JiraIssueStatus] | None,
         ldaps: list[str] | None,
@@ -78,6 +91,14 @@ class JiraAnalyticsService:
         """
         Retrieve a summary of Jira issues grouped by status for given users (ldaps) and projects
         within a specified date range. Optionally calculates the total story points for DONE issues.
+
+        Finished issues follow the activity window (see
+        ``backend.common.activity_window``). A range starting inside it is
+        counted to the day. Any other range covers every whole week it
+        touches, and its count and story points come from the weekly totals;
+        its issue list is whatever Redis still holds for those weeks, so it can
+        be shorter than the count. In-progress and to-do issues are always the
+        current ones, whatever the range.
 
         Args:
             status_list : list[JiraIssueStatus] | None
@@ -96,70 +117,94 @@ class JiraAnalyticsService:
         Returns:
             dict[str, any]
                 Dictionary containing:
-                - "time_range": dict with ISO formatted 'start_dt' and 'end_dt'.
+                - "time_range": the days finished issues were counted over,
+                  'start_dt' and 'end_dt' in ISO format, and 'whole_weeks',
+                  True when the range was widened to whole weeks.
                 - For each ldap:
                     - A list of issue IDs for each requested status.
+                    - "done_count": int, how many issues were finished.
                     - "done_story_points_total": float, sum of story points for DONE issues (0.0 if none or not requested).
 
         Example structure:
         {
             "time_range": {
                 "start_dt": "2023-01-01T00:00:00+00:00",
-                "end_dt": "2023-01-31T23:59:59+00:00"
+                "end_dt": "2023-01-31T23:59:59.999999+00:00",
+                "whole_weeks": False
             },
             "user1": {
                 "done": ["done-issue-1", "done-issue-2"],
                 "in_progress": ["inprogress-issue-1"],
                 "todo": [],
+                "done_count": 2,
                 "done_story_points_total": 8.0
-            },
-            "user2": {
-                "done": [],
-                "in_progress": ["inprogress-issue-2"],
-                "todo": ["todo-issue-1"],
-                "done_story_points_total": 0.0
             }
         }
         """
         start_dt, end_dt = self.date_time_util.get_start_end_timestamps(
             start_date, end_date
         )
-        cache = self.activity_query_cache
-        return cache.get_or_compute(
-            JIRA_ISSUES_SUMMARY_QUERY,
-            (
-                cache.unordered([status.value for status in status_list or []]),
-                cache.unordered(ldaps),
-                # Issues are listed project by project, so order shows.
-                cache.ordered(project_ids),
-                start_dt.isoformat(),
-                end_dt.isoformat(),
-            ),
-            end_dt,
-            lambda: self._get_issues_summary(
-                status_list, ldaps, project_ids, start_dt, end_dt
-            ),
-        )
-
-    def _get_issues_summary(
-        self,
-        status_list: list[JiraIssueStatus] | None,
-        ldaps: list[str] | None,
-        project_ids: list[str] | None,
-        start_dt: datetime,
-        end_dt: datetime,
-    ) -> dict[str, any]:
-        """Uncached body of get_issues_summary, over an already resolved range."""
-        start_score = self.date_time_util.format_datetime_to_int(start_dt)
-        end_score = self.date_time_util.format_datetime_to_int(end_dt)
-
+        covered = resolve_range(start_dt.date(), end_dt.date(), self.today())
         status_list = status_list or [
             JiraIssueStatus.DONE,
             JiraIssueStatus.IN_PROGRESS,
             JiraIssueStatus.TODO,
         ]
         ldaps = ldaps or self.ldap_service.get_all_active_interns_and_employees_ldaps()
-        project_ids = project_ids or self.get_all_jira_projects()
+        # The weekly totals keep projects since removed from Jira's list, so
+        # with no projects asked for they are read unfiltered.
+        weekly_projects = list(project_ids) if project_ids else None
+        project_ids = list(project_ids or self.get_all_jira_projects())
+
+        cache = self.activity_query_cache
+        summary = cache.get_or_compute(
+            JIRA_ISSUES_SUMMARY_QUERY,
+            (
+                cache.unordered([status.value for status in status_list]),
+                cache.unordered(ldaps),
+                # Issues are listed project by project, so order shows.
+                cache.ordered(project_ids),
+                covered.start.isoformat(),
+                covered.end.isoformat(),
+            ),
+            covered.end,
+            lambda: self._get_issues_summary(
+                status_list, ldaps, project_ids, covered.start, covered.end
+            ),
+        )
+        summary["time_range"]["whole_weeks"] = not covered.exact
+
+        weekly = None
+        if not covered.exact and JiraIssueStatus.DONE in status_list:
+            async with self.database.session() as session:
+                weekly = await self.issue_weekly_stats_repository.totals_by_ldap(
+                    session,
+                    ldaps,
+                    covered.first_week,
+                    covered.last_week,
+                    weekly_projects,
+                )
+        for ldap in ldaps:
+            row = summary[ldap]
+            if weekly is None:
+                row["done_count"] = len(row[JiraIssueStatus.DONE.value])
+            else:
+                totals = weekly.get(ldap, IssueTotals())
+                row["done_count"] = totals.done
+                row["done_story_points_total"] = totals.done_points
+        return summary
+
+    def _get_issues_summary(
+        self,
+        status_list: list[JiraIssueStatus],
+        ldaps: list[str],
+        project_ids: list[str],
+        start_dt: datetime,
+        end_dt: datetime,
+    ) -> dict[str, any]:
+        """Uncached Redis read for get_issues_summary, over resolved arguments."""
+        start_score = self.date_time_util.format_datetime_to_int(start_dt)
+        end_score = self.date_time_util.format_datetime_to_int(end_dt)
 
         self.logger.info(
             "Get jira issues summary with status_list=%s, ldaps=%s, project_ids=%s, start_dt=%s, end_dt=%s",
