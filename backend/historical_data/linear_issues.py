@@ -14,6 +14,9 @@ from collections.abc import Iterable
 from datetime import datetime
 
 from backend.common.linear_client import STARTED_STATES, TODO_STATES, LinearIssue
+from backend.internal_activity_service.pipeline_results import (
+    checked_pipeline_results,
+)
 
 # Assignee address (lowercase) -> sorted set of issue identifiers, scored by
 # the Unix time each was finished.
@@ -103,10 +106,13 @@ class LinearIssues:
         self.redis_client = redis_client
         self.retry_utils = retry_utils
 
-    def _execute(self, pipe) -> list:
+    def _execute(self, pipe, expected_count: int) -> list:
+        """Run a read pipeline, failing as unavailable data on a short reply."""
         if self.retry_utils:
-            return self.retry_utils.execute_pipeline(pipe)
-        return pipe.execute()
+            results = self.retry_utils.execute_pipeline(pipe)
+        else:
+            results = pipe.execute()
+        return checked_pipeline_results(results, expected_count)
 
     def rebuild_done(self, issues: Iterable[LinearIssue], since: datetime) -> int:
         """Replace every assignee's finished issues with those in ``issues``.
@@ -179,7 +185,7 @@ class LinearIssues:
         """Every Linear project's name by id, as of the last sync."""
         pipe = self.redis_client.pipeline(transaction=False)
         pipe.hgetall(PROJECTS_KEY)
-        [names] = self._execute(pipe)
+        [names] = self._execute(pipe, 1)
         return names or {}
 
     def done_counts(
@@ -213,17 +219,17 @@ class LinearIssues:
         if projects is None:
             for email in emails:
                 pipe.zcount(DONE_KEY.format(email=email), low, high)
-            return dict(zip(emails, self._execute(pipe)))
+            return dict(zip(emails, self._execute(pipe, len(emails))))
 
         for email in emails:
             pipe.zrangebyscore(DONE_KEY.format(email=email), low, high)
-        finished = dict(zip(emails, self._execute(pipe)))
+        finished = dict(zip(emails, self._execute(pipe, len(emails))))
         identifiers = sorted({i for found in finished.values() for i in found})
         if not identifiers:
             return dict.fromkeys(emails, 0)
         pipe = self.redis_client.pipeline(transaction=False)
         pipe.hmget(DONE_DETAILS_KEY, identifiers)
-        [details] = self._execute(pipe)
+        [details] = self._execute(pipe, 1)
         wanted = set(projects)
         kept = {
             identifier
@@ -266,5 +272,5 @@ class LinearIssues:
                     totals[email] += int(n)
             return totals
 
-        in_progress, todo = self._execute(pipe)
+        in_progress, todo = self._execute(pipe, 2)
         return per_address(in_progress), per_address(todo)
