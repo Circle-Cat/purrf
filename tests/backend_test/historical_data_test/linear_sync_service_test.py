@@ -1,0 +1,274 @@
+"""The daily Linear sync: weekly rows in Postgres, recent detail in Redis."""
+
+import json
+import unittest
+from datetime import date, datetime, timedelta, timezone
+from unittest.mock import AsyncMock, MagicMock
+
+from backend.common.linear_client import LinearIssue
+from backend.historical_data.linear_issues import (
+    DONE_ACCOUNTS_KEY,
+    DONE_DETAILS_KEY,
+    DONE_KEY,
+    DONE_SINCE_KEY,
+    IN_PROGRESS_KEY,
+    TODO_KEY,
+)
+from backend.historical_data.linear_sync_service import LinearSyncService, count_weeks
+from backend.repository.issue_weekly_stats_repository import (
+    LINEAR_SOURCE,
+    IssueWeekCounts,
+)
+from tests.backend_test.code_activity_test.fake_redis import FakeRedis
+
+# Friday. The window is the 12 weeks from Monday 2026-09-14.
+NOW = datetime(2026, 12, 4, 15, 30, tzinfo=timezone.utc)
+WINDOW_MONDAY = date(2026, 9, 14)
+WINDOW_WEEKS = {WINDOW_MONDAY + timedelta(weeks=i) for i in range(12)}
+
+TEAM_A = "team-a-id"
+TEAM_B = "team-b-id"
+ALICE = "alice@example.org"
+BOB = "bob@example.org"
+
+
+def _issue(
+    identifier,
+    email,
+    completed_at=None,
+    team=TEAM_A,
+    state="completed",
+):
+    return LinearIssue(
+        identifier=identifier,
+        title=f"Title of {identifier}",
+        url=f"https://linear.example/{identifier}",
+        team_id=team,
+        assignee_email=email,
+        state_type=state,
+        completed_at=completed_at,
+    )
+
+
+def _at(day: date, hour=12, minute=0) -> datetime:
+    return datetime(day.year, day.month, day.day, hour, minute, tzinfo=timezone.utc)
+
+
+class FakeRepository:
+    def __init__(self, has_rows):
+        self._has_rows = has_rows
+        self.replaced = None
+
+    async def has_rows(self, session, source):
+        assert source == LINEAR_SOURCE
+        return self._has_rows
+
+    async def replace_weeks(self, session, source, week_starts, rows):
+        # As the real one does: a row outside the weeks cleared is refused.
+        assert {row.week_start for row in rows} <= set(week_starts)
+        self.replaced = (source, set(week_starts), sorted(rows, key=_row_key))
+
+
+def _row_key(row: IssueWeekCounts):
+    return (row.account, row.project, row.week_start)
+
+
+class TestCountWeeks(unittest.TestCase):
+    def test_counts_per_assignee_team_and_monday_based_week(self):
+        sunday_late = datetime(2026, 11, 29, 23, 59, tzinfo=timezone.utc)
+        monday_start = datetime(2026, 11, 30, 0, 0, tzinfo=timezone.utc)
+        rows = count_weeks([
+            _issue("CIR-1", ALICE, sunday_late),
+            _issue("CIR-2", ALICE, monday_start),
+            _issue("CIR-3", ALICE, monday_start + timedelta(days=2)),
+            _issue("OPS-4", ALICE, monday_start, team=TEAM_B),
+            _issue("CIR-5", BOB, monday_start),
+        ])
+
+        self.assertEqual(
+            sorted(rows, key=_row_key),
+            [
+                IssueWeekCounts(ALICE, TEAM_A, date(2026, 11, 23), done=1),
+                IssueWeekCounts(ALICE, TEAM_A, date(2026, 11, 30), done=2),
+                IssueWeekCounts(ALICE, TEAM_B, date(2026, 11, 30), done=1),
+                IssueWeekCounts(BOB, TEAM_A, date(2026, 11, 30), done=1),
+            ],
+        )
+
+    def test_a_finish_time_in_another_zone_lands_in_its_utc_week(self):
+        # Monday 01:00 at UTC+8 is Sunday 17:00 UTC.
+        plus_eight = timezone(timedelta(hours=8))
+        rows = count_weeks([
+            _issue("CIR-1", ALICE, datetime(2026, 11, 30, 1, 0, tzinfo=plus_eight))
+        ])
+
+        self.assertEqual([row.week_start for row in rows], [date(2026, 11, 23)])
+
+    def test_unassigned_and_unfinished_issues_count_for_no_one(self):
+        rows = count_weeks([
+            _issue("CIR-1", None, _at(date(2026, 11, 30))),
+            _issue("CIR-2", ALICE, None, state="started"),
+        ])
+
+        self.assertEqual(rows, [])
+
+
+class TestLinearSyncService(unittest.IsolatedAsyncioTestCase):
+    def _service(self, has_rows, finished, open_issues=()):
+        self.client = MagicMock()
+        self.client.list_completed.return_value = iter(finished)
+        self.client.list_open.return_value = iter(open_issues)
+        self.redis = FakeRedis()
+        self.repository = FakeRepository(has_rows)
+        self.session = AsyncMock()
+        return LinearSyncService(
+            logger=MagicMock(),
+            linear_client=self.client,
+            redis_client=self.redis,
+            issue_weekly_stats_repository=self.repository,
+            now=lambda: NOW,
+        )
+
+    async def test_first_run_reads_every_finished_issue_and_writes_every_week(self):
+        old_week = date(2026, 5, 4)
+        service = self._service(
+            has_rows=False,
+            finished=[
+                _issue("CIR-1", ALICE, _at(old_week + timedelta(days=1))),
+                _issue("CIR-2", BOB, _at(date(2026, 11, 30))),
+                _issue("CIR-3", None, _at(date(2026, 11, 30))),
+            ],
+        )
+
+        report = await service.sync(self.session)
+
+        self.client.list_completed.assert_called_once_with(None)
+        source, weeks, rows = self.repository.replaced
+        self.assertEqual(source, LINEAR_SOURCE)
+        self.assertEqual(weeks, WINDOW_WEEKS | {old_week})
+        self.assertEqual(
+            rows,
+            [
+                IssueWeekCounts(ALICE, TEAM_A, old_week, done=1),
+                IssueWeekCounts(BOB, TEAM_A, date(2026, 11, 30), done=1),
+            ],
+        )
+        self.session.commit.assert_awaited_once()
+        self.assertTrue(report["first_run"])
+        self.assertEqual(report["issues_finished"], 3)
+        self.assertEqual(report["unassigned"], 1)
+        # Only the window's issues are kept in Redis.
+        self.assertEqual(self.redis.smembers(DONE_ACCOUNTS_KEY), {BOB})
+        self.assertNotIn(DONE_KEY.format(email=ALICE), self.redis.zsets)
+
+    async def test_later_runs_read_and_overwrite_only_the_window(self):
+        service = self._service(
+            has_rows=True,
+            finished=[_issue("CIR-9", ALICE, _at(date(2026, 10, 7)))],
+        )
+
+        await service.sync(self.session)
+
+        self.client.list_completed.assert_called_once_with(
+            datetime(2026, 9, 14, tzinfo=timezone.utc)
+        )
+        _, weeks, rows = self.repository.replaced
+        self.assertEqual(weeks, WINDOW_WEEKS)
+        self.assertEqual(rows, [IssueWeekCounts(ALICE, TEAM_A, date(2026, 10, 5), 1)])
+
+    async def test_window_issues_are_kept_per_assignee_with_their_details(self):
+        finished_at = _at(date(2026, 11, 3), hour=9, minute=15)
+        service = self._service(
+            has_rows=True,
+            finished=[
+                _issue("CIR-7", ALICE, finished_at, team=TEAM_B),
+                _issue("CIR-8", None, finished_at),
+            ],
+        )
+
+        await service.sync(self.session)
+
+        self.assertEqual(
+            self.redis.zsets[DONE_KEY.format(email=ALICE)],
+            {"CIR-7": finished_at.timestamp()},
+        )
+        self.assertEqual(
+            json.loads(self.redis.hashes[DONE_DETAILS_KEY]["CIR-7"]),
+            {
+                "title": "Title of CIR-7",
+                "url": "https://linear.example/CIR-7",
+                "team_id": TEAM_B,
+            },
+        )
+        self.assertNotIn("CIR-8", self.redis.hashes[DONE_DETAILS_KEY])
+        self.assertEqual(self.redis.get(DONE_SINCE_KEY), "2026-09-14T00:00:00+00:00")
+
+    async def test_an_issue_no_longer_finished_leaves_the_sets(self):
+        service = self._service(
+            has_rows=True,
+            finished=[_issue("CIR-1", ALICE, _at(date(2026, 11, 2)))],
+        )
+        await service.sync(self.session)
+        # Reopened since: Linear lists only Bob's issue now.
+        self.client.list_completed.return_value = iter([
+            _issue("CIR-2", BOB, _at(date(2026, 11, 3)))
+        ])
+
+        await service.sync(self.session)
+
+        self.assertEqual(self.redis.smembers(DONE_ACCOUNTS_KEY), {BOB})
+        self.assertNotIn(DONE_KEY.format(email=ALICE), self.redis.zsets)
+        self.assertEqual(set(self.redis.hashes[DONE_DETAILS_KEY]), {"CIR-2"})
+
+    async def test_open_issues_are_counted_as_in_progress_or_to_do(self):
+        service = self._service(
+            has_rows=True,
+            finished=[],
+            open_issues=[
+                _issue("CIR-1", ALICE, state="started"),
+                _issue("CIR-2", ALICE, state="started"),
+                _issue("CIR-3", ALICE, state="backlog"),
+                _issue("CIR-4", BOB, state="unstarted"),
+                _issue("CIR-5", BOB, state="backlog"),
+                _issue("CIR-6", BOB, state="triage"),
+                _issue("CIR-7", None, state="started"),
+            ],
+        )
+        self.redis.hset(IN_PROGRESS_KEY, mapping={"left@example.org": 3})
+
+        await service.sync(self.session)
+
+        self.assertEqual(self.redis.hashes[IN_PROGRESS_KEY], {ALICE: "2"})
+        self.assertEqual(self.redis.hashes[TODO_KEY], {ALICE: "1", BOB: "2"})
+
+    async def test_a_failed_write_leaves_redis_untouched(self):
+        service = self._service(
+            has_rows=True,
+            finished=[_issue("CIR-1", ALICE, _at(date(2026, 11, 2)))],
+        )
+        self.redis.set(DONE_SINCE_KEY, "2026-09-07T00:00:00+00:00")
+        self.redis.zadd(DONE_KEY.format(email=BOB), {"CIR-0": 1.0})
+        self.session.commit.side_effect = RuntimeError("database down")
+
+        with self.assertRaises(RuntimeError):
+            await service.sync(self.session)
+
+        self.assertEqual(self.redis.get(DONE_SINCE_KEY), "2026-09-07T00:00:00+00:00")
+        self.assertEqual(self.redis.zsets, {DONE_KEY.format(email=BOB): {"CIR-0": 1.0}})
+        self.client.list_open.assert_not_called()
+
+    async def test_refuses_to_run_without_a_linear_app(self):
+        service = LinearSyncService(
+            logger=MagicMock(),
+            linear_client=None,
+            redis_client=FakeRedis(),
+            issue_weekly_stats_repository=FakeRepository(has_rows=True),
+        )
+
+        self.assertFalse(service.is_configured)
+        with self.assertRaises(RuntimeError):
+            await service.sync(AsyncMock())
+
+
+if __name__ == "__main__":
+    unittest.main()

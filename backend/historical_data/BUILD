@@ -86,3 +86,33 @@ py_library(
         "//backend/common:constants",
     ],
 )
+
+py_library(
+    name = "linear_issues",
+    srcs = ["linear_issues.py"],
+    deps = ["//backend/common:linear_client"],
+)
+
+py_library(
+    name = "linear_sync_service",
+    srcs = ["linear_sync_service.py"],
+    deps = [
+        ":linear_issues",
+        "//backend/common:activity_window",
+        "//backend/common:linear_client",
+        "//backend/repository:repositories",
+        "@pypi//sqlalchemy",
+    ],
+)
+
+py_library(
+    name = "linear_sync_controller",
+    srcs = ["linear_sync_controller.py"],
+    deps = [
+        "//backend/common:api_endpoints",
+        "//backend/common:fast_api_response_wrapper",
+        "//backend/common:permissions",
+        "//backend/utils:permission_decorators",
+        "@pypi//fastapi",
+    ],
+)
