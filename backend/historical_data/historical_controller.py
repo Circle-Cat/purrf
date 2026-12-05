@@ -43,6 +43,8 @@ class HistoricalController:
         google_chat_history_sync_service,
         employment_sync_service,
         activity_query_cache,
+        jira_weekly_counter,
+        database,
     ):
         """
         Initialize the HistoricalController with required dependencies.
@@ -60,6 +62,10 @@ class HistoricalController:
             activity_query_cache: ActivityQueryCache, cleared after each sync so
                 activity queries show the new data straight away -- also when
                 the sync fails, since it may have written part of its data.
+            jira_weekly_counter: JiraWeeklyCounter, run after each Jira issue
+                sync to rewrite the weekly totals.
+            database: Database, for the session the weekly totals are
+                written in.
         """
         self.logger = logger
         self.microsoft_member_sync_service = microsoft_member_sync_service
@@ -71,6 +77,8 @@ class HistoricalController:
         self.google_chat_history_sync_service = google_chat_history_sync_service
         self.employment_sync_service = employment_sync_service
         self.activity_query_cache = activity_query_cache
+        self.jira_weekly_counter = jira_weekly_counter
+        self.database = database
 
         self.router = APIRouter(tags=["history"])
 
@@ -146,6 +154,11 @@ class HistoricalController:
         finally:
             self.activity_query_cache.clear()
 
+    async def _recount_jira_weeks(self) -> dict:
+        """Rewrite the Jira weekly totals from what the sync just stored."""
+        async with self.database.session() as session:
+            return await self.jira_weekly_counter.recount(session)
+
     async def sync_google_chat_history_messages(self):
         """API endpoint to trigger the fetching of messages for all SPACE type Google chat spaces."""
         with self._clearing_activity_cache():
@@ -176,10 +189,11 @@ class HistoricalController:
             result = await asyncio.to_thread(
                 self.jira_history_sync_service.process_update_jira_issues, hours
             )
+            weekly = await self._recount_jira_weeks()
         return api_response(
             success=True,
             message=f"Incremental Jira issues updated successfully for for the past {hours} hour(s).",
-            data={"updated_issues": result},
+            data={"updated_issues": result, "weekly_counts": weekly},
             status_code=HTTPStatus.OK,
         )
 
@@ -189,6 +203,7 @@ class HistoricalController:
             result = await asyncio.to_thread(
                 self.jira_history_sync_service.backfill_all_jira_issues
             )
+            await self._recount_jira_weeks()
         return api_response(
             success=True,
             message="Full Jira issues backfill completed successfully.",
