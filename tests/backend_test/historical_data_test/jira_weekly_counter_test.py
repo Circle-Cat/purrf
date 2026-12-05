@@ -7,6 +7,7 @@ from backend.common.constants import (
     JIRA_LDAP_PROJECT_STATUS_INDEX_KEY,
 )
 from backend.historical_data.jira_weekly_counter import JiraWeeklyCounter
+from backend.utils.date_time_util import DateTimeUtil
 from backend.repository.issue_weekly_stats_repository import (
     JIRA_SOURCE,
     IssueWeekCounts,
@@ -37,6 +38,7 @@ class JiraWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
             logger=MagicMock(),
             redis_client=self.redis,
             issue_weekly_stats_repository=self.repo,
+            date_time_util=DateTimeUtil(logger=MagicMock()),
             today=lambda: TODAY,
         )
 

@@ -60,6 +60,7 @@ py_test(
         "//backend/common:constants",
         "//backend/historical_data:jira_weekly_counter",
         "//backend/repository:repositories",
+        "//backend/utils:date_time_util",
         "//tests/backend_test/code_activity_test:fake_redis",
     ],
 )

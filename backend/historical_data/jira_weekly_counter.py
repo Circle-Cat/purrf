@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.common.activity_window import WINDOW_WEEKS, week_monday, window_start
 from backend.common.constants import (
+    DATE_FORMAT_YMD_NOSEP,
     JIRA_ISSUE_DETAILS_KEY,
     JIRA_LDAP_PROJECT_STATUS_INDEX_KEY,
     JiraIssueStatus,
@@ -33,16 +34,6 @@ _DONE_INDEX = re.compile(
     + re.escape(JiraIssueStatus.DONE.value)
     + "$"
 )
-# Done indexes are scored by finish date as a YYYYMMDD number.
-_SCORE_FORMAT = "%Y%m%d"
-
-
-def _score(day: date) -> int:
-    return int(day.strftime(_SCORE_FORMAT))
-
-
-def _day(score: float) -> date:
-    return datetime.strptime(str(int(score)), _SCORE_FORMAT).date()
 
 
 def _points(value: str | None) -> float:
@@ -60,6 +51,7 @@ class JiraWeeklyCounter:
         logger,
         redis_client,
         issue_weekly_stats_repository,
+        date_time_util,
         today: Callable[[], date] | None = None,
     ):
         """
@@ -67,11 +59,14 @@ class JiraWeeklyCounter:
             logger: The logger instance for logging messages.
             redis_client: Redis client with decoded responses.
             issue_weekly_stats_repository: IssueWeeklyStatsRepository.
+            date_time_util: DateTimeUtil, which also turns finish dates into
+                the done indexes' YYYYMMDD scores when Jira is synced.
             today: Returns today's UTC date; for tests.
         """
         self.logger = logger
         self.redis_client = redis_client
         self.issue_weekly_stats_repository = issue_weekly_stats_repository
+        self.date_time_util = date_time_util
         self.today = today or (lambda: datetime.now(timezone.utc).date())
 
     async def recount(self, session: AsyncSession) -> dict:
@@ -122,12 +117,17 @@ class JiraWeeklyCounter:
         if not indexes:
             return []
 
-        low = _score(since) if since else "-inf"
+        low = self.date_time_util.format_datetime_to_int(since) if since else "-inf"
         pipe = self.redis_client.pipeline(transaction=False)
         for key, _, _ in indexes:
             pipe.zrangebyscore(key, low, "+inf", withscores=True)
         finished = [
-            (ldap, project, issue_id, _day(score))
+            (
+                ldap,
+                project,
+                issue_id,
+                datetime.strptime(str(int(score)), DATE_FORMAT_YMD_NOSEP).date(),
+            )
             for (_, ldap, project), members in zip(indexes, pipe.execute())
             for issue_id, score in members
         ]

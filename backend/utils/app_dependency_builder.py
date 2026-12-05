@@ -581,6 +581,7 @@ class AppDependencyBuilder:
             logger=self.logger,
             redis_client=self.redis_client,
             issue_weekly_stats_repository=IssueWeeklyStatsRepository(),
+            date_time_util=self.date_time_util,
         )
         self.ldap_service = LdapService(
             logger=self.logger,
