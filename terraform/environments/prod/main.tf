@@ -35,6 +35,8 @@ module "purrf_instance" {
   github_app_id               = "5962853"
   github_app_installation_id  = "186726822"
   github_app_private_key      = var.github_app_private_key
+  linear_client_id            = var.linear_client_id
+  linear_client_secret        = var.linear_client_secret
   cf_aud_tag                  = "7bd981f24369c85f68a65377878aacf56c32de6bd10688074524b51ad7c98f08"
   azure_client_id             = "8f3f85f2-be71-4ed5-95e8-3c777f4c6e13"
   azure_tenant_id             = "08502fd6-503a-4dfd-85b7-f13b141dc0c4"

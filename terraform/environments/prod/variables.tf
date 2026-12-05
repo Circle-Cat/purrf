@@ -42,6 +42,19 @@ variable "gmail_refresh_token" {
   sensitive   = true
 }
 
+variable "linear_client_id" {
+  description = "Client ID of the Linear OAuth app that reads finished tasks; supply via TF_VAR. Empty leaves Linear sync off."
+  type        = string
+  default     = ""
+}
+
+variable "linear_client_secret" {
+  description = "Client secret of that Linear OAuth app; supply via TF_VAR. Empty leaves Linear sync off."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 variable "kit_api_key" {
   description = "Kit v4 API key for mentorship notifications; supply via TF_VAR. Empty leaves sending unavailable."
   type        = string
