@@ -203,6 +203,36 @@ class TestLinearSyncService(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("CIR-8", self.redis.hashes[DONE_DETAILS_KEY])
         self.assertEqual(self.redis.get(DONE_SINCE_KEY), "2026-09-14T00:00:00+00:00")
 
+    async def test_an_issue_finished_as_the_window_opens_is_kept(self):
+        window_opens = datetime(2026, 9, 14, tzinfo=timezone.utc)
+        service = self._service(
+            has_rows=True, finished=[_issue("CIR-4", ALICE, window_opens)]
+        )
+
+        await service.sync(self.session)
+
+        self.assertEqual(
+            self.redis.zsets[DONE_KEY.format(email=ALICE)],
+            {"CIR-4": window_opens.timestamp()},
+        )
+
+    async def test_a_rebuild_overlapping_another_clears_the_others_sets(self):
+        service = self._service(
+            has_rows=True,
+            finished=[_issue("CIR-5", ALICE, _at(date(2026, 11, 2)))],
+        )
+
+        def other_rebuild_commits():
+            self.redis.zadd(DONE_KEY.format(email=BOB), {"CIR-6": 1.0})
+            self.redis.sadd(DONE_ACCOUNTS_KEY, BOB)
+
+        self.redis.before_commit = other_rebuild_commits
+
+        await service.sync(self.session)
+
+        self.assertEqual(self.redis.smembers(DONE_ACCOUNTS_KEY), {ALICE})
+        self.assertNotIn(DONE_KEY.format(email=BOB), self.redis.zsets)
+
     async def test_an_issue_no_longer_finished_leaves_the_sets(self):
         service = self._service(
             has_rows=True,

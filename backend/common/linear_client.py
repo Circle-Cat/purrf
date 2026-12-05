@@ -160,7 +160,13 @@ class LinearClient:
             with self._token_lock:
                 self._token = None
             response = self._post_query(query, variables)
-        response.raise_for_status()
+        try:
+            response.raise_for_status()
+        except requests.HTTPError as error:
+            # Linear says why in the body, such as RATELIMITED on a 400.
+            raise requests.HTTPError(
+                f"{error}: {response.text[:500]}", response=response
+            ) from error
         body = response.json()
         if body.get("errors"):
             raise RuntimeError(f"Linear query failed: {body['errors']}")

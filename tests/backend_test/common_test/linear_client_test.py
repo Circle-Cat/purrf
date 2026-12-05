@@ -20,6 +20,7 @@ def _response(body, status=200):
     response = MagicMock()
     response.status_code = status
     response.json.return_value = body
+    response.text = str(body)
     if status >= 400:
         error = requests.HTTPError(f"{status}")
         error.response = response
@@ -159,6 +160,17 @@ class TestLinearClient(unittest.TestCase):
 
         with self.assertRaises(requests.HTTPError):
             list(self.client.list_open())
+
+    def test_an_error_status_carries_linear_explanation(self):
+        self.http.post.side_effect = [
+            _token(),
+            _response({"errors": [{"extensions": {"code": "RATELIMITED"}}]}, 400),
+        ]
+
+        with self.assertRaises(requests.HTTPError) as raised:
+            list(self.client.list_open())
+
+        self.assertIn("RATELIMITED", str(raised.exception))
 
     def test_list_completed_pages_through_archived_issues_finished_since(self):
         self.http.post.side_effect = [
