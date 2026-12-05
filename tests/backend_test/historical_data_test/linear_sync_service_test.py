@@ -287,16 +287,25 @@ class TestLinearSyncService(unittest.IsolatedAsyncioTestCase):
             {open_field(ALICE, PROJECT_B): "1", open_field(BOB, PROJECT_A): "2"},
         )
 
-    async def test_project_names_are_replaced(self):
+    async def test_project_names_are_updated_and_purged_ones_kept(self):
         service = self._service(has_rows=True, finished=[])
-        self.redis.hset(PROJECTS_KEY, mapping={"gone-id": "Gone"})
+        self.redis.hset(
+            PROJECTS_KEY, mapping={"purged-id": "Purged", PROJECT_A: "Old name"}
+        )
 
         await service.sync(self.session)
 
         self.assertEqual(
             self.redis.hashes[PROJECTS_KEY],
-            {PROJECT_A: "Chat Service", PROJECT_B: "Feed Service"},
+            {
+                "purged-id": "Purged",
+                PROJECT_A: "Chat Service",
+                PROJECT_B: "Feed Service",
+            },
         )
+
+    def test_open_field_is_the_address_then_the_project(self):
+        self.assertEqual(open_field(ALICE, PROJECT_A), "alice@example.org project-a-id")
 
     async def test_a_failed_read_of_projects_writes_nothing(self):
         service = self._service(
@@ -309,6 +318,7 @@ class TestLinearSyncService(unittest.IsolatedAsyncioTestCase):
             await service.sync(self.session)
 
         self.assertIsNone(self.repository.replaced)
+        self.session.commit.assert_not_awaited()
         self.assertEqual(self.redis.zsets, {})
 
     async def test_a_failed_write_leaves_redis_untouched(self):
@@ -326,6 +336,7 @@ class TestLinearSyncService(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.redis.get(DONE_SINCE_KEY), "2026-09-07T00:00:00+00:00")
         self.assertEqual(self.redis.zsets, {DONE_KEY.format(email=BOB): {"CIR-0": 1.0}})
         self.assertNotIn(IN_PROGRESS_KEY, self.redis.hashes)
+        self.assertNotIn(PROJECTS_KEY, self.redis.hashes)
 
     async def test_a_failed_read_of_open_issues_writes_nothing(self):
         service = self._service(

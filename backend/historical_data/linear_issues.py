@@ -30,14 +30,15 @@ DONE_DETAILS_KEY = "linear:done:details"
 # progress in that project, and still to do.
 IN_PROGRESS_KEY = "linear:in_progress"
 TODO_KEY = "linear:todo"
-# Project id -> name, for every Linear project.
+# Project id -> name, for every Linear project seen. Names are never removed:
+# weeks no longer rewritten still name projects Linear has since purged.
 PROJECTS_KEY = "linear:projects"
 
 
 def open_field(email: str, project_id: str) -> str:
     """The field of an assignee's open issues in one project.
 
-    Neither an address nor a project id holds a space.
+    A project id holds no space, so ``field.rsplit(" ", 1)`` splits it back.
     """
     return f"{email} {project_id}"
 
@@ -157,14 +158,11 @@ class LinearIssues:
             pipe.hset(TODO_KEY, mapping=todo)
         pipe.execute()
 
-    def replace_projects(self, projects: dict[str, str]) -> None:
-        """Replace the project names in one transaction.
+    def update_projects(self, projects: dict[str, str]) -> None:
+        """Add or rename projects, keeping those Linear no longer lists.
 
         Args:
             projects: Project id to name.
         """
-        pipe = self.redis_client.pipeline(transaction=True)
-        pipe.delete(PROJECTS_KEY)
         if projects:
-            pipe.hset(PROJECTS_KEY, mapping=projects)
-        pipe.execute()
+            self.redis_client.hset(PROJECTS_KEY, mapping=projects)

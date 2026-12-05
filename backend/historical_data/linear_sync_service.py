@@ -132,9 +132,10 @@ class LinearSyncService:
         )
         await session.commit()
 
+        # Names first, so no issue counted below names an unknown project.
+        self.issues.update_projects(projects)
         accounts = self.issues.rebuild_done(finished, window_begins)
         self.issues.replace_open_counts(open_issues)
-        self.issues.replace_projects(projects)
 
         report = {
             "first_run": first_run,
