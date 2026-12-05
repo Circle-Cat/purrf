@@ -19,6 +19,11 @@ GERRIT_WEBHOOK_TARGET_URL = "GERRIT_WEBHOOK_TARGET_URL"
 GERRIT_WEBHOOK_EVENTS = "GERRIT_WEBHOOK_EVENTS"
 GERRIT_WEBHOOK_PROJECT = "GERRIT_WEBHOOK_PROJECT"
 
+# Master switch for Gerrit data collection. Off unless the value is exactly
+# "true". It gates the Pub/Sub push endpoint, both Gerrit backfill endpoints,
+# and the webhook-registration script.
+GERRIT_COLLECTION_ENABLED = "GERRIT_COLLECTION_ENABLED"
+
 AZURE_CLIENT_ID = "AZURE_CLIENT_ID"
 AZURE_CLIENT_SECRET = "AZURE_CLIENT_SECRET"
 AZURE_TENANT_ID = "AZURE_TENANT_ID"
