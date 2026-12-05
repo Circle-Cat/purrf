@@ -114,6 +114,44 @@ class IssueWeeklyStatsRepository:
         )
         return bool(result.scalar())
 
+    async def linear_accounts_by_ldap(
+        self, session: AsyncSession, ldaps: list[str]
+    ) -> dict[str, set[str]]:
+        """The Linear accounts whose tasks count towards each ldap.
+
+        The same accounts ``totals_by_ldap`` adds up Linear rows for: every
+        confirmed address, lowercase, of the user whose confirmed company
+        address the ldap names, and the company address itself, which stands
+        for a leaver without a Purrf account.
+
+        Args:
+            session (AsyncSession): The active async database session.
+            ldaps (list[str]): Whose accounts to look up.
+
+        Returns:
+            dict[str, set[str]]: Every ldap given, to its addresses.
+        """
+        accounts = {ldap: {ldap.lower() + INTERNAL_DOMAIN} for ldap in ldaps}
+        if not ldaps:
+            return accounts
+        by_address: dict[str, list[str]] = {}
+        for ldap in accounts:
+            by_address.setdefault(ldap.lower() + INTERNAL_DOMAIN, []).append(ldap)
+        owner = UserEmailsEntity.__table__.alias("owner")
+        result = await session.execute(
+            select(func.lower(owner.c.email), func.lower(UserEmailsEntity.email))
+            .join(UserEmailsEntity, UserEmailsEntity.user_id == owner.c.user_id)
+            .where(
+                owner.c.otp_confirmed.is_(True),
+                func.lower(owner.c.email).in_(by_address),
+                UserEmailsEntity.otp_confirmed.is_(True),
+            )
+        )
+        for address, email in result.all():
+            for ldap in by_address[address]:
+                accounts[ldap].add(email)
+        return accounts
+
     async def totals_by_ldap(
         self,
         session: AsyncSession,

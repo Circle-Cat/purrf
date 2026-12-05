@@ -82,6 +82,7 @@ py_library(
         ":pipeline_results",
         "//backend/common:activity_window",
         "//backend/common:constants",
+        "//backend/common:linear_client",
         "//backend/repository:repositories",
     ],
 )

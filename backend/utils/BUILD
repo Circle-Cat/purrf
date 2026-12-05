@@ -144,6 +144,7 @@ py_library(
         "//backend/historical_data:historical_controller",
         "//backend/historical_data:jira_history_sync_service",
         "//backend/historical_data:jira_weekly_counter",
+        "//backend/historical_data:linear_issues",
         "//backend/historical_data:linear_sync_controller",
         "//backend/historical_data:linear_sync_service",
         "//backend/historical_data:microsoft_chat_history_sync_service",
