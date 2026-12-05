@@ -21,6 +21,10 @@ from backend.common.api_endpoints import (
     GOOGLE_CHAT_SYNC_HISTORY_MESSAGES_ENDPOINT,
 )
 
+GERRIT_COLLECTION_DISABLED_MESSAGE = (
+    "Gerrit collection is disabled; nothing was backfilled."
+)
+
 
 class GoogleCalendarPullRequest(BaseModel):
     start_date: str | None = None
@@ -31,19 +35,9 @@ class GerritBackfillRequest(BaseModel):
     statuses: list[str] | None = None
 
 
-GERRIT_COLLECTION_DISABLED_MESSAGE = (
-    "Gerrit collection is disabled; nothing was backfilled."
-)
-
-
 def _gerrit_collection_disabled_response():
-    """Answer a Gerrit request while the collection switch is off.
-
-    The HTTP status is 200 so clients do not treat a deliberately disabled
-    collection as a hard error, but ``success`` is false and the message says
-    nothing was written; a 200 here must never be read as "backfill completed".
-    The response is built before any service is called, so no Redis write or
-    cache clear happens.
+    """Answer 200 with success=False when Gerrit collection is off;
+    nothing is written and the cache is left alone.
     """
     return api_response(
         success=False,
@@ -316,11 +310,6 @@ class HistoricalController:
         )
 
     async def backfill_gerrit_changes(self, request_body: GerritBackfillRequest):
-        """API endpoint to backfill Gerrit changes into Redis.
-
-        Returns 200 with ``success: false`` without touching the Gerrit service
-        while collection is disabled; see GERRIT_COLLECTION_ENABLED.
-        """
         if not is_gerrit_collection_enabled():
             return _gerrit_collection_disabled_response()
 
@@ -338,11 +327,6 @@ class HistoricalController:
         )
 
     async def backfill_gerrit_projects(self):
-        """API endpoint to backfill Gerrit projects into Redis.
-
-        Returns 200 with ``success: false`` without touching the Gerrit service
-        while collection is disabled; see GERRIT_COLLECTION_ENABLED.
-        """
         if not is_gerrit_collection_enabled():
             return _gerrit_collection_disabled_response()
 
