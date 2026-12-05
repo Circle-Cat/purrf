@@ -278,3 +278,12 @@ py_test(
         "//backend/common:linkedin_url",
     ],
 )
+
+py_test(
+    name = "gerrit_collection_test",
+    srcs = ["gerrit_collection_test.py"],
+    deps = [
+        "//backend/common:environment_constants",
+        "//backend/common:gerrit_collection",
+    ],
+)
