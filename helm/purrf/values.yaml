@@ -244,13 +244,6 @@ cronjobs:
     concurrencyPolicy: Forbid
     # The first run reads every pull request ever made.
     activeDeadlineSeconds: 3600
-  - name: update-linear-issues
-    schedule: "20 11 * * *"    # 11:20 UTC daily
-    url: "/api/linear/sync"
-    # Prod only, like update-github-activity: test and staging list it in
-    # suspendCronjobs and sync Linear by hand.
-    concurrencyPolicy: Forbid
-    activeDeadlineSeconds: 900
 
 # Names of cronjobs this environment keeps suspended, set in that
 # environment's values file. A suspended job still exists and can be started
