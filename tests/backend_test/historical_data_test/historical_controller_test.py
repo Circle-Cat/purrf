@@ -399,6 +399,7 @@ class TestHistoricalController(unittest.TestCase):
         )
 
     def test_backfill_gerrit_changes_returns_ok_without_writes_when_disabled(self):
+        """Return 200 with success=False and skip sync/cache clear when disabled."""
         self._set_authenticated_user()
 
         with patch.dict(os.environ, {GERRIT_COLLECTION_ENABLED: "false"}):
