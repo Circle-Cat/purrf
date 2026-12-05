@@ -2,8 +2,10 @@
 
 import json
 import unittest
+from unittest.mock import MagicMock
 from datetime import datetime, timezone
 
+from backend.common.exceptions import ActivityDataUnavailableError
 from backend.common.linear_client import NO_PROJECT
 from backend.historical_data.linear_issues import (
     DONE_DETAILS_KEY,
@@ -144,9 +146,47 @@ class TestLinearIssuesReads(unittest.TestCase):
         self.redis.zadd(DONE_KEY.format(email=ALICE), {"CIR-1": _ts(3).timestamp()})
         self.redis.hset(TODO_KEY, mapping={open_field(ALICE, PROJECT_A): 2})
 
+        self.redis.hset(DONE_DETAILS_KEY, mapping={"CIR-1": '{"project_id": "p"}'})
+
         self.assertEqual(issues.done_counts([ALICE], _ts(1), _ts(30)), {ALICE: 1})
+        self.assertEqual(
+            issues.done_counts([ALICE], _ts(1), _ts(30), projects=["p"]), {ALICE: 1}
+        )
         self.assertEqual(issues.current_open_counts([ALICE]), ({ALICE: 0}, {ALICE: 2}))
-        self.assertEqual(retry.pipelines, 2)
+        issues.project_names()
+        # One read unfiltered, two filtered, one for open counts, one for names.
+        self.assertEqual(retry.pipelines, 5)
+
+    def test_a_short_reply_is_unavailable_data_not_zero(self):
+        retry = MagicMock()
+        retry.execute_pipeline.return_value = []
+        issues = LinearIssues(self.redis, retry_utils=retry)
+
+        for read in (
+            lambda: issues.done_counts([ALICE], _ts(1), _ts(30)),
+            lambda: issues.current_open_counts([ALICE]),
+            lambda: issues.project_names(),
+        ):
+            with (
+                self.subTest(read=read),
+                self.assertRaises(ActivityDataUnavailableError),
+            ):
+                read()
+
+    def test_an_issue_without_details_is_in_no_project_asked_for(self):
+        self.redis.zadd(
+            DONE_KEY.format(email=ALICE),
+            {"CIR-1": _ts(3).timestamp(), "CIR-2": _ts(4).timestamp()},
+        )
+        self.redis.hset(
+            DONE_DETAILS_KEY,
+            mapping={"CIR-1": json.dumps({"project_id": PROJECT_A})},
+        )
+
+        self.assertEqual(
+            self.issues.done_counts([ALICE], _ts(1), _ts(30), projects=[PROJECT_A]),
+            {ALICE: 1},
+        )
 
 
 if __name__ == "__main__":

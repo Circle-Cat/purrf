@@ -40,9 +40,6 @@ class TestJiraAnalyticsService(IsolatedAsyncioTestCase):
         self.mock_linear = Mock()
         self.mock_linear.done_counts.return_value = {}
         self.mock_linear.current_open_counts.return_value = ({}, {})
-        self.mock_linear.project_names.return_value = {
-            self.LINEAR_PROJECT: "Chat Service"
-        }
 
         # Make retry util execute the function directly
         self.mock_retry_utils.get_retry_on_transient.side_effect = (
@@ -598,7 +595,7 @@ class TestJiraAnalyticsService(IsolatedAsyncioTestCase):
 
     # Linear. Each user's addresses differ, so a count read for the wrong
     # one shows up.
-    LINEAR_PROJECT = "linear-project-id"
+    LINEAR_PROJECT = "4f2c9a1e-7b3d-4c8e-9a21-5d6f0b8c3e17"
     LINEAR_ACCOUNTS = {
         "user1": {"user1@circlecat.org", "user1.home@example.com"},
         "user2": {"user2@circlecat.org"},
