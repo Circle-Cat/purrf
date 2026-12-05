@@ -19,25 +19,25 @@ from backend.repository.issue_weekly_stats_repository import (
 
 
 def count_weeks(issues: Iterable[LinearIssue]) -> list[IssueWeekCounts]:
-    """Finished issues per assignee, team and week (UTC).
+    """Finished issues per assignee, project and week (UTC).
 
     Issues nobody is assigned to count for no one and are left out.
 
     Returns:
-        list[IssueWeekCounts]: One row per assignee, team and week with
-        anything finished; ``done_points`` stays 0, as Linear's teams do not
-        estimate.
+        list[IssueWeekCounts]: One row per assignee, project and week with
+        anything finished; an issue in no project counts under NO_PROJECT.
+        ``done_points`` stays 0, as Linear's teams do not estimate.
     """
     totals: dict[tuple[str, str, date], int] = {}
     for issue in issues:
         if not issue.assignee_email or issue.completed_at is None:
             continue
         week = week_monday(issue.completed_at.astimezone(timezone.utc).date())
-        key = (issue.assignee_email, issue.team_id, week)
+        key = (issue.assignee_email, issue.project_id, week)
         totals[key] = totals.get(key, 0) + 1
     return [
-        IssueWeekCounts(account=email, project=team, week_start=week, done=done)
-        for (email, team, week), done in totals.items()
+        IssueWeekCounts(account=email, project=project, week_start=week, done=done)
+        for (email, project, week), done in totals.items()
     ]
 
 
@@ -48,8 +48,8 @@ class LinearSyncService:
     Linear and overwrites those 12 weeks in Postgres; older weeks are left as
     they are. The first run, with no Linear rows yet, reads every issue ever
     finished and writes every week. Each run then rebuilds the Redis sets of
-    the window's finished issues and the counts of open ones (see
-    LinearIssues).
+    the window's finished issues, the counts of open ones and the project
+    names (see LinearIssues).
 
     Called from a controller with the session it opened; this service commits.
     """
@@ -123,6 +123,7 @@ class LinearSyncService:
         open_issues = await asyncio.to_thread(
             lambda: list(self.linear_client.list_open())
         )
+        projects = await asyncio.to_thread(self.linear_client.list_projects)
         rows = count_weeks(finished)
         weeks = {first_week + timedelta(weeks=i) for i in range(WINDOW_WEEKS)}
         weeks |= {row.week_start for row in rows}
@@ -133,6 +134,7 @@ class LinearSyncService:
 
         accounts = self.issues.rebuild_done(finished, window_begins)
         self.issues.replace_open_counts(open_issues)
+        self.issues.replace_projects(projects)
 
         report = {
             "first_run": first_run,
@@ -142,6 +144,7 @@ class LinearSyncService:
             "rows": len(rows),
             "accounts_in_window": accounts,
             "open_issues": len(open_issues),
+            "projects": len(projects),
         }
         self.logger.info("Linear sync finished: %s", report)
         return report

@@ -5,14 +5,16 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 
-from backend.common.linear_client import LinearIssue
+from backend.common.linear_client import NO_PROJECT, LinearIssue
 from backend.historical_data.linear_issues import (
     DONE_ACCOUNTS_KEY,
     DONE_DETAILS_KEY,
     DONE_KEY,
     DONE_SINCE_KEY,
     IN_PROGRESS_KEY,
+    PROJECTS_KEY,
     TODO_KEY,
+    open_field,
 )
 from backend.historical_data.linear_sync_service import LinearSyncService, count_weeks
 from backend.repository.issue_weekly_stats_repository import (
@@ -26,8 +28,8 @@ NOW = datetime(2026, 12, 4, 15, 30, tzinfo=timezone.utc)
 WINDOW_MONDAY = date(2026, 9, 14)
 WINDOW_WEEKS = {WINDOW_MONDAY + timedelta(weeks=i) for i in range(12)}
 
-TEAM_A = "team-a-id"
-TEAM_B = "team-b-id"
+PROJECT_A = "project-a-id"
+PROJECT_B = "project-b-id"
 ALICE = "alice@example.org"
 BOB = "bob@example.org"
 
@@ -36,14 +38,14 @@ def _issue(
     identifier,
     email,
     completed_at=None,
-    team=TEAM_A,
+    project=PROJECT_A,
     state="completed",
 ):
     return LinearIssue(
         identifier=identifier,
         title=f"Title of {identifier}",
         url=f"https://linear.example/{identifier}",
-        team_id=team,
+        project_id=project,
         assignee_email=email,
         state_type=state,
         completed_at=completed_at,
@@ -74,24 +76,24 @@ def _row_key(row: IssueWeekCounts):
 
 
 class TestCountWeeks(unittest.TestCase):
-    def test_counts_per_assignee_team_and_monday_based_week(self):
+    def test_counts_per_assignee_project_and_monday_based_week(self):
         sunday_late = datetime(2026, 11, 29, 23, 59, tzinfo=timezone.utc)
         monday_start = datetime(2026, 11, 30, 0, 0, tzinfo=timezone.utc)
         rows = count_weeks([
             _issue("CIR-1", ALICE, sunday_late),
             _issue("CIR-2", ALICE, monday_start),
             _issue("CIR-3", ALICE, monday_start + timedelta(days=2)),
-            _issue("OPS-4", ALICE, monday_start, team=TEAM_B),
+            _issue("OPS-4", ALICE, monday_start, project=PROJECT_B),
             _issue("CIR-5", BOB, monday_start),
         ])
 
         self.assertEqual(
             sorted(rows, key=_row_key),
             [
-                IssueWeekCounts(ALICE, TEAM_A, date(2026, 11, 23), done=1),
-                IssueWeekCounts(ALICE, TEAM_A, date(2026, 11, 30), done=2),
-                IssueWeekCounts(ALICE, TEAM_B, date(2026, 11, 30), done=1),
-                IssueWeekCounts(BOB, TEAM_A, date(2026, 11, 30), done=1),
+                IssueWeekCounts(ALICE, PROJECT_A, date(2026, 11, 23), done=1),
+                IssueWeekCounts(ALICE, PROJECT_A, date(2026, 11, 30), done=2),
+                IssueWeekCounts(ALICE, PROJECT_B, date(2026, 11, 30), done=1),
+                IssueWeekCounts(BOB, PROJECT_A, date(2026, 11, 30), done=1),
             ],
         )
 
@@ -118,6 +120,10 @@ class TestLinearSyncService(unittest.IsolatedAsyncioTestCase):
         self.client = MagicMock()
         self.client.list_completed.return_value = iter(finished)
         self.client.list_open.return_value = iter(open_issues)
+        self.client.list_projects.return_value = {
+            PROJECT_A: "Chat Service",
+            PROJECT_B: "Feed Service",
+        }
         self.redis = FakeRedis()
         self.repository = FakeRepository(has_rows)
         self.session = AsyncMock()
@@ -149,8 +155,8 @@ class TestLinearSyncService(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             rows,
             [
-                IssueWeekCounts(ALICE, TEAM_A, old_week, done=1),
-                IssueWeekCounts(BOB, TEAM_A, date(2026, 11, 30), done=1),
+                IssueWeekCounts(ALICE, PROJECT_A, old_week, done=1),
+                IssueWeekCounts(BOB, PROJECT_A, date(2026, 11, 30), done=1),
             ],
         )
         self.session.commit.assert_awaited_once()
@@ -174,14 +180,16 @@ class TestLinearSyncService(unittest.IsolatedAsyncioTestCase):
         )
         _, weeks, rows = self.repository.replaced
         self.assertEqual(weeks, WINDOW_WEEKS)
-        self.assertEqual(rows, [IssueWeekCounts(ALICE, TEAM_A, date(2026, 10, 5), 1)])
+        self.assertEqual(
+            rows, [IssueWeekCounts(ALICE, PROJECT_A, date(2026, 10, 5), 1)]
+        )
 
     async def test_window_issues_are_kept_per_assignee_with_their_details(self):
         finished_at = _at(date(2026, 11, 3), hour=9, minute=15)
         service = self._service(
             has_rows=True,
             finished=[
-                _issue("CIR-7", ALICE, finished_at, team=TEAM_B),
+                _issue("CIR-7", ALICE, finished_at, project=PROJECT_B),
                 _issue("CIR-8", None, finished_at),
             ],
         )
@@ -197,7 +205,7 @@ class TestLinearSyncService(unittest.IsolatedAsyncioTestCase):
             {
                 "title": "Title of CIR-7",
                 "url": "https://linear.example/CIR-7",
-                "team_id": TEAM_B,
+                "project_id": PROJECT_B,
             },
         )
         self.assertNotIn("CIR-8", self.redis.hashes[DONE_DETAILS_KEY])
@@ -257,19 +265,51 @@ class TestLinearSyncService(unittest.IsolatedAsyncioTestCase):
             open_issues=[
                 _issue("CIR-1", ALICE, state="started"),
                 _issue("CIR-2", ALICE, state="started"),
-                _issue("CIR-3", ALICE, state="backlog"),
+                _issue("CIR-8", ALICE, state="started", project=NO_PROJECT),
+                _issue("CIR-3", ALICE, state="backlog", project=PROJECT_B),
                 _issue("CIR-4", BOB, state="unstarted"),
                 _issue("CIR-5", BOB, state="backlog"),
                 _issue("CIR-6", BOB, state="triage"),
                 _issue("CIR-7", None, state="started"),
             ],
         )
-        self.redis.hset(IN_PROGRESS_KEY, mapping={"left@example.org": 3})
+        stale = open_field("left@example.org", PROJECT_A)
+        self.redis.hset(IN_PROGRESS_KEY, mapping={stale: 3})
 
         await service.sync(self.session)
 
-        self.assertEqual(self.redis.hashes[IN_PROGRESS_KEY], {ALICE: "2"})
-        self.assertEqual(self.redis.hashes[TODO_KEY], {ALICE: "1", BOB: "2"})
+        self.assertEqual(
+            self.redis.hashes[IN_PROGRESS_KEY],
+            {open_field(ALICE, PROJECT_A): "2", open_field(ALICE, NO_PROJECT): "1"},
+        )
+        self.assertEqual(
+            self.redis.hashes[TODO_KEY],
+            {open_field(ALICE, PROJECT_B): "1", open_field(BOB, PROJECT_A): "2"},
+        )
+
+    async def test_project_names_are_replaced(self):
+        service = self._service(has_rows=True, finished=[])
+        self.redis.hset(PROJECTS_KEY, mapping={"gone-id": "Gone"})
+
+        await service.sync(self.session)
+
+        self.assertEqual(
+            self.redis.hashes[PROJECTS_KEY],
+            {PROJECT_A: "Chat Service", PROJECT_B: "Feed Service"},
+        )
+
+    async def test_a_failed_read_of_projects_writes_nothing(self):
+        service = self._service(
+            has_rows=True,
+            finished=[_issue("CIR-1", ALICE, _at(date(2026, 11, 2)))],
+        )
+        self.client.list_projects.side_effect = RuntimeError("Linear down")
+
+        with self.assertRaises(RuntimeError):
+            await service.sync(self.session)
+
+        self.assertIsNone(self.repository.replaced)
+        self.assertEqual(self.redis.zsets, {})
 
     async def test_a_failed_write_leaves_redis_untouched(self):
         service = self._service(
