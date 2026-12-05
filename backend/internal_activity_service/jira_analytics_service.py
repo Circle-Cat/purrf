@@ -16,6 +16,7 @@ from itertools import product
 from collections import defaultdict
 
 from backend.common.activity_window import resolve_range
+from backend.common.linear_client import is_linear_project
 from backend.repository.issue_weekly_stats_repository import IssueTotals
 
 
@@ -30,6 +31,7 @@ class JiraAnalyticsService:
         activity_query_cache,
         database,
         issue_weekly_stats_repository,
+        linear_issues,
         today=lambda: datetime.now(timezone.utc).date(),
     ):
         """
@@ -45,6 +47,8 @@ class JiraAnalyticsService:
             database: Database, for read-only sessions.
             issue_weekly_stats_repository: IssueWeeklyStatsRepository, for
                 finished issues before the activity window.
+            linear_issues: LinearIssues, for Linear issues inside the window
+                and open right now.
             today: Today's UTC date; replaceable in tests.
         """
         self.logger = logger
@@ -55,6 +59,7 @@ class JiraAnalyticsService:
         self.activity_query_cache = activity_query_cache
         self.database = database
         self.issue_weekly_stats_repository = issue_weekly_stats_repository
+        self.linear_issues = linear_issues
         self.today = today
 
         if not self.logger:
@@ -100,6 +105,13 @@ class JiraAnalyticsService:
         be shorter than the count. In-progress and to-do issues are always the
         current ones, whatever the range.
 
+        Linear issues add to the counts, never to the lists. Projects asked
+        for may be Jira's or Linear's (NO_PROJECT for Linear issues in none),
+        and each source counts only its own. Inside the window Linear's
+        finished issues are counted from Redis; whole weeks already hold both
+        in the weekly totals. An ldap's Linear issues are those assigned to
+        any confirmed address of its user, or to its company address.
+
         Args:
             status_list : list[JiraIssueStatus] | None
                 List of Jira issue statuses to include (e.g., DONE, IN_PROGRESS, TODO).
@@ -107,7 +119,8 @@ class JiraAnalyticsService:
             ldaps : list[str] | None
                 List of user LDAPs to include in the summary. If None, uses all active interns and employees.
             project_ids : list[str] | None
-                List of Jira project IDs to include. If None, fetches all available projects.
+                Jira and Linear project IDs to include. If None, every project
+                of both.
             start_date : str | None
                 Start date of the range (ISO format or other accepted by date_time_util).
                 If None, a default range is used.
@@ -123,6 +136,9 @@ class JiraAnalyticsService:
                 - For each ldap:
                     - A list of issue IDs for each requested status.
                     - "done_count": int, how many issues were finished.
+                    - "in_progress_count" and "todo_count": int, how many
+                      issues are in progress and still to do right now; 0
+                      for a status not asked for.
                     - "done_story_points_total": float, sum of story points for DONE issues (0.0 if none or not requested).
 
         Example structure:
@@ -137,6 +153,8 @@ class JiraAnalyticsService:
                 "in_progress": ["inprogress-issue-1"],
                 "todo": [],
                 "done_count": 2,
+                "in_progress_count": 1,
+                "todo_count": 0,
                 "done_story_points_total": 8.0
             }
         }
@@ -154,7 +172,12 @@ class JiraAnalyticsService:
         # The weekly totals keep projects since removed from Jira's list, so
         # with no projects asked for they are read unfiltered.
         weekly_projects = list(project_ids) if project_ids else None
-        project_ids = list(project_ids or self.get_all_jira_projects())
+        if weekly_projects is None:
+            linear_projects = None
+            project_ids = list(self.get_all_jira_projects())
+        else:
+            linear_projects = [p for p in weekly_projects if is_linear_project(p)]
+            project_ids = [p for p in weekly_projects if not is_linear_project(p)]
 
         cache = self.activity_query_cache
         summary = cache.get_or_compute(
@@ -174,24 +197,68 @@ class JiraAnalyticsService:
         )
         summary["time_range"]["whole_weeks"] = not covered.exact
 
+        done = JiraIssueStatus.DONE in status_list
+        read_weekly = done and not covered.exact
+        counts_linear = linear_projects is None or bool(linear_projects)
+        linear_done = done and covered.exact and counts_linear
+        linear_open = counts_linear and (
+            JiraIssueStatus.IN_PROGRESS in status_list
+            or JiraIssueStatus.TODO in status_list
+        )
         weekly = None
-        if not covered.exact and JiraIssueStatus.DONE in status_list:
+        linear_accounts = {}
+        if read_weekly or linear_done or linear_open:
             async with self.database.session() as session:
-                weekly = await self.issue_weekly_stats_repository.totals_by_ldap(
-                    session,
-                    ldaps,
-                    covered.first_week,
-                    covered.last_week,
-                    weekly_projects,
-                )
+                if read_weekly:
+                    weekly = await self.issue_weekly_stats_repository.totals_by_ldap(
+                        session,
+                        ldaps,
+                        covered.first_week,
+                        covered.last_week,
+                        weekly_projects,
+                    )
+                if linear_done or linear_open:
+                    linear_accounts = await self.issue_weekly_stats_repository.linear_accounts_by_ldap(
+                        session, ldaps
+                    )
+        emails = {email for accounts in linear_accounts.values() for email in accounts}
+        done_by_email = (
+            self.linear_issues.done_counts(
+                emails, covered.start, covered.end, linear_projects
+            )
+            if linear_done
+            else {}
+        )
+        in_progress_by_email, todo_by_email = (
+            self.linear_issues.current_open_counts(emails, linear_projects)
+            if linear_open
+            else ({}, {})
+        )
+        # Both come back together; a status not asked for counts nothing.
+        if JiraIssueStatus.IN_PROGRESS not in status_list:
+            in_progress_by_email = {}
+        if JiraIssueStatus.TODO not in status_list:
+            todo_by_email = {}
+
+        def linear(counts, ldap):
+            return sum(counts.get(email, 0) for email in linear_accounts.get(ldap, ()))
+
         for ldap in ldaps:
             row = summary[ldap]
             if weekly is None:
-                row["done_count"] = len(row[JiraIssueStatus.DONE.value])
+                row["done_count"] = len(row[JiraIssueStatus.DONE.value]) + linear(
+                    done_by_email, ldap
+                )
             else:
                 totals = weekly.get(ldap, IssueTotals())
                 row["done_count"] = totals.done
                 row["done_story_points_total"] = totals.done_points
+            row["in_progress_count"] = len(
+                row[JiraIssueStatus.IN_PROGRESS.value]
+            ) + linear(in_progress_by_email, ldap)
+            row["todo_count"] = len(row[JiraIssueStatus.TODO.value]) + linear(
+                todo_by_email, ldap
+            )
         return summary
 
     def _get_issues_summary(

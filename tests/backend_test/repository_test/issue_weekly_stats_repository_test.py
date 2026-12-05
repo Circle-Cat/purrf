@@ -24,7 +24,7 @@ WEEK_3 = date(2026, 6, 22)
 # Distinct project ids, so a column read in the wrong place shows up.
 PURRF = "10100"
 MATCHER = "10213"
-LINEAR_TEAM = "4f2c9a1e"
+LINEAR_PROJECT = "4f2c9a1e-7b3d-4c8e-9a21-5d6f0b8c3e17"
 
 
 def _make_user(first_name: str) -> UsersEntity:
@@ -70,6 +70,13 @@ class TestIssueWeeklyStatsRepository(BaseRepositoryTestLib):
                 user_id=self.alice.user_id,
                 email="Alice.Home@example.com",
                 otp_confirmed=True,
+                is_primary=False,
+            ),
+            # Alice's, but never confirmed: counts for no one.
+            UserEmailsEntity(
+                user_id=self.alice.user_id,
+                email="alice.old@example.com",
+                otp_confirmed=False,
                 is_primary=False,
             ),
             UserEmailsEntity(
@@ -124,7 +131,7 @@ class TestIssueWeeklyStatsRepository(BaseRepositoryTestLib):
             _row(JIRA_SOURCE, "alice", PURRF, WEEK_1, 4, 5.0),
             _row(JIRA_SOURCE, "alice", PURRF, WEEK_2, 3, 2.0),
             _row(JIRA_SOURCE, "bob", PURRF, WEEK_2, 1, 1.0),
-            _row(LINEAR_SOURCE, "alice@circlecat.org", LINEAR_TEAM, WEEK_2, 6),
+            _row(LINEAR_SOURCE, "alice@circlecat.org", LINEAR_PROJECT, WEEK_2, 6),
         ])
 
         async with self.session_maker() as session:
@@ -145,7 +152,7 @@ class TestIssueWeeklyStatsRepository(BaseRepositoryTestLib):
             [
                 (JIRA_SOURCE, "alice", PURRF, WEEK_1, 4, 5.0),
                 (JIRA_SOURCE, "alice", MATCHER, WEEK_2, 2, 1.5),
-                (LINEAR_SOURCE, "alice@circlecat.org", LINEAR_TEAM, WEEK_2, 6, 0.0),
+                (LINEAR_SOURCE, "alice@circlecat.org", LINEAR_PROJECT, WEEK_2, 6, 0.0),
             ],
         )
 
@@ -163,7 +170,7 @@ class TestIssueWeeklyStatsRepository(BaseRepositoryTestLib):
         async with self.session_maker() as session:
             self.assertFalse(await self.repo.has_rows(session, JIRA_SOURCE))
         await self.insert_entities([
-            _row(LINEAR_SOURCE, "alice@circlecat.org", LINEAR_TEAM, WEEK_1, 1)
+            _row(LINEAR_SOURCE, "alice@circlecat.org", LINEAR_PROJECT, WEEK_1, 1)
         ])
 
         async with self.session_maker() as session:
@@ -174,19 +181,23 @@ class TestIssueWeeklyStatsRepository(BaseRepositoryTestLib):
         await self.insert_entities([
             _row(JIRA_SOURCE, "alice", PURRF, WEEK_1, 4, 5.0),
             # Linear by a confirmed personal address, in another case.
-            _row(LINEAR_SOURCE, "alice.home@example.com", LINEAR_TEAM, WEEK_2, 6),
+            _row(LINEAR_SOURCE, "alice.home@example.com", LINEAR_PROJECT, WEEK_2, 6),
             # Bob's second company address, in another case.
             _row(JIRA_SOURCE, "Robert", MATCHER, WEEK_1, 2, 3.0),
             _row(JIRA_SOURCE, "bob", PURRF, WEEK_2, 1, 0.5),
             # A leaver with no Purrf account keeps their history, under any
             # case.
             _row(JIRA_SOURCE, "Carol", PURRF, WEEK_1, 7, 8.0),
-            _row(LINEAR_SOURCE, "Carol@circlecat.org", LINEAR_TEAM, WEEK_2, 12),
+            _row(LINEAR_SOURCE, "Carol@circlecat.org", LINEAR_PROJECT, WEEK_2, 12),
             # An unconfirmed company address names nobody, so the user's rows
             # under other addresses are not this ldap's.
             _row(JIRA_SOURCE, "unconfirmed", PURRF, WEEK_1, 9, 9.0),
             _row(
-                LINEAR_SOURCE, "unconfirmed.home@example.com", LINEAR_TEAM, WEEK_1, 11
+                LINEAR_SOURCE,
+                "unconfirmed.home@example.com",
+                LINEAR_PROJECT,
+                WEEK_1,
+                11,
             ),
             # Outside the range.
             _row(JIRA_SOURCE, "alice", PURRF, WEEK_3, 100, 100.0),
@@ -216,12 +227,12 @@ class TestIssueWeeklyStatsRepository(BaseRepositoryTestLib):
         await self.insert_entities([
             _row(JIRA_SOURCE, "alice", PURRF, WEEK_1, 4, 5.0),
             _row(JIRA_SOURCE, "alice", MATCHER, WEEK_1, 2, 1.0),
-            _row(LINEAR_SOURCE, "alice@circlecat.org", LINEAR_TEAM, WEEK_1, 6),
+            _row(LINEAR_SOURCE, "alice@circlecat.org", LINEAR_PROJECT, WEEK_1, 6),
         ])
 
         async with self.session_maker() as session:
             totals = await self.repo.totals_by_ldap(
-                session, ["alice"], WEEK_1, WEEK_1, projects=[MATCHER, LINEAR_TEAM]
+                session, ["alice"], WEEK_1, WEEK_1, projects=[MATCHER, LINEAR_PROJECT]
             )
 
         self.assertEqual(totals, {"alice": IssueTotals(8, 1.0)})
@@ -231,6 +242,69 @@ class TestIssueWeeklyStatsRepository(BaseRepositoryTestLib):
             self.assertEqual(
                 await self.repo.totals_by_ldap(session, [], WEEK_1, WEEK_2), {}
             )
+
+    async def test_linear_accounts_are_the_users_confirmed_addresses(self):
+        async with self.session_maker() as session:
+            accounts = await self.repo.linear_accounts_by_ldap(
+                session, ["alice", "Bob", "robert", "unconfirmed", "left"]
+            )
+
+        self.assertEqual(
+            accounts,
+            {
+                "alice": {"alice@circlecat.org", "alice.home@example.com"},
+                "Bob": {"bob@circlecat.org", "robert@circlecat.org"},
+                # Bob's other company address names the same user.
+                "robert": {"bob@circlecat.org", "robert@circlecat.org"},
+                # Not confirmed, or no account at all: the company address
+                # alone, as for a leaver.
+                "unconfirmed": {"unconfirmed@circlecat.org"},
+                "left": {"left@circlecat.org"},
+            },
+        )
+
+    async def test_linear_accounts_of_ldaps_differing_in_case_are_both_kept(self):
+        async with self.session_maker() as session:
+            accounts = await self.repo.linear_accounts_by_ldap(
+                session, ["alice", "ALICE"]
+            )
+
+        self.assertEqual(accounts["alice"], accounts["ALICE"])
+        self.assertIn("alice.home@example.com", accounts["ALICE"])
+
+    async def test_linear_accounts_of_no_one_read_nothing(self):
+        async with self.session_maker() as session:
+            self.assertEqual(await self.repo.linear_accounts_by_ldap(session, []), {})
+
+    async def test_linear_accounts_count_the_rows_totals_add_up(self):
+        """The two reads must agree on whose Linear rows are whose."""
+        await self.insert_entities([
+            _row(LINEAR_SOURCE, "alice.home@example.com", LINEAR_PROJECT, WEEK_1, 2),
+            _row(LINEAR_SOURCE, "alice.old@example.com", LINEAR_PROJECT, WEEK_1, 11),
+            _row(LINEAR_SOURCE, "robert@circlecat.org", LINEAR_PROJECT, WEEK_1, 3),
+            _row(LINEAR_SOURCE, "left@circlecat.org", LINEAR_PROJECT, WEEK_1, 5),
+            _row(
+                LINEAR_SOURCE, "unconfirmed.home@example.com", LINEAR_PROJECT, WEEK_1, 7
+            ),
+        ])
+        ldaps = ["alice", "bob", "left", "unconfirmed"]
+
+        async with self.session_maker() as session:
+            totals = await self.repo.totals_by_ldap(session, ldaps, WEEK_1, WEEK_1)
+            accounts = await self.repo.linear_accounts_by_ldap(session, ldaps)
+            rows = dict(
+                (
+                    await session.execute(
+                        select(
+                            IssueWeeklyStatsEntity.account, IssueWeeklyStatsEntity.done
+                        ).where(IssueWeeklyStatsEntity.source == LINEAR_SOURCE)
+                    )
+                ).all()
+            )
+
+        for ldap in ldaps:
+            from_accounts = sum(rows.get(a, 0) for a in accounts[ldap])
+            self.assertEqual(from_accounts, totals.get(ldap, IssueTotals()).done, ldap)
 
 
 if __name__ == "__main__":

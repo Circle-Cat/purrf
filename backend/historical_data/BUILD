@@ -91,7 +91,10 @@ py_library(
 py_library(
     name = "linear_issues",
     srcs = ["linear_issues.py"],
-    deps = ["//backend/common:linear_client"],
+    deps = [
+        "//backend/common:linear_client",
+        "//backend/internal_activity_service:pipeline_results",
+    ],
 )
 
 py_library(

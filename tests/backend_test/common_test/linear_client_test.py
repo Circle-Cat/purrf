@@ -8,7 +8,9 @@ import requests
 from backend.common.linear_client import (
     LINEAR_GRAPHQL_URL,
     LINEAR_TOKEN_URL,
+    NO_PROJECT,
     LinearClient,
+    is_linear_project,
     LinearIssue,
 )
 
@@ -43,13 +45,14 @@ def _node(
     completed_at=None,
     state="started",
     trashed=None,
+    project="proj-3",
 ):
     return {
         "trashed": trashed,
         "identifier": identifier,
         "title": f"Title {identifier}",
         "url": f"https://linear.example/{identifier}",
-        "team": {"id": "team-3"},
+        "project": {"id": project} if project else None,
         "assignee": {"email": email} if email else None,
         "state": {"type": state},
         "completedAt": completed_at,
@@ -191,6 +194,7 @@ class TestLinearClient(unittest.TestCase):
                     email=None,
                     completed_at="2026-12-01T00:00:00.000Z",
                     state="completed",
+                    project=None,
                 )
             ]),
         ]
@@ -205,7 +209,7 @@ class TestLinearClient(unittest.TestCase):
                     identifier="CIR-1",
                     title="Title CIR-1",
                     url="https://linear.example/CIR-1",
-                    team_id="team-3",
+                    project_id="proj-3",
                     assignee_email="someone@example.org",
                     state_type="completed",
                     completed_at=datetime(2026, 11, 30, 8, 15, tzinfo=timezone.utc),
@@ -214,7 +218,7 @@ class TestLinearClient(unittest.TestCase):
                     identifier="CIR-2",
                     title="Title CIR-2",
                     url="https://linear.example/CIR-2",
-                    team_id="team-3",
+                    project_id=NO_PROJECT,
                     assignee_email=None,
                     state_type="completed",
                     completed_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
@@ -258,6 +262,34 @@ class TestLinearClient(unittest.TestCase):
             {"completedAt": {"null": False}},
         )
 
+    def test_list_projects_pages_through_archived_projects_too(self):
+        self.http.post.side_effect = [
+            _token(),
+            _response({
+                "data": {
+                    "projects": {
+                        "pageInfo": {"hasNextPage": True, "endCursor": "p1"},
+                        "nodes": [{"id": "proj-3", "name": "Chat Service"}],
+                    }
+                }
+            }),
+            _response({
+                "data": {
+                    "projects": {
+                        "pageInfo": {"hasNextPage": False, "endCursor": None},
+                        "nodes": [{"id": "proj-4", "name": "Feed Service"}],
+                    }
+                }
+            }),
+        ]
+
+        projects = self.client.list_projects()
+
+        self.assertEqual(projects, {"proj-3": "Chat Service", "proj-4": "Feed Service"})
+        first, second = self._calls(LINEAR_GRAPHQL_URL)
+        self.assertIn("includeArchived: true", first.kwargs["json"]["query"])
+        self.assertEqual(second.kwargs["json"]["variables"]["after"], "p1")
+
     def test_list_open_asks_for_started_and_to_do_states(self):
         self.http.post.side_effect = [_token(), _page([])]
 
@@ -286,6 +318,18 @@ class TestLinearClient(unittest.TestCase):
 
         with self.assertRaises(requests.HTTPError):
             list(self.client.list_open())
+
+
+class TestIsLinearProject(unittest.TestCase):
+    def test_linear_projects_are_uuids_or_no_project(self):
+        for project_id, expected in (
+            ("4f2c9a1e-7b3d-4c8e-9a21-5d6f0b8c3e17", True),
+            (NO_PROJECT, True),
+            ("10100", False),
+            ("", False),
+        ):
+            with self.subTest(project_id=project_id):
+                self.assertEqual(is_linear_project(project_id), expected)
 
 
 if __name__ == "__main__":

@@ -72,6 +72,7 @@ py_test(
     srcs = ["jira_analytics_service_test.py"],
     deps = [
         "//backend/common:exceptions",
+        "//backend/common:linear_client",
         "//backend/internal_activity_service:activity_query_cache",
         "//backend/internal_activity_service:jira_analytics_service",
         "//backend/repository:repositories",

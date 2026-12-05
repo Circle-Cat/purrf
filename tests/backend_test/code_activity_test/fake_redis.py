@@ -38,6 +38,17 @@ class FakeRedis:
     def hset(self, key, mapping):
         self.hashes.setdefault(key, {}).update({k: str(v) for k, v in mapping.items()})
 
+    def hgetall(self, key):
+        return dict(self.hashes.get(key, {}))
+
+    def hmget(self, key, fields):
+        values = self.hashes.get(key, {})
+        return [values.get(f) for f in fields]
+
+    def zcount(self, key, low, high):
+        low, high = float(low), float(high)
+        return sum(1 for s in self.zsets.get(key, {}).values() if low <= s <= high)
+
     def zadd(self, key, mapping):
         self.zsets.setdefault(key, {}).update(mapping)
 

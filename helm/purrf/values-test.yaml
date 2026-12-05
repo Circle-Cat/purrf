@@ -10,7 +10,7 @@ image:
   # [skip ci]); the purrf-test ArgoCD Application syncs it. The "main" value
   # here is just the bootstrap before the first deploy-test run pins a SHA.
   repository: ghcr.io/circle-cat/purrf
-  tag: "c6ceefc799a95631289b28e6d3073396a9ddd423"
+  tag: "e494008c79552a69ba732ca7164c8d1ae247ecf4"
 # The PreSync migration hook runs `alembic upgrade head` against this
 # environment's database before the Deployment is applied. A failed migration
 # fails the sync, so the pods already running keep serving the old schema.
@@ -43,9 +43,10 @@ suspendCronjobs:
   - gmail-watch-maintain
   - sync-meet-attendance
   # Prod-only jobs: prod holds the real chat subscriptions, and test syncs
-  # GitHub by hand.
+  # GitHub and Linear by hand.
   - check-chat-subscriptions
   - update-github-activity
+  - update-linear-issues
   # The leave jobs, always together (see values.yaml). Run them by hand when a
   # test needs a week's accrual or a year's close.
   - leave-weekly-accrual

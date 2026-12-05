@@ -1,6 +1,7 @@
 import os
 import threading
 import time
+import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
@@ -27,9 +28,25 @@ _TOKEN_RENEW_MARGIN_SECONDS = 24 * 3600
 STARTED_STATES = ("started",)
 TODO_STATES = ("unstarted", "backlog")
 
+# Stands for the project of an issue that belongs to none. Linear's project
+# ids are UUIDs and Jira's are numbers, so it cannot name a real project.
+NO_PROJECT = "linear-no-project"
+
+
+def is_linear_project(project_id: str) -> bool:
+    """Whether a project id is Linear's: a UUID, or NO_PROJECT."""
+    if project_id == NO_PROJECT:
+        return True
+    try:
+        uuid.UUID(project_id)
+    except ValueError:
+        return False
+    return True
+
+
 _ISSUE_FIELDS = """
   identifier title url completedAt trashed
-  team { id }
+  project { id }
   assignee { email }
   state { type }
 """
@@ -55,6 +72,15 @@ query($after: String, $types: [String!]) {{
 }}
 """
 
+_PROJECTS_QUERY = f"""
+query($after: String) {{
+  projects(first: {_PAGE_SIZE}, after: $after, includeArchived: true) {{
+    pageInfo {{ hasNextPage endCursor }}
+    nodes {{ id name }}
+  }}
+}}
+"""
+
 
 @dataclass(frozen=True)
 class LinearIssue:
@@ -64,7 +90,8 @@ class LinearIssue:
         identifier: The team key and number, such as ``CIR-123``.
         title: The issue's title.
         url: Its page in Linear.
-        team_id: The id of the team it belongs to.
+        project_id: The id of the project it belongs to; NO_PROJECT when it
+            belongs to none.
         assignee_email: The assignee's address, lowercase; None when nobody is
             assigned.
         state_type: The type of its workflow state, such as ``completed``.
@@ -74,7 +101,7 @@ class LinearIssue:
     identifier: str
     title: str
     url: str
-    team_id: str
+    project_id: str
     assignee_email: str | None
     state_type: str
     completed_at: datetime | None
@@ -219,6 +246,23 @@ class LinearClient:
         """
         return self._issues(_OPEN_QUERY, {"types": [*STARTED_STATES, *TODO_STATES]})
 
+    def list_projects(self) -> dict[str, str]:
+        """Every project's name, archived ones included, as their issues still
+        count.
+
+        Returns:
+            dict[str, str]: Project id to name.
+        """
+        projects = {}
+        after = None
+        while True:
+            page = self._query(_PROJECTS_QUERY, {"after": after})["projects"]
+            for node in page["nodes"]:
+                projects[node["id"]] = node["name"]
+            if not page["pageInfo"]["hasNextPage"]:
+                return projects
+            after = page["pageInfo"]["endCursor"]
+
 
 def _issue(node: dict) -> LinearIssue:
     assignee = node.get("assignee")
@@ -228,7 +272,7 @@ def _issue(node: dict) -> LinearIssue:
         identifier=node["identifier"],
         title=node["title"],
         url=node["url"],
-        team_id=node["team"]["id"],
+        project_id=(node.get("project") or {}).get("id") or NO_PROJECT,
         assignee_email=email.lower() if email else None,
         state_type=node["state"]["type"],
         completed_at=(

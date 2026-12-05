@@ -447,7 +447,13 @@ class TestAppDependencyBuilder(TestCase):
             activity_query_cache=activity_query_cache,
             database=mock_database_cls.return_value,
             issue_weekly_stats_repository=builder.issue_weekly_stats_repository,
+            linear_issues=ANY,
         )
+        linear_issues = mock_jira_analytics_service_cls.call_args.kwargs[
+            "linear_issues"
+        ]
+        self.assertIs(linear_issues.redis_client, mock_redis_client)
+        self.assertIs(linear_issues.retry_utils, mock_retry_utils_instance)
         self.assertIs(
             builder.jira_weekly_counter.issue_weekly_stats_repository,
             builder.issue_weekly_stats_repository,
