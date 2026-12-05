@@ -108,20 +108,57 @@ class TestLinearClient(unittest.TestCase):
         for call in self._calls(LINEAR_GRAPHQL_URL):
             self.assertEqual(call.kwargs["headers"], {"Authorization": "Bearer tok-1"})
 
-    def test_mints_again_once_the_token_is_within_a_day_of_expiry(self):
+    @patch("backend.common.linear_client.time.time")
+    def test_keeps_a_token_until_a_day_before_it_expires(self, clock):
+        day = 24 * 3600
         self.http.post.side_effect = [
-            _token("tok-1", expires_in=3600),
+            _token("tok-1"),
+            _page([]),
             _page([]),
             _token("tok-2"),
             _page([]),
         ]
 
+        clock.return_value = 1_000_000.0
         list(self.client.list_open())
+        clock.return_value = 1_000_000.0 + 28 * day
+        list(self.client.list_open())
+        clock.return_value = 1_000_000.0 + 29 * day + 1
         list(self.client.list_open())
 
-        self.assertEqual(len(self._calls(LINEAR_TOKEN_URL)), 2)
-        last = self._calls(LINEAR_GRAPHQL_URL)[-1]
-        self.assertEqual(last.kwargs["headers"], {"Authorization": "Bearer tok-2"})
+        headers = [
+            c.kwargs["headers"]["Authorization"]
+            for c in self._calls(LINEAR_GRAPHQL_URL)
+        ]
+        self.assertEqual(headers, ["Bearer tok-1", "Bearer tok-1", "Bearer tok-2"])
+
+    def test_a_rejected_token_is_replaced_and_the_query_tried_again(self):
+        self.http.post.side_effect = [
+            _token("tok-1"),
+            _response({}, status=401),
+            _token("tok-2"),
+            _page([_node("CIR-1")]),
+        ]
+
+        issues = list(self.client.list_open())
+
+        self.assertEqual([issue.identifier for issue in issues], ["CIR-1"])
+        headers = [
+            c.kwargs["headers"]["Authorization"]
+            for c in self._calls(LINEAR_GRAPHQL_URL)
+        ]
+        self.assertEqual(headers, ["Bearer tok-1", "Bearer tok-2"])
+
+    def test_a_token_rejected_twice_raises(self):
+        self.http.post.side_effect = [
+            _token("tok-1"),
+            _response({}, status=401),
+            _token("tok-2"),
+            _response({}, status=401),
+        ]
+
+        with self.assertRaises(requests.HTTPError):
+            list(self.client.list_open())
 
     def test_list_completed_pages_through_archived_issues_finished_since(self):
         self.http.post.side_effect = [

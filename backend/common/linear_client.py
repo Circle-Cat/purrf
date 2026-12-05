@@ -4,6 +4,7 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
+from http import HTTPStatus
 
 import requests
 
@@ -147,21 +148,31 @@ class LinearClient:
     def _query(self, query: str, variables: dict) -> dict:
         """Run one GraphQL query and return its data.
 
+        A token Linear no longer accepts, such as one revoked from Linear's
+        settings, is dropped and the query tried once more with a new one.
+
         Raises:
             requests.HTTPError: If Linear answers with an error status.
             RuntimeError: If the query itself failed.
         """
-        response = self.session.post(
-            LINEAR_GRAPHQL_URL,
-            json={"query": query, "variables": variables},
-            headers={"Authorization": f"Bearer {self._access_token()}"},
-            timeout=_TIMEOUT_SECONDS,
-        )
+        response = self._post_query(query, variables)
+        if response.status_code == HTTPStatus.UNAUTHORIZED:
+            with self._token_lock:
+                self._token = None
+            response = self._post_query(query, variables)
         response.raise_for_status()
         body = response.json()
         if body.get("errors"):
             raise RuntimeError(f"Linear query failed: {body['errors']}")
         return body["data"]
+
+    def _post_query(self, query: str, variables: dict) -> requests.Response:
+        return self.session.post(
+            LINEAR_GRAPHQL_URL,
+            json={"query": query, "variables": variables},
+            headers={"Authorization": f"Bearer {self._access_token()}"},
+            timeout=_TIMEOUT_SECONDS,
+        )
 
     def _issues(self, query: str, variables: dict) -> Iterator[LinearIssue]:
         """Every issue a query matches, page by page."""

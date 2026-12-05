@@ -255,7 +255,21 @@ class TestLinearSyncService(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(self.redis.get(DONE_SINCE_KEY), "2026-09-07T00:00:00+00:00")
         self.assertEqual(self.redis.zsets, {DONE_KEY.format(email=BOB): {"CIR-0": 1.0}})
-        self.client.list_open.assert_not_called()
+        self.assertNotIn(IN_PROGRESS_KEY, self.redis.hashes)
+
+    async def test_a_failed_read_of_open_issues_writes_nothing(self):
+        service = self._service(
+            has_rows=True,
+            finished=[_issue("CIR-1", ALICE, _at(date(2026, 11, 2)))],
+        )
+        self.client.list_open.side_effect = RuntimeError("Linear down")
+
+        with self.assertRaises(RuntimeError):
+            await service.sync(self.session)
+
+        self.assertIsNone(self.repository.replaced)
+        self.session.commit.assert_not_awaited()
+        self.assertEqual(self.redis.zsets, {})
 
     async def test_refuses_to_run_without_a_linear_app(self):
         service = LinearSyncService(

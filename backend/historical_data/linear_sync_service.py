@@ -85,8 +85,9 @@ class LinearSyncService:
     async def sync(self, session: AsyncSession) -> dict:
         """Run one sync and commit it.
 
-        Postgres is written and committed before Redis is touched; a run that
-        fails part way leaves the counts as they were.
+        Everything is read from Linear first, then Postgres is written and
+        committed, and only then Redis; a run that fails part way leaves the
+        counts as they were.
 
         Args:
             session (AsyncSession): A session this call commits.
@@ -117,6 +118,11 @@ class LinearSyncService:
                 self.linear_client.list_completed(None if first_run else window_begins)
             )
         )
+        # Read before anything is written, so a failed read leaves it all as
+        # it was.
+        open_issues = await asyncio.to_thread(
+            lambda: list(self.linear_client.list_open())
+        )
         rows = count_weeks(finished)
         weeks = {first_week + timedelta(weeks=i) for i in range(WINDOW_WEEKS)}
         weeks |= {row.week_start for row in rows}
@@ -126,9 +132,6 @@ class LinearSyncService:
         await session.commit()
 
         accounts = self.issues.rebuild_done(finished, window_begins)
-        open_issues = await asyncio.to_thread(
-            lambda: list(self.linear_client.list_open())
-        )
         self.issues.replace_open_counts(open_issues)
 
         report = {
