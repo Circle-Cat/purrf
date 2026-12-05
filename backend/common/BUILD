@@ -166,6 +166,17 @@ py_library(
 )
 
 py_library(
+    name = "linear_client",
+    srcs = [
+        "linear_client.py",
+    ],
+    deps = [
+        ":environment_constants",
+        "@pypi//requests",
+    ],
+)
+
+py_library(
     name = "jira_client",
     srcs = [
         "jira_client.py",
