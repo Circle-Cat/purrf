@@ -4,6 +4,7 @@ py_library(
     name = "fake_redis",
     testonly = True,
     srcs = ["fake_redis.py"],
+    visibility = ["//tests/backend_test:__subpackages__"],
 )
 
 py_test(

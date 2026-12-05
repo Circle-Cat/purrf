@@ -3,7 +3,7 @@ from datetime import timedelta
 
 
 class FakeRedis:
-    """Just enough of redis-py, with decoded responses, for the GitHub code."""
+    """Just enough of redis-py, with decoded responses, for the activity code."""
 
     def __init__(self):
         self.values: dict[str, str] = {}
@@ -28,7 +28,8 @@ class FakeRedis:
         return [self.values.get(k) for k in keys]
 
     def scan_iter(self, match, count=None):
-        return [k for k in list(self.values) if fnmatch.fnmatchcase(k, match)]
+        keys = [*self.values, *self.hashes, *self.zsets, *self.sets]
+        return [k for k in keys if fnmatch.fnmatchcase(k, match)]
 
     def delete(self, key):
         for store in (self.values, self.hashes, self.zsets, self.sets):
@@ -40,13 +41,19 @@ class FakeRedis:
     def zadd(self, key, mapping):
         self.zsets.setdefault(key, {}).update(mapping)
 
-    def zrangebyscore(self, key, low, high):
-        members = self.zsets.get(key, {})
-        return [
-            m
-            for m, score in sorted(members.items(), key=lambda kv: kv[1])
+    def hget(self, key, field):
+        return self.hashes.get(key, {}).get(field)
+
+    def zrangebyscore(self, key, low, high, withscores=False):
+        low, high = float(low), float(high)
+        members = [
+            (m, float(score))
+            for m, score in sorted(
+                self.zsets.get(key, {}).items(), key=lambda kv: kv[1]
+            )
             if low <= score <= high
         ]
+        return members if withscores else [m for m, _ in members]
 
     def sadd(self, key, *members):
         self.sets.setdefault(key, set()).update(members)
