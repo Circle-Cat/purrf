@@ -89,7 +89,7 @@ describe("DataSourceSelector", () => {
 
     await waitFor(() => {
       expect(screen.getByText(DataSourceNames.CHAT)).toBeInTheDocument();
-      expect(screen.getByText(DataSourceNames.JIRA)).toBeInTheDocument();
+      expect(screen.getByText(DataSourceNames.TASKS)).toBeInTheDocument();
       expect(screen.getByText(DataSourceNames.CODE)).toBeInTheDocument();
       expect(screen.getByText(DataSourceNames.CALENDAR)).toBeInTheDocument();
 
@@ -112,7 +112,7 @@ describe("DataSourceSelector", () => {
       expect(screen.getByText("Microsoft Chat 1")).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByText(DataSourceNames.JIRA));
+    fireEvent.click(screen.getByText(DataSourceNames.TASKS));
 
     await waitFor(() => {
       expect(screen.getByText("Jira Project Alpha")).toBeInTheDocument();
@@ -121,7 +121,7 @@ describe("DataSourceSelector", () => {
 
     expect(screen.queryByText("Microsoft Chat 1")).not.toBeInTheDocument(); // Chat items should no longer be visible
     const jiraSidebarButton = screen
-      .getByText(DataSourceNames.JIRA)
+      .getByText(DataSourceNames.TASKS)
       .closest('[role="button"]');
     expect(jiraSidebarButton).toHaveAttribute("data-active", "true");
   });
@@ -236,7 +236,7 @@ describe("DataSourceSelector", () => {
     });
 
     // Switch to other sources and verify items are selected
-    fireEvent.click(screen.getByText(DataSourceNames.JIRA));
+    fireEvent.click(screen.getByText(DataSourceNames.TASKS));
     expect(screen.getByLabelText("Jira Project Alpha")).toBeChecked();
     expect(screen.getByLabelText("Jira Project Beta")).toBeChecked();
 
@@ -258,7 +258,7 @@ describe("DataSourceSelector", () => {
     expect(screen.getByLabelText("Microsoft Chat 1")).not.toBeChecked();
     expect(screen.getByLabelText("Google Space A")).not.toBeChecked();
 
-    fireEvent.click(screen.getByText(DataSourceNames.JIRA));
+    fireEvent.click(screen.getByText(DataSourceNames.TASKS));
     expect(screen.getByLabelText("Jira Project Alpha")).not.toBeChecked();
   });
 
@@ -269,7 +269,7 @@ describe("DataSourceSelector", () => {
     fireEvent.click(screen.getByLabelText("Microsoft Chat 1"));
     fireEvent.click(screen.getByLabelText("Google Space B"));
 
-    fireEvent.click(screen.getByText(DataSourceNames.JIRA));
+    fireEvent.click(screen.getByText(DataSourceNames.TASKS));
     fireEvent.click(screen.getByLabelText("Jira Project Alpha"));
 
     fireEvent.click(screen.getByText(DataSourceNames.CODE));
@@ -295,7 +295,7 @@ describe("DataSourceSelector", () => {
             provider: ChatProvider.Google,
           },
         ],
-        Jira: ["JIRA1"],
+        Tasks: ["JIRA1"],
         Code: {
           projectList: ["gerrit/project/bar"],
           includeAllProjects: false,
@@ -326,7 +326,7 @@ describe("DataSourceSelector", () => {
     await waitFor(() => {
       // Data sources should still be listed in the sidebar
       expect(screen.getByText(DataSourceNames.CHAT)).toBeInTheDocument();
-      expect(screen.getByText(DataSourceNames.JIRA)).toBeInTheDocument();
+      expect(screen.getByText(DataSourceNames.TASKS)).toBeInTheDocument();
     });
 
     // No chat items should be visible
@@ -361,7 +361,7 @@ describe("DataSourceSelector", () => {
     fireEvent.click(screen.getByLabelText("Microsoft Chat 1"));
     fireEvent.click(screen.getByLabelText("Google Space A"));
 
-    fireEvent.click(screen.getByText(DataSourceNames.JIRA));
+    fireEvent.click(screen.getByText(DataSourceNames.TASKS));
     await waitFor(() => screen.getByText("Jira Project Alpha"));
     fireEvent.click(screen.getByLabelText("Jira Project Alpha"));
 
@@ -398,7 +398,7 @@ describe("DataSourceSelector", () => {
     expect(screen.getByLabelText("Microsoft Chat 1")).not.toBeChecked();
     expect(screen.getByLabelText("Google Space A")).not.toBeChecked();
 
-    fireEvent.click(screen.getByText(DataSourceNames.JIRA));
+    fireEvent.click(screen.getByText(DataSourceNames.TASKS));
     await waitFor(() => screen.getByText("Jira Project Alpha"));
     expect(screen.getByLabelText("Jira Project Alpha")).not.toBeChecked();
   });

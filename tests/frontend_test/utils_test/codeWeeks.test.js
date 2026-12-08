@@ -4,6 +4,7 @@ import {
   codeReportNote,
   codeWeeksRange,
   mergedCountsNote,
+  tasksReportNote,
 } from "@/utils/codeWeeks";
 
 // Tue 1 to Thu 3 Dec 2026, read as the UTC week of Mon 30 Nov.
@@ -74,6 +75,9 @@ describe("notes", () => {
     );
     expect(codeReportNote(range)).toBe(
       `Code counts cover whole weeks: ${range}.`,
+    );
+    expect(tasksReportNote(range)).toBe(
+      `Done counts and story points cover whole weeks: ${range}.`,
     );
   });
 });

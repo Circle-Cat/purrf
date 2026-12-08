@@ -16,7 +16,7 @@ import { Card, CardHeader, CardContent, CardTitle } from "@/components/ui/card";
 /**
  * @typedef {Object} SummaryData
  * @property {number} totalMembers - The total number of members.
- * @property {number} totalCompletedTickets - The total count of completed Jira tickets.
+ * @property {number} totalCompletedTickets - The total count of finished Jira and Linear tasks.
  * @property {number} totalMergedCls - The total count of merged pull requests, Gerrit changes included.
  * @property {number} totalMergedLoc - The total count of merged LOCs (Lines of Code).
  * @property {number} totalMeetingHours - The total hours of Google meetings attended.
@@ -26,7 +26,7 @@ import { Card, CardHeader, CardContent, CardTitle } from "@/components/ui/card";
 /**
  * @typedef {Object} TableMemberData
  * @property {string} ldap - The LDAP of the member.
- * @property {number} jiraTicketsDone - Number of Jira tickets completed.
+ * @property {number} jiraTicketsDone - Number of Jira and Linear tasks finished.
  * @property {number} mergedCls - Number of pull requests merged, Gerrit changes included.
  * @property {number} mergedLoc - Number of LOCs merged.
  * @property {number} meetingHours - Total duration (in hours) of meetings attended.
@@ -130,7 +130,7 @@ const Dashboard = () => {
   const tableColumns = [
     { header: "LDAP", accessor: "ldap", sortable: true },
     {
-      header: "Jira Tickets (Done)",
+      header: "Tasks (Done)",
       accessor: "jiraTicketsDone",
       sortable: true,
     },
@@ -354,7 +354,7 @@ const Dashboard = () => {
         {[
           { title: "Members", value: summaryData.totalMembers },
           {
-            title: "Jira Tickets (Done)",
+            title: "Tasks (Done)",
             value: summaryData.totalCompletedTickets,
           },
           {
