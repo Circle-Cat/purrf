@@ -50,6 +50,12 @@ def open_field(email: str, project_id: str) -> str:
     return f"{email} {project_id}"
 
 
+def identifier_order(identifier: str) -> tuple[str, int, str]:
+    """Sorts identifiers by team key, then number: CIR-9 before CIR-10."""
+    prefix, _, number = identifier.rpartition("-")
+    return (prefix, int(number) if number.isdigit() else -1, identifier)
+
+
 def done_by_account(
     issues: Iterable[LinearIssue], since: datetime
 ) -> dict[str, dict[str, float]]:
@@ -269,6 +275,127 @@ class LinearIssues:
             email: sum(1 for i in found if i in kept)
             for email, found in finished.items()
         }
+
+    def done_issues(
+        self,
+        emails: Iterable[str],
+        start: datetime,
+        end: datetime,
+        projects: Iterable[str] | None = None,
+    ) -> dict[str, list[str]]:
+        """The issues each address finished between two moments, both
+        included, earliest first.
+
+        Only moments inside the window the sets were built for are listed;
+        an address with no set, or no Linear sync yet, lists none.
+
+        Args:
+            emails: Assignee addresses, lowercase.
+            start: First moment listed.
+            end: Last moment listed.
+            projects: Only issues in these projects (NO_PROJECT for those in
+                none); None for every project.
+
+        Returns:
+            dict[str, list[str]]: Issue identifiers per address given.
+        """
+        emails = list(dict.fromkeys(emails))
+        if not emails:
+            return {}
+        pipe = self.redis_client.pipeline(transaction=False)
+        for email in emails:
+            pipe.zrangebyscore(
+                DONE_KEY.format(email=email), start.timestamp(), end.timestamp()
+            )
+        finished = {
+            email: list(found or [])
+            for email, found in zip(emails, self._execute(pipe, len(emails)))
+        }
+        if projects is None:
+            return finished
+        details, _ = self.issue_details(
+            sorted({i for found in finished.values() for i in found})
+        )
+        wanted = set(projects)
+        return {
+            email: [
+                i
+                for i in found
+                if i in details and details[i].get("project_id") in wanted
+            ]
+            for email, found in finished.items()
+        }
+
+    def open_issues(
+        self, emails: Iterable[str], projects: Iterable[str] | None = None
+    ) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+        """The issues each address has in progress, and still to do, as of
+        the last sync.
+
+        Args:
+            emails: Assignee addresses, lowercase.
+            projects: Only issues in these projects (NO_PROJECT for those in
+                none); None for every project.
+
+        Returns:
+            tuple[dict[str, list[str]], dict[str, list[str]]]: In progress
+            and to do, issue identifiers per address given, in
+            identifier_order.
+        """
+        emails = list(dict.fromkeys(emails))
+        if not emails:
+            return {}, {}
+        pipe = self.redis_client.pipeline(transaction=False)
+        pipe.hgetall(OPEN_KEY)
+        [stored] = self._execute(pipe, 1)
+        wanted = None if projects is None else set(projects)
+        in_progress = {email: [] for email in emails}
+        todo = {email: [] for email in emails}
+        for identifier, raw in sorted(
+            (stored or {}).items(), key=lambda item: identifier_order(item[0])
+        ):
+            detail = json.loads(raw)
+            state_type = detail.get("state_type")
+            if state_type in STARTED_STATES:
+                per_address = in_progress
+            elif state_type in TODO_STATES:
+                per_address = todo
+            else:
+                continue
+            email = detail.get("assignee_email")
+            if email in per_address and (
+                wanted is None or detail.get("project_id") in wanted
+            ):
+                per_address[email].append(identifier)
+        return in_progress, todo
+
+    def issue_details(
+        self, identifiers: Iterable[str]
+    ) -> tuple[dict[str, dict], dict[str, dict]]:
+        """The stored details of finished issues, and of open ones, by
+        identifier.
+
+        Which store an issue is in says whether it is finished: details
+        written by older syncs lack ``completed_at``. Identifiers in neither,
+        such as Jira's, are left out; one in both counts as finished.
+
+        Returns:
+            tuple[dict[str, dict], dict[str, dict]]: Finished and open.
+        """
+        identifiers = list(dict.fromkeys(identifiers))
+        if not identifiers:
+            return {}, {}
+        pipe = self.redis_client.pipeline(transaction=False)
+        pipe.hmget(DONE_DETAILS_KEY, identifiers)
+        pipe.hmget(OPEN_KEY, identifiers)
+        done, open_ = self._execute(pipe, 2)
+        finished, still_open = {}, {}
+        for identifier, done_raw, open_raw in zip(identifiers, done, open_):
+            if done_raw:
+                finished[identifier] = json.loads(done_raw)
+            elif open_raw:
+                still_open[identifier] = json.loads(open_raw)
+        return finished, still_open
 
     def current_open_counts(
         self, emails: Iterable[str], projects: Iterable[str] | None = None
