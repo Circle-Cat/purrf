@@ -166,9 +166,6 @@ class SummaryService:
                 "cl_merged": cl_merged,
                 "loc_merged": loc_merged,
                 "task_done": task_done_count,
-                # The same count under its old name, until the frontend reads
-                # task_done.
-                "jira_issue_done": task_done_count,
             })
 
         return summary_data
@@ -187,7 +184,6 @@ class SummaryService:
             cl_merged=summary_dict.get("cl_merged", 0),
             loc_merged=summary_dict.get("loc_merged", 0),
             task_done=summary_dict.get("task_done", 0),
-            jira_issue_done=summary_dict.get("jira_issue_done", 0),
             code_week_start=summary_dict.get("code_week_start"),
             code_week_end=summary_dict.get("code_week_end"),
         )
