@@ -22,6 +22,9 @@ from backend.common.api_endpoints import (
     JIRA_PROJECTS_ENDPOINT,
     JIRA_BRIEF_ENDPOINT,
     JIRA_DETAIL_BATCH_ENDPOINT,
+    TASK_PROJECTS_ENDPOINT,
+    TASK_BRIEF_ENDPOINT,
+    TASK_DETAIL_BATCH_ENDPOINT,
     GOOGLE_CALENDAR_LIST_ENDPOINT,
     GOOGLE_CALENDAR_EVENTS_ENDPOINT,
     GOOGLE_CHAT_COUNT_ENDPOINT,
@@ -44,7 +47,7 @@ class GoogleCalendarEventsRequest(BaseModel):
     endDate: str | None = None
 
 
-class JiraBriefRequest(BaseModel):
+class TaskBriefRequest(BaseModel):
     statusList: list[JiraIssueStatus]
     ldaps: list[str] | None = None
     projectIds: list[str] | None = None
@@ -52,7 +55,7 @@ class JiraBriefRequest(BaseModel):
     endDate: str | None = None
 
 
-class JiraDetailBatchRequest(BaseModel):
+class TaskDetailBatchRequest(BaseModel):
     issueIds: list[str]
 
 
@@ -134,13 +137,14 @@ class InternalActivityController:
             ),
             methods=["GET"],
         )
-        self.router.add_api_route(
-            JIRA_PROJECTS_ENDPOINT,
-            endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
-                self.get_task_projects_api
-            ),
-            methods=["GET"],
-        )
+        for path in (TASK_PROJECTS_ENDPOINT, JIRA_PROJECTS_ENDPOINT):
+            self.router.add_api_route(
+                path,
+                endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
+                    self.get_task_projects_api
+                ),
+                methods=["GET"],
+            )
         self.router.add_api_route(
             GOOGLE_CALENDAR_LIST_ENDPOINT,
             endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
@@ -155,20 +159,22 @@ class InternalActivityController:
             ),
             methods=["POST"],
         )
-        self.router.add_api_route(
-            JIRA_BRIEF_ENDPOINT,
-            endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
-                self.get_jira_brief
-            ),
-            methods=["POST"],
-        )
-        self.router.add_api_route(
-            JIRA_DETAIL_BATCH_ENDPOINT,
-            endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
-                self.get_issue_detail_batch
-            ),
-            methods=["POST"],
-        )
+        for path in (TASK_BRIEF_ENDPOINT, JIRA_BRIEF_ENDPOINT):
+            self.router.add_api_route(
+                path,
+                endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
+                    self.get_task_brief
+                ),
+                methods=["POST"],
+            )
+        for path in (TASK_DETAIL_BATCH_ENDPOINT, JIRA_DETAIL_BATCH_ENDPOINT):
+            self.router.add_api_route(
+                path,
+                endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
+                    self.get_task_detail_batch
+                ),
+                methods=["POST"],
+            )
         self.router.add_api_route(
             GOOGLE_CHAT_COUNT_ENDPOINT,
             endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
@@ -223,7 +229,7 @@ class InternalActivityController:
             status_code=HTTPStatus.OK,
         )
 
-    async def get_issue_detail_batch(self, body: JiraDetailBatchRequest):
+    async def get_task_detail_batch(self, body: TaskDetailBatchRequest):
         """Get Jira and Linear issue details in batch from Redis."""
         result = self.task_analytics_service.process_get_issue_detail_batch(
             body.issueIds
@@ -235,7 +241,7 @@ class InternalActivityController:
             status_code=HTTPStatus.OK,
         )
 
-    async def get_jira_brief(self, body: JiraBriefRequest):
+    async def get_task_brief(self, body: TaskBriefRequest):
         """Get Jira and Linear issue IDs and counts by status."""
         result = await self.task_analytics_service.get_issues_summary(
             status_list=body.statusList,
