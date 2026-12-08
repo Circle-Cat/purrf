@@ -96,7 +96,6 @@ class TestSummaryService(IsolatedAsyncioTestCase):
                 "cl_merged": 10,
                 "loc_merged": 500,
                 "task_done": 6,
-                "jira_issue_done": 6,
                 **SEPT_WEEKS,
             }
         ]
@@ -176,7 +175,6 @@ class TestSummaryService(IsolatedAsyncioTestCase):
                 "cl_merged": 10,
                 "loc_merged": 500,
                 "task_done": 1,
-                "jira_issue_done": 1,
                 **SEPT_WEEKS,
             },
             {
@@ -186,7 +184,6 @@ class TestSummaryService(IsolatedAsyncioTestCase):
                 "cl_merged": 5,
                 "loc_merged": 250,
                 "task_done": 2,
-                "jira_issue_done": 2,
                 **SEPT_WEEKS,
             },
         ]
@@ -242,7 +239,6 @@ class TestSummaryService(IsolatedAsyncioTestCase):
                 "cl_merged": 0,
                 "loc_merged": 0,
                 "task_done": 0,
-                "jira_issue_done": 0,
                 **SEPT_WEEKS,
             }
         ]
@@ -375,7 +371,6 @@ class TestGetMySummary(IsolatedAsyncioTestCase):
                 "cl_merged": 10,
                 "loc_merged": 500,
                 "task_done": 2,
-                "jira_issue_done": 2,
                 **SEPT_WEEKS,
             }
         ]
@@ -397,7 +392,6 @@ class TestGetMySummary(IsolatedAsyncioTestCase):
         self.assertEqual(result.cl_merged, 10)
         self.assertEqual(result.loc_merged, 500)
         self.assertEqual(result.task_done, 2)
-        self.assertEqual(result.jira_issue_done, 2)
         self.assertEqual(result.code_week_start, "2025-08-25")
         self.assertEqual(result.code_week_end, "2025-10-05")
 
@@ -415,7 +409,6 @@ class TestGetMySummary(IsolatedAsyncioTestCase):
         self.assertEqual(result.cl_merged, 0)
         self.assertEqual(result.loc_merged, 0)
         self.assertEqual(result.task_done, 0)
-        self.assertEqual(result.jira_issue_done, 0)
 
     async def test_refuses_an_account_without_a_company_address(self):
         # The part before @ of an outside address can equal an employee's
