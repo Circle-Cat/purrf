@@ -1,4 +1,5 @@
 import asyncio
+import os
 import unittest
 from contextlib import asynccontextmanager
 from unittest.mock import MagicMock, AsyncMock, patch
@@ -7,6 +8,7 @@ from fastapi.testclient import TestClient
 from http import HTTPStatus
 
 from backend.historical_data.historical_controller import HistoricalController
+from backend.common.environment_constants import GERRIT_COLLECTION_ENABLED
 from backend.common.api_endpoints import (
     MICROSOFT_BACKFILL_LDAPS_ENDPOINT,
     MICROSOFT_BACKFILL_CHAT_MESSAGES_ENDPOINT,
@@ -33,6 +35,12 @@ _ALL_SYSTEM = [
 
 class TestHistoricalController(unittest.TestCase):
     def setUp(self):
+        # Existing tests describe the enabled behaviour; the disabled cases
+        # patch the switch off explicitly.
+        env = patch.dict(os.environ, {GERRIT_COLLECTION_ENABLED: "true"})
+        env.start()
+        self.addCleanup(env.stop)
+
         # Mock authentication service (middleware dependency)
         self.mock_auth_service = MagicMock()
 
@@ -389,6 +397,49 @@ class TestHistoricalController(unittest.TestCase):
         self._assert_offloaded_once(
             spy_to_thread, self.mock_gerrit_service.sync_gerrit_projects
         )
+
+    def test_backfill_gerrit_changes_returns_ok_without_writes_when_disabled(self):
+        """Return 200 with success=False and skip sync/cache clear when disabled."""
+        self._set_authenticated_user()
+
+        with patch.dict(os.environ, {GERRIT_COLLECTION_ENABLED: "false"}):
+            response = self.client.post(
+                GERRIT_BACKFILL_CHANGES_ENDPOINT,
+                json={"statuses": ["MERGED"]},
+                headers=self.headers,
+            )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        body = response.json()
+        self.assertFalse(body["success"])
+        self.assertEqual(
+            body["message"],
+            "Gerrit collection is disabled; nothing was backfilled.",
+        )
+        self.mock_gerrit_service.fetch_and_store_changes.assert_not_called()
+        self.mock_activity_query_cache.clear.assert_not_called()
+        self.assertIsNone(body.get("data"))
+
+    def test_backfill_gerrit_projects_returns_ok_without_writes_when_disabled(self):
+        """When collection is disabled, the endpoint is a no-op and reports it."""
+        self._set_authenticated_user()
+
+        with patch.dict(os.environ):
+            os.environ.pop(GERRIT_COLLECTION_ENABLED, None)
+            response = self.client.post(
+                GERRIT_BACKFILL_PROJECTS_ENDPOINT, headers=self.headers
+            )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        body = response.json()
+        self.assertFalse(body["success"])
+        self.assertEqual(
+            body["message"],
+            "Gerrit collection is disabled; nothing was backfilled.",
+        )
+        self.mock_gerrit_service.sync_gerrit_projects.assert_not_called()
+        self.mock_activity_query_cache.clear.assert_not_called()
+        self.assertIsNone(body.get("data"))
 
     def test_unauthorized_access(self):
         """Test access without required roles (should return 403 Forbidden)."""

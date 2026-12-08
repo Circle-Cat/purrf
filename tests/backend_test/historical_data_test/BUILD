@@ -12,6 +12,7 @@ py_test(
     name = "historical_controller_test",
     srcs = ["historical_controller_test.py"],
     deps = [
+        "//backend/common:environment_constants",
         "//backend/common:permissions",
         "//backend/dto",
         "//backend/historical_data:historical_controller",
