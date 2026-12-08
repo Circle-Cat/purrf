@@ -224,7 +224,7 @@ class InternalActivityController:
         )
 
     async def get_issue_detail_batch(self, body: JiraDetailBatchRequest):
-        """Get Jira issue details in batch from Redis."""
+        """Get Jira and Linear issue details in batch from Redis."""
         result = self.jira_analytics_service.process_get_issue_detail_batch(
             body.issueIds
         )
@@ -236,7 +236,7 @@ class InternalActivityController:
         )
 
     async def get_jira_brief(self, body: JiraBriefRequest):
-        """Get Jira issue IDs in Redis by status."""
+        """Get Jira and Linear issue IDs and counts by status."""
         result = await self.jira_analytics_service.get_issues_summary(
             status_list=body.statusList,
             ldaps=body.ldaps,
