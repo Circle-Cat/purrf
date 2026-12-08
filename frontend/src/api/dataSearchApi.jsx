@@ -1,6 +1,6 @@
 import request from "@/utils/request";
 
-export async function getJiraIssueBrief({
+export async function getTaskBrief({
   startDate,
   endDate,
   projectIds,
@@ -15,12 +15,12 @@ export async function getJiraIssueBrief({
     ldaps,
   };
 
-  return await request.post(`/jira/brief`, body);
+  return await request.post(`/tasks/brief`, body);
 }
 
-export async function getJiraIssueDetails({ issueIds }) {
+export async function getTaskDetails({ issueIds }) {
   const body = { issueIds };
-  return await request.post(`/jira/detail/batch`, body);
+  return await request.post(`/tasks/detail/batch`, body);
 }
 
 export async function getGoogleCalendarEvents({
@@ -95,8 +95,8 @@ export async function getGoogleCalendars() {
   return await request.get("/calendar/calendars");
 }
 
-export async function getJiraProjects() {
-  return await request.get("/jira/projects");
+export async function getTaskProjects() {
+  return await request.get("/tasks/projects");
 }
 
 /**

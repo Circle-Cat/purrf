@@ -8,19 +8,19 @@ import {
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
-import JiraReportTable from "@/pages/DataSearch/components/JiraReportTable";
-import { getJiraIssueDetails, getJiraIssueBrief } from "@/api/dataSearchApi";
+import TaskReportTable from "@/pages/DataSearch/components/TaskReportTable";
+import { getTaskDetails, getTaskBrief } from "@/api/dataSearchApi";
 
 vi.mock("@/hooks/useViewerTimezone", () => ({
   useViewerTimezone: () => "Asia/Shanghai",
 }));
 
 vi.mock("@/api/dataSearchApi", () => ({
-  getJiraIssueDetails: vi.fn(),
-  getJiraIssueBrief: vi.fn(),
+  getTaskDetails: vi.fn(),
+  getTaskBrief: vi.fn(),
 }));
 
-const mockJiraReportProps = {
+const mockTaskReportProps = {
   searchParams: {
     startDate: "2025-09-01",
     endDate: "2025-09-10",
@@ -33,7 +33,7 @@ const mockJiraReportProps = {
   },
 };
 
-const mockJiraReportPropsDoneOnly = {
+const mockTaskReportPropsDoneOnly = {
   searchParams: {
     startDate: "2025-09-01",
     endDate: "2025-09-10",
@@ -83,12 +83,12 @@ const mockDetailedTasks = [
   },
 ];
 
-describe("JiraReportTable", () => {
+describe("TaskReportTable", () => {
   beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    getJiraIssueBrief.mockResolvedValue({ data: mockSummaryData });
+    getTaskBrief.mockResolvedValue({ data: mockSummaryData });
 
-    getJiraIssueDetails.mockImplementation(({ issueIds }) => {
+    getTaskDetails.mockImplementation(({ issueIds }) => {
       const filteredTasks = mockDetailedTasks.filter((task) =>
         issueIds.includes(task.issue_key),
       );
@@ -101,38 +101,38 @@ describe("JiraReportTable", () => {
     console.error.mockRestore();
   });
 
-  it('should render "N/A" when jiraReportProps.searchParams is null', () => {
+  it('should render "N/A" when taskReportProps.searchParams is null', () => {
     render(
-      <JiraReportTable
-        jiraReportProps={{ searchParams: null, ldapsAndDisplayNames: {} }}
+      <TaskReportTable
+        taskReportProps={{ searchParams: null, ldapsAndDisplayNames: {} }}
       />,
     );
     expect(screen.getByText("N/A")).toBeInTheDocument();
-    expect(getJiraIssueBrief).not.toHaveBeenCalled();
+    expect(getTaskBrief).not.toHaveBeenCalled();
   });
 
   it("should render nothing if the API returns empty summary data", async () => {
-    getJiraIssueBrief.mockResolvedValueOnce({ data: {} });
+    getTaskBrief.mockResolvedValueOnce({ data: {} });
     const { container } = render(
-      <JiraReportTable jiraReportProps={mockJiraReportProps} />,
+      <TaskReportTable taskReportProps={mockTaskReportProps} />,
     );
 
     await waitFor(() => {
-      expect(getJiraIssueBrief).toHaveBeenCalledWith(
-        mockJiraReportProps.searchParams,
+      expect(getTaskBrief).toHaveBeenCalledWith(
+        mockTaskReportProps.searchParams,
       );
     });
 
     expect(
-      container.querySelector('[data-testid="jira-table-container"]'),
+      container.querySelector('[data-testid="tasks-table-container"]'),
     ).toBeInTheDocument();
     expect(
-      container.querySelector('[data-testid="jira-table-container"]'),
+      container.querySelector('[data-testid="tasks-table-container"]'),
     ).toBeEmptyDOMElement();
   });
 
   it("should render user tables with correct names and initial status data", async () => {
-    render(<JiraReportTable jiraReportProps={mockJiraReportProps} />);
+    render(<TaskReportTable taskReportProps={mockTaskReportProps} />);
 
     await waitFor(() => {
       expect(screen.getByText("user1 (Test User 1)")).toBeInTheDocument();
@@ -189,7 +189,7 @@ describe("JiraReportTable", () => {
   });
 
   it("should render user tables with correct names and only 'Done' status data", async () => {
-    render(<JiraReportTable jiraReportProps={mockJiraReportPropsDoneOnly} />);
+    render(<TaskReportTable taskReportProps={mockTaskReportPropsDoneOnly} />);
 
     await waitFor(() => {
       expect(screen.getByText("user1 (Test User 1)")).toBeInTheDocument();
@@ -224,7 +224,7 @@ describe("JiraReportTable", () => {
   });
 
   it("should not fetch details for a status with zero issues", async () => {
-    render(<JiraReportTable jiraReportProps={mockJiraReportProps} />);
+    render(<TaskReportTable taskReportProps={mockTaskReportProps} />);
 
     await waitFor(() => {
       expect(screen.getByText("user2")).toBeInTheDocument();
@@ -241,7 +241,7 @@ describe("JiraReportTable", () => {
 
     fireEvent.click(todoRowUser2);
 
-    expect(getJiraIssueDetails).not.toHaveBeenCalled();
+    expect(getTaskDetails).not.toHaveBeenCalled();
 
     await waitFor(() => {
       expect(user2Scope.getByText("N/A")).toBeInTheDocument();
@@ -249,7 +249,7 @@ describe("JiraReportTable", () => {
   });
 
   it("should fetch and display task details when a status row is clicked", async () => {
-    render(<JiraReportTable jiraReportProps={mockJiraReportProps} />);
+    render(<TaskReportTable taskReportProps={mockTaskReportProps} />);
 
     await waitFor(() => {
       expect(screen.getByText("user1 (Test User 1)")).toBeInTheDocument();
@@ -264,7 +264,7 @@ describe("JiraReportTable", () => {
     fireEvent.click(todoRowUser1);
 
     await waitFor(() => {
-      expect(getJiraIssueDetails).toHaveBeenCalledWith({
+      expect(getTaskDetails).toHaveBeenCalledWith({
         issueIds: ["JIRA-101"],
       });
       expect(user1Scope.getByText("JIRA-101")).toBeInTheDocument();
@@ -281,11 +281,11 @@ describe("JiraReportTable", () => {
       expect(user1Scope.getByText("JIRA-101")).toBeInTheDocument();
     });
 
-    expect(getJiraIssueDetails).toHaveBeenCalledTimes(1);
+    expect(getTaskDetails).toHaveBeenCalledTimes(1);
   });
 
   it("should show the API's counts, which can exceed the issues listed", async () => {
-    getJiraIssueBrief.mockResolvedValue({
+    getTaskBrief.mockResolvedValue({
       data: {
         user1: {
           todo: [],
@@ -303,7 +303,7 @@ describe("JiraReportTable", () => {
         },
       },
     });
-    render(<JiraReportTable jiraReportProps={mockJiraReportPropsDoneOnly} />);
+    render(<TaskReportTable taskReportProps={mockTaskReportPropsDoneOnly} />);
 
     const doneRow = (await screen.findByText("Done")).closest("tr");
     expect(within(doneRow).getByText("9")).toBeInTheDocument();
@@ -314,7 +314,7 @@ describe("JiraReportTable", () => {
   });
 
   it("should say nothing about weeks or listing when the counts match the days and lists", async () => {
-    getJiraIssueBrief.mockResolvedValue({
+    getTaskBrief.mockResolvedValue({
       data: {
         user1: {
           todo: [],
@@ -332,7 +332,7 @@ describe("JiraReportTable", () => {
         },
       },
     });
-    render(<JiraReportTable jiraReportProps={mockJiraReportPropsDoneOnly} />);
+    render(<TaskReportTable taskReportProps={mockTaskReportPropsDoneOnly} />);
 
     const doneRow = (await screen.findByText("Done")).closest("tr");
     expect(within(doneRow).getByText("1")).toBeInTheDocument();
@@ -341,7 +341,7 @@ describe("JiraReportTable", () => {
   });
 
   it("should list a Linear issue with its link and no story points", async () => {
-    getJiraIssueBrief.mockResolvedValue({
+    getTaskBrief.mockResolvedValue({
       data: {
         user1: {
           todo: [],
@@ -355,7 +355,7 @@ describe("JiraReportTable", () => {
         time_range: {},
       },
     });
-    getJiraIssueDetails.mockResolvedValue({
+    getTaskDetails.mockResolvedValue({
       data: [
         {
           issue_id: "CIR-7",
@@ -368,7 +368,7 @@ describe("JiraReportTable", () => {
         },
       ],
     });
-    render(<JiraReportTable jiraReportProps={mockJiraReportPropsDoneOnly} />);
+    render(<TaskReportTable taskReportProps={mockTaskReportPropsDoneOnly} />);
 
     fireEvent.click((await screen.findByText("Done")).closest("tr"));
 
@@ -384,7 +384,7 @@ describe("JiraReportTable", () => {
   });
 
   it("should show the id of an issue no longer stored, and no non-https link", async () => {
-    getJiraIssueBrief.mockResolvedValue({
+    getTaskBrief.mockResolvedValue({
       data: {
         user1: {
           todo: [],
@@ -398,7 +398,7 @@ describe("JiraReportTable", () => {
         time_range: {},
       },
     });
-    getJiraIssueDetails.mockResolvedValue({
+    getTaskDetails.mockResolvedValue({
       data: [
         { issue_id: "CIR-5" },
         {
@@ -409,7 +409,7 @@ describe("JiraReportTable", () => {
         },
       ],
     });
-    render(<JiraReportTable jiraReportProps={mockJiraReportPropsDoneOnly} />);
+    render(<TaskReportTable taskReportProps={mockTaskReportPropsDoneOnly} />);
 
     fireEvent.click((await screen.findByText("Done")).closest("tr"));
 
@@ -419,9 +419,9 @@ describe("JiraReportTable", () => {
   });
 
   it("should handle API errors gracefully when fetching task details", async () => {
-    getJiraIssueDetails.mockRejectedValueOnce(new Error("API Error"));
+    getTaskDetails.mockRejectedValueOnce(new Error("API Error"));
 
-    render(<JiraReportTable jiraReportProps={mockJiraReportProps} />);
+    render(<TaskReportTable taskReportProps={mockTaskReportProps} />);
 
     await waitFor(() => {
       expect(screen.getByText("user1 (Test User 1)")).toBeInTheDocument();
@@ -437,7 +437,7 @@ describe("JiraReportTable", () => {
 
     await waitFor(() => {
       expect(console.error).toHaveBeenCalledWith(
-        "Failed to fetch jira issue details:",
+        "Failed to fetch task details:",
         expect.any(Error),
       );
     });
@@ -446,7 +446,7 @@ describe("JiraReportTable", () => {
   });
 
   it("should format and display the finish date correctly", async () => {
-    render(<JiraReportTable jiraReportProps={mockJiraReportProps} />);
+    render(<TaskReportTable taskReportProps={mockTaskReportProps} />);
 
     await waitFor(() => {
       expect(screen.getByText("user1 (Test User 1)")).toBeInTheDocument();
@@ -461,7 +461,7 @@ describe("JiraReportTable", () => {
     fireEvent.click(doneRowUser1);
 
     await waitFor(() => {
-      expect(getJiraIssueDetails).toHaveBeenCalledWith({
+      expect(getTaskDetails).toHaveBeenCalledWith({
         issueIds: ["JIRA-103"],
       });
       const dateCell = user1Scope.getByText("2024/07/26");

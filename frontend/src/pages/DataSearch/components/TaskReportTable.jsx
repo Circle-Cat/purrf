@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { getJiraIssueDetails, getJiraIssueBrief } from "@/api/dataSearchApi";
+import { getTaskDetails, getTaskBrief } from "@/api/dataSearchApi";
 import { JiraIssueStatus } from "@/constants/Groups";
 import { useViewerTimezone } from "@/hooks/useViewerTimezone";
 import { codeWeeksRange, tasksReportNote } from "@/utils/codeWeeks";
@@ -40,7 +40,7 @@ const statusDisplayNamesMap = {
 };
 
 /**
- * Format Jira brief data into a structured format for rendering.
+ * Format task brief data into a structured format for rendering.
  *
  * For each user:
  * - "To Do" and "In Progress" will always have `storyPoints` set to "-"
@@ -49,21 +49,21 @@ const statusDisplayNamesMap = {
  * - User name will use the LDAP displayName if provided, otherwise fallback to LDAP
  * - Displays only the statuses present in the `statusList` parameter.
  *
- * @param {Object} jiraBriefs - Raw Jira briefs data.
+ * @param {Object} taskBriefs - Raw task briefs data.
  * @param {Object} ldapsAndDisplayNames - Optional mapping from LDAP to display name.
  * @param {string[]} statusList - List of status keys (e.g., "todo", "in_progress", "done") to display.
  * @returns {Array<User>} - Formatted user data with status breakdown.
  */
-const formatJiraBriefsData = (jiraBriefs, ldapsAndDisplayNames, statusList) => {
-  if (!jiraBriefs || !statusList) {
+const formatTaskBriefsData = (taskBriefs, ldapsAndDisplayNames, statusList) => {
+  if (!taskBriefs || !statusList) {
     return [];
   }
   const users = [];
-  for (const userLdap in jiraBriefs) {
+  for (const userLdap in taskBriefs) {
     if (userLdap === "time_range") {
       continue;
     }
-    const userData = jiraBriefs[userLdap];
+    const userData = taskBriefs[userLdap];
     const displayName = ldapsAndDisplayNames?.[userLdap] ?? null;
 
     const userStatusData = [];
@@ -143,7 +143,7 @@ const TaskDetailRow = ({ task }) => {
 };
 
 /**
- * Render a collapsible row for a Jira status (e.g., To Do, In Progress, Done).
+ * Render a collapsible row for a task status (e.g., To Do, In Progress, Done).
  * Expands to show task details on click.
  *
  * @param {Object} props
@@ -163,12 +163,12 @@ const StatusRow = ({ statusItem }) => {
     if (isCollapsed && issueIds && issueIds.length > 0 && !tasks) {
       setIsLoading(true);
       try {
-        const { data: fetchedTasks } = await getJiraIssueDetails({
+        const { data: fetchedTasks } = await getTaskDetails({
           issueIds: issueIds,
         });
         setTasks(fetchedTasks);
       } catch (error) {
-        console.error("Failed to fetch jira issue details:", error);
+        console.error("Failed to fetch task details:", error);
       } finally {
         setIsLoading(false);
       }
@@ -236,7 +236,7 @@ const StatusRow = ({ statusItem }) => {
 };
 
 /**
- * Render a table for a single user's Jira data.
+ * Render a table for a single user's task data.
  *
  * @param {Object} props
  * @param {User} props.user - User object with name and statusData.
@@ -271,28 +271,28 @@ const UserTable = ({ user }) => (
 );
 
 /**
- * JiraReportTable component.
+ * TaskReportTable component.
  *
- * Fetches task briefs based on the provided `jiraReportProps` and renders a
+ * Fetches task briefs based on the provided `taskReportProps` and renders a
  * table showing each user's Jira and Linear issues by status. When the
  * finished counts cover whole weeks, a line above the table says which; a
  * count larger than its list says how many are listed.
  *
  * @param {Object} props
- * @param {Object} props.jiraReportProps - Encapsulates all necessary props for the report.
- * @param {Object} props.jiraReportProps.searchParams - Parameters for fetching Jira issues.
- * @param {string} props.jiraReportProps.searchParams.startDate - Start date for filtering issues.
- * @param {string} props.jiraReportProps.searchParams.endDate - End date for filtering issues.
- * @param {string[]} props.jiraReportProps.searchParams.projectIds - List of project IDs to filter.
- * @param {string[]} props.jiraReportProps.searchParams.statusList - List of Jira statuses to filter.
- * @param {string[]} props.jiraReportProps.searchParams.ldaps - List of user LDAPs to include in the report.
- * @param {Object} [props.jiraReportProps.ldapsAndDisplayNames] - Optional mapping from LDAP to display name.
+ * @param {Object} props.taskReportProps - Encapsulates all necessary props for the report.
+ * @param {Object} props.taskReportProps.searchParams - Parameters for fetching tasks.
+ * @param {string} props.taskReportProps.searchParams.startDate - Start date for filtering issues.
+ * @param {string} props.taskReportProps.searchParams.endDate - End date for filtering issues.
+ * @param {string[]} props.taskReportProps.searchParams.projectIds - List of project IDs to filter.
+ * @param {string[]} props.taskReportProps.searchParams.statusList - List of task statuses to filter.
+ * @param {string[]} props.taskReportProps.searchParams.ldaps - List of user LDAPs to include in the report.
+ * @param {Object} [props.taskReportProps.ldapsAndDisplayNames] - Optional mapping from LDAP to display name.
  *
- * @returns {JSX.Element} A table of users and their Jira issue status breakdown,
+ * @returns {JSX.Element} A table of users and their task status breakdown,
  * or a loading / "N/A" message if data is unavailable.
  *
  * @example
- * const jiraReportProps = {
+ * const taskReportProps = {
  *   searchParams: {
  *     startDate: "2025-09-01",
  *     endDate: "2025-09-10",
@@ -306,64 +306,64 @@ const UserTable = ({ user }) => (
  *   }
  * };
  *
- * <JiraReportTable jiraReportProps={jiraReportProps} />
+ * <TaskReportTable taskReportProps={taskReportProps} />
  */
 
-const JiraReportTable = ({ jiraReportProps }) => {
-  const [jiraSummaryData, setJiraSummaryData] = useState(null);
+const TaskReportTable = ({ taskReportProps }) => {
+  const [taskSummaryData, setTaskSummaryData] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const viewerTimezone = useViewerTimezone();
 
   useEffect(() => {
-    if (jiraReportProps.searchParams) {
-      const fetchJiraSummaryData = async () => {
+    if (taskReportProps.searchParams) {
+      const fetchTaskSummaryData = async () => {
         setIsLoading(true);
         try {
-          const { data: summary } = await getJiraIssueBrief(
-            jiraReportProps.searchParams,
+          const { data: summary } = await getTaskBrief(
+            taskReportProps.searchParams,
           );
-          setJiraSummaryData(summary);
+          setTaskSummaryData(summary);
         } catch (err) {
-          console.error("Failed to fetch Jira summary data:", err);
-          setJiraSummaryData(null);
+          console.error("Failed to fetch task summary data:", err);
+          setTaskSummaryData(null);
         } finally {
           setIsLoading(false);
         }
       };
 
-      fetchJiraSummaryData();
+      fetchTaskSummaryData();
     }
-  }, [jiraReportProps.searchParams]);
+  }, [taskReportProps.searchParams]);
 
   if (isLoading) {
     return <div className={LOADING_OR_EMPTY}>Loading...</div>;
   }
 
-  if (!jiraSummaryData) {
+  if (!taskSummaryData) {
     return <div className={LOADING_OR_EMPTY}>N/A</div>;
   }
 
-  const { time_range: covered } = jiraSummaryData;
+  const { time_range: covered } = taskSummaryData;
   const doneWeeks =
     covered?.whole_weeks &&
     codeWeeksRange({
-      startDate: jiraReportProps.searchParams.startDate,
-      endDate: jiraReportProps.searchParams.endDate,
+      startDate: taskReportProps.searchParams.startDate,
+      endDate: taskReportProps.searchParams.endDate,
       weekStart: covered.start_dt?.slice(0, 10),
       weekEnd: covered.end_dt?.slice(0, 10),
       tz: viewerTimezone,
     });
 
-  const formattedData = formatJiraBriefsData(
-    jiraSummaryData,
-    jiraReportProps.ldapsAndDisplayNames,
-    jiraReportProps.searchParams.statusList,
+  const formattedData = formatTaskBriefsData(
+    taskSummaryData,
+    taskReportProps.ldapsAndDisplayNames,
+    taskReportProps.searchParams.statusList,
   );
 
   return (
     <div
       className="overflow-hidden rounded-lg text-foreground"
-      data-testid="jira-table-container"
+      data-testid="tasks-table-container"
     >
       {doneWeeks && (
         <p
@@ -380,4 +380,4 @@ const JiraReportTable = ({ jiraReportProps }) => {
   );
 };
 
-export default JiraReportTable;
+export default TaskReportTable;
