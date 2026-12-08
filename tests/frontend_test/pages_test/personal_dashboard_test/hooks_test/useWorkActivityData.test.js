@@ -21,7 +21,7 @@ describe("useWorkActivityData Hook", () => {
   it("should fetch data on mount when enabled is true", async () => {
     const mockData = {
       data: {
-        jiraIssueDone: 5,
+        taskDone: 5,
         clMerged: 3,
         locMerged: 100,
         meetingHours: 2,
@@ -40,7 +40,7 @@ describe("useWorkActivityData Hook", () => {
     expect(getMySummary).toHaveBeenCalledTimes(1);
 
     expect(result.current.summary.summary).toEqual({
-      jiraTickets: 5,
+      tasksDone: 5,
       mergedCLs: 3,
       mergedLOC: 100,
       meetingHours: 2,
@@ -64,7 +64,7 @@ describe("useWorkActivityData Hook", () => {
     act(() => {
       resolveFn({
         data: {
-          jiraIssueDone: 1,
+          taskDone: 1,
           clMerged: 1,
           locMerged: 1,
           meetingHours: 1,
@@ -100,7 +100,7 @@ describe("useWorkActivityData Hook", () => {
   it("should allow manual fetch via fetchPersonalSummary", async () => {
     const mockData = {
       data: {
-        jiraIssueDone: 2,
+        taskDone: 2,
         clMerged: 2,
         locMerged: 200,
         meetingHours: 4,
@@ -124,7 +124,7 @@ describe("useWorkActivityData Hook", () => {
     });
 
     expect(result.current.summary.summary).toEqual({
-      jiraTickets: 2,
+      tasksDone: 2,
       mergedCLs: 2,
       mergedLOC: 200,
       meetingHours: 4,
@@ -162,7 +162,7 @@ describe("useWorkActivityData Hook", () => {
     });
 
     expect(result.current.summary.summary).toEqual({
-      jiraTickets: 0,
+      tasksDone: 0,
       mergedCLs: 0,
       mergedLOC: 0,
       meetingHours: 0,

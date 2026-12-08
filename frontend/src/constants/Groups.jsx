@@ -16,7 +16,7 @@ export const DataSourceNames = {
   CALENDAR: "Calendar",
 };
 
-export const JiraIssueStatus = {
+export const TaskStatus = {
   TODO: "todo",
   IN_PROGRESS: "in_progress",
   DONE: "done",

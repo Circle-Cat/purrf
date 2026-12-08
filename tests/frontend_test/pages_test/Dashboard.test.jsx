@@ -91,7 +91,7 @@ const formatDate = (date) => date.toISOString().split("T")[0];
 const mockSummaryData = [
   {
     ldap: "test.user1",
-    jira_issue_done: 5,
+    task_done: 5,
     cl_merged: 10,
     loc_merged: 100,
     meeting_hours: 50,
@@ -99,7 +99,7 @@ const mockSummaryData = [
   },
   {
     ldap: "test.user2",
-    jira_issue_done: 2,
+    task_done: 2,
     cl_merged: 20,
     loc_merged: 200,
     meeting_hours: 20,
@@ -107,7 +107,7 @@ const mockSummaryData = [
   },
   {
     ldap: "test.user3",
-    jira_issue_done: 8,
+    task_done: 8,
     cl_merged: 5,
     loc_merged: 50,
     meeting_hours: 10,
@@ -294,7 +294,7 @@ describe("Dashboard", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("sorts table data correctly by numeric column (jiraTicketsDone) in ascending and descending order", async () => {
+  it("sorts table data correctly by numeric column (tasksDone) in ascending and descending order", async () => {
     getSummary.mockResolvedValue({ data: mockSummaryData });
 
     render(<Dashboard />);
@@ -303,7 +303,7 @@ describe("Dashboard", () => {
       expect(screen.getByText("test.user1")).toBeInTheDocument();
     });
 
-    const jiraHeader = screen.getByTestId("table-header-jiraTicketsDone");
+    const tasksHeader = screen.getByTestId("table-header-tasksDone");
 
     let tableRows = screen
       .getByTestId("mock-table")
@@ -312,7 +312,7 @@ describe("Dashboard", () => {
     expect(tableRows[1]).toHaveTextContent("test.user2");
     expect(tableRows[2]).toHaveTextContent("test.user3");
 
-    fireEvent.click(jiraHeader);
+    fireEvent.click(tasksHeader);
     tableRows = screen
       .getByTestId("mock-table")
       .querySelectorAll("tbody tr td:first-child");
@@ -320,7 +320,7 @@ describe("Dashboard", () => {
     expect(tableRows[1]).toHaveTextContent("test.user1"); // 5 tickets
     expect(tableRows[2]).toHaveTextContent("test.user3"); // 8 tickets
 
-    fireEvent.click(jiraHeader);
+    fireEvent.click(tasksHeader);
     tableRows = screen
       .getByTestId("mock-table")
       .querySelectorAll("tbody tr td:first-child");
@@ -551,7 +551,7 @@ describe("Dashboard", () => {
     const mockDecimalSummaryData = [
       {
         ldap: "test.user1",
-        jira_issue_done: 1,
+        task_done: 1,
         cl_merged: 1,
         loc_merged: 1,
         meeting_hours: 0.65,
@@ -559,7 +559,7 @@ describe("Dashboard", () => {
       },
       {
         ldap: "test.user2",
-        jira_issue_done: 1,
+        task_done: 1,
         cl_merged: 1,
         loc_merged: 1,
         meeting_hours: 0.71,
@@ -567,7 +567,7 @@ describe("Dashboard", () => {
       },
       {
         ldap: "test.user3",
-        jira_issue_done: 1,
+        task_done: 1,
         cl_merged: 1,
         loc_merged: 1,
         meeting_hours: 0.82,
