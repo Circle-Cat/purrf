@@ -10,11 +10,11 @@ before the window are written once, by the first count, and then left alone.
 import asyncio
 import re
 from collections.abc import Callable
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.common.activity_window import WINDOW_WEEKS, week_monday, window_start
+from backend.common.activity_window import week_monday, window_start, window_weeks
 from backend.common.constants import (
     DATE_FORMAT_YMD_NOSEP,
     JIRA_ISSUE_DETAILS_KEY,
@@ -78,14 +78,15 @@ class JiraWeeklyCounter:
         Returns:
             dict: How many weeks and rows were written, for the job's log.
         """
-        first_week = window_start(self.today())
+        today = self.today()
+        first_week = window_start(today)
         first_run = not await self.issue_weekly_stats_repository.has_rows(
             session, JIRA_SOURCE
         )
         rows = await asyncio.to_thread(
             self.count_done, None if first_run else first_week
         )
-        weeks = {first_week + timedelta(weeks=i) for i in range(WINDOW_WEEKS)}
+        weeks = window_weeks(today)
         weeks |= {row.week_start for row in rows}
         await self.issue_weekly_stats_repository.replace_weeks(
             session, JIRA_SOURCE, weeks, rows
