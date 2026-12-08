@@ -3,7 +3,7 @@ import {
   getMicrosoftChatTopics,
   getGoogleChatSpaces,
   getGoogleCalendars,
-  getJiraProjects,
+  getTaskProjects,
   getCodeRepos,
 } from "@/api/dataSearchApi";
 import { ChatProvider, DataSourceNames } from "@/constants/Groups";
@@ -93,7 +93,7 @@ export const DataSourceSelector = ({ isOpen, onConfirm, onCancel }) => {
               provider: ChatProvider.Google,
             })),
           })),
-          getJiraProjects().then((response) => ({
+          getTaskProjects().then((response) => ({
             key: DataSourceNames.TASKS,
             items: Object.entries(response.data || {}).map(([id, name]) => ({
               id,
