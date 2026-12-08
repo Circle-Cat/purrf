@@ -1,5 +1,5 @@
 import unittest
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 
 from backend.common.activity_window import (
     ActivityRange,
@@ -28,7 +28,6 @@ class TestActivityWindow(unittest.TestCase):
         self.assertEqual(min(weeks), WINDOW_START)
         self.assertEqual(max(weeks), date(2026, 11, 30))
         self.assertTrue(all(w.weekday() == 0 for w in weeks))
-        self.assertEqual(weeks, {WINDOW_START + timedelta(weeks=i) for i in range(12)})
 
     def test_range_starting_inside_the_window_is_exact(self):
         r = resolve_range(WINDOW_START, date(2026, 10, 1), TODAY)

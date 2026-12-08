@@ -137,7 +137,8 @@ class GitHubSyncService:
 
         self._store_records(fetched, started)
 
-        window = window_weeks(started.astimezone(timezone.utc).date())
+        today = started.astimezone(timezone.utc).date()
+        window = window_weeks(today)
         if backfill:
             records = list(fetched.values())
             weeks = window | {
@@ -162,7 +163,7 @@ class GitHubSyncService:
         await session.commit()
 
         event_accounts = self.events.rebuild(
-            records, day_start(window_start(started.astimezone(timezone.utc).date()))
+            records, day_start(window_start(today))
         )
         self._replace_open_counts(open_counts)
         self.redis_client.set(LAST_SUCCESS_KEY, started.isoformat())

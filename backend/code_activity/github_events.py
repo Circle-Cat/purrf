@@ -15,8 +15,8 @@ from backend.repository.code_weekly_stats_repository import CodeTotals
 
 # Pull request records the sync keeps; see GitHubSyncService. Each is stored
 # again, with a fresh expiry, every time the pull request is seen to change.
-# The expiry outlasts the activity window (12 weeks, 84 days), so every pull
-# request with an event in a recounted week is still stored.
+# The expiry must outlast the activity window (WINDOW_WEEKS weeks), so every
+# pull request with an event in a recounted week is still stored.
 PULL_RECORD_KEY = "github:pr:{repo}#{number}"
 PULL_RECORD_TTL = timedelta(days=90)
 # Numeric GitHub id -> sorted set of "<kind>:<repo>#<number>", scored by the
