@@ -12,9 +12,12 @@ from backend.historical_data.linear_issues import (
     DONE_KEY,
     DONE_SINCE_KEY,
     IN_PROGRESS_KEY,
+    OPEN_ACCOUNTS_KEY,
+    OPEN_INDEX_KEY,
     OPEN_KEY,
     PROJECTS_KEY,
     TODO_KEY,
+    LinearIssues,
     open_field,
 )
 from backend.historical_data.linear_sync_service import LinearSyncService, count_weeks
@@ -335,14 +338,43 @@ class TestLinearSyncService(unittest.IsolatedAsyncioTestCase):
                 },
             },
         )
+        self.assertEqual(
+            self.redis.smembers(OPEN_INDEX_KEY.format(email=ALICE)), {"CIR-1", "CIR-3"}
+        )
+        self.assertEqual(
+            self.redis.smembers(OPEN_INDEX_KEY.format(email=BOB)), {"CIR-4"}
+        )
+        self.assertEqual(self.redis.smembers(OPEN_ACCOUNTS_KEY), {ALICE, BOB})
 
     async def test_no_open_issues_clears_the_old_ones(self):
         service = self._service(has_rows=True, finished=[], open_issues=[])
         self.redis.hset(OPEN_KEY, mapping={"CIR-0": "{}"})
+        self.redis.sadd(OPEN_INDEX_KEY.format(email="left@example.org"), "CIR-0")
+        self.redis.sadd(OPEN_ACCOUNTS_KEY, "left@example.org")
 
         await service.sync(self.session)
 
         self.assertNotIn(OPEN_KEY, self.redis.hashes)
+        self.assertNotIn(
+            OPEN_INDEX_KEY.format(email="left@example.org"), self.redis.sets
+        )
+        self.assertNotIn(OPEN_ACCOUNTS_KEY, self.redis.sets)
+
+    async def test_an_open_rebuild_overlapping_another_clears_the_others_index(self):
+        redis = FakeRedis()
+
+        def other_rebuild_commits():
+            redis.sadd(OPEN_INDEX_KEY.format(email=BOB), "CIR-6")
+            redis.sadd(OPEN_ACCOUNTS_KEY, BOB)
+
+        redis.before_commit = other_rebuild_commits
+
+        LinearIssues(redis).replace_open_counts([
+            _issue("CIR-1", ALICE, state="started")
+        ])
+
+        self.assertEqual(redis.smembers(OPEN_ACCOUNTS_KEY), {ALICE})
+        self.assertNotIn(OPEN_INDEX_KEY.format(email=BOB), redis.sets)
 
     async def test_project_names_are_updated_and_purged_ones_kept(self):
         service = self._service(has_rows=True, finished=[])
@@ -394,6 +426,7 @@ class TestLinearSyncService(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.redis.zsets, {DONE_KEY.format(email=BOB): {"CIR-0": 1.0}})
         self.assertNotIn(IN_PROGRESS_KEY, self.redis.hashes)
         self.assertNotIn(OPEN_KEY, self.redis.hashes)
+        self.assertNotIn(OPEN_ACCOUNTS_KEY, self.redis.sets)
         self.assertNotIn(PROJECTS_KEY, self.redis.hashes)
 
     async def test_a_failed_read_of_open_issues_writes_nothing(self):

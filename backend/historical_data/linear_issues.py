@@ -37,6 +37,11 @@ TODO_KEY = "linear:todo"
 # and Linear state type (one of STARTED_STATES or TODO_STATES), for every
 # assigned issue in progress or still to do.
 OPEN_KEY = "linear:open"
+# Assignee address (lowercase) -> set of the identifiers in OPEN_KEY assigned
+# to it, so one person's open issues are read without reading everyone's.
+OPEN_INDEX_KEY = "linear:open:{email}"
+# The addresses that have an open index, so a rebuild can clear them all.
+OPEN_ACCOUNTS_KEY = "linear:open:accounts"
 # Project id -> name, for every Linear project seen. Names are never removed:
 # weeks no longer rewritten still name projects Linear has since purged.
 PROJECTS_KEY = "linear:projects"
@@ -73,14 +78,27 @@ def done_by_account(
     return done
 
 
+def listed_open(issues: Iterable[LinearIssue]) -> list[LinearIssue]:
+    """The assigned issues in progress or still to do: those kept open."""
+    return [
+        issue
+        for issue in issues
+        if issue.assignee_email and issue.state_type in STARTED_STATES + TODO_STATES
+    ]
+
+
+def open_by_account(issues: Iterable[LinearIssue]) -> dict[str, set[str]]:
+    """The OPEN_INDEX_KEY sets: each assignee's open issue identifiers."""
+    index: dict[str, set[str]] = {}
+    for issue in listed_open(issues):
+        index.setdefault(issue.assignee_email, set()).add(issue.identifier)
+    return index
+
+
 def open_details(issues: Iterable[LinearIssue]) -> dict[str, str]:
     """The OPEN_KEY entries for the assigned issues in progress or to do."""
     entries = {}
-    for issue in issues:
-        if not issue.assignee_email or issue.state_type not in (
-            STARTED_STATES + TODO_STATES
-        ):
-            continue
+    for issue in listed_open(issues):
         entries[issue.identifier] = json.dumps({
             "title": issue.title,
             "url": issue.url,
@@ -185,21 +203,37 @@ class LinearIssues:
 
     def replace_open_counts(self, issues: Iterable[LinearIssue]) -> None:
         """Replace the in-progress and to-do counts, and the open issues
-        themselves, in one transaction."""
+        themselves with each assignee's index of them.
+
+        Done in one transaction, with the list of addresses watched, as in
+        rebuild_done.
+        """
         issues = list(issues)
         in_progress, todo = open_counts(issues)
         details = open_details(issues)
-        pipe = self.redis_client.pipeline(transaction=True)
-        pipe.delete(IN_PROGRESS_KEY)
-        pipe.delete(TODO_KEY)
-        pipe.delete(OPEN_KEY)
-        if in_progress:
-            pipe.hset(IN_PROGRESS_KEY, mapping=in_progress)
-        if todo:
-            pipe.hset(TODO_KEY, mapping=todo)
-        if details:
-            pipe.hset(OPEN_KEY, mapping=details)
-        pipe.execute()
+        index = open_by_account(issues)
+
+        def replace(pipe):
+            old = pipe.smembers(OPEN_ACCOUNTS_KEY) or set()
+            pipe.multi()
+            for email in old:
+                pipe.delete(OPEN_INDEX_KEY.format(email=email))
+            pipe.delete(OPEN_ACCOUNTS_KEY)
+            pipe.delete(IN_PROGRESS_KEY)
+            pipe.delete(TODO_KEY)
+            pipe.delete(OPEN_KEY)
+            if in_progress:
+                pipe.hset(IN_PROGRESS_KEY, mapping=in_progress)
+            if todo:
+                pipe.hset(TODO_KEY, mapping=todo)
+            if details:
+                pipe.hset(OPEN_KEY, mapping=details)
+            for email, identifiers in index.items():
+                pipe.sadd(OPEN_INDEX_KEY.format(email=email), *identifiers)
+            if index:
+                pipe.sadd(OPEN_ACCOUNTS_KEY, *index)
+
+        self.redis_client.transaction(replace, OPEN_ACCOUNTS_KEY)
 
     def update_projects(self, projects: dict[str, str]) -> None:
         """Add or rename projects, keeping those Linear no longer lists.
