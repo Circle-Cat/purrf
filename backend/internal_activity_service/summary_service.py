@@ -2,7 +2,7 @@ from backend.internal_activity_service.activity_query_cache import (
     SUMMARY_QUERY,
 )
 from backend.common.constants import MicrosoftAccountStatus, MicrosoftGroups
-from backend.common.constants import JiraIssueStatus, ldap_from_email_rows
+from backend.common.constants import TaskStatus, ldap_from_email_rows
 from backend.dto.user_context_dto import UserContextDto
 from backend.dto.internal_activity_summary_response_dto import ActivitySummaryDto
 
@@ -69,8 +69,8 @@ class SummaryService:
         week_start, week_end = self.code_activity_service.covered_days(
             start_date, end_date
         )
-        jira_summary = await self.task_analytics_service.get_issues_summary(
-            status_list=[JiraIssueStatus.DONE],
+        task_summary = await self.task_analytics_service.get_issues_summary(
+            status_list=[TaskStatus.DONE],
             ldaps=ldaps,
             project_ids=None,
             start_date=start_date,
@@ -86,7 +86,7 @@ class SummaryService:
             ),
             end_dt,
             lambda: self._compute_summary_data(
-                ldaps, start_date, end_date, start_dt, end_dt, code_totals, jira_summary
+                ldaps, start_date, end_date, start_dt, end_dt, code_totals, task_summary
             ),
         )
         return [
@@ -106,7 +106,7 @@ class SummaryService:
         start_dt,
         end_dt,
         code_totals,
-        jira_summary,
+        task_summary,
     ) -> list:
         """Uncached body of _search_summary_data."""
         ms_chat_data = self.microsoft_chat_analytics_service.count_microsoft_chat_messages_in_date_range(
@@ -157,7 +157,7 @@ class SummaryService:
             cl_merged = code.merged if code else 0
             loc_merged = code.loc_merged if code else 0
 
-            jira_done_count = jira_summary.get(ldap_user, {}).get("done_count", 0)
+            task_done_count = task_summary.get(ldap_user, {}).get("done_count", 0)
 
             summary_data.append({
                 "ldap": ldap_user,
@@ -165,7 +165,10 @@ class SummaryService:
                 "meeting_hours": meeting_hours,
                 "cl_merged": cl_merged,
                 "loc_merged": loc_merged,
-                "jira_issue_done": jira_done_count,
+                "task_done": task_done_count,
+                # The same count under its old name, until the frontend reads
+                # task_done.
+                "jira_issue_done": task_done_count,
             })
 
         return summary_data
@@ -183,6 +186,7 @@ class SummaryService:
             meeting_hours=summary_dict.get("meeting_hours", 0.0),
             cl_merged=summary_dict.get("cl_merged", 0),
             loc_merged=summary_dict.get("loc_merged", 0),
+            task_done=summary_dict.get("task_done", 0),
             jira_issue_done=summary_dict.get("jira_issue_done", 0),
             code_week_start=summary_dict.get("code_week_start"),
             code_week_end=summary_dict.get("code_week_end"),
