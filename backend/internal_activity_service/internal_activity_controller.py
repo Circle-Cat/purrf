@@ -11,7 +11,7 @@ from backend.common.fast_api_response_wrapper import api_response
 from backend.common.constants import (
     MicrosoftAccountStatus,
     MicrosoftGroups,
-    JiraIssueStatus,
+    TaskStatus,
 )
 from backend.common.permissions import Permission
 from backend.utils.permission_decorators import authenticate
@@ -45,7 +45,7 @@ class GoogleCalendarEventsRequest(BaseModel):
 
 
 class TaskBriefRequest(BaseModel):
-    statusList: list[JiraIssueStatus]
+    statusList: list[TaskStatus]
     ldaps: list[str] | None = None
     projectIds: list[str] | None = None
     startDate: str | None = None

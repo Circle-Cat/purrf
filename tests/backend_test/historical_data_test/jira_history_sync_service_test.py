@@ -2,7 +2,7 @@ from unittest import TestCase, main
 from unittest.mock import MagicMock, patch, call
 from backend.historical_data.jira_history_sync_service import JiraHistorySyncService
 from backend.common.constants import (
-    JiraIssueStatus,
+    TaskStatus,
     JIRA_ISSUE_DETAILS_KEY,
     JIRA_STORY_POINT_FIELD,
     JIRA_LDAP_PROJECT_STATUS_INDEX_KEY,
@@ -72,7 +72,7 @@ class TestJiraHistorySyncService(TestCase):
             "issue_title": self.mock_issue_1_summary,
             "project_id": self.mock_issue_1_project_id,
             "story_point": self.mock_issue_1_story_point,
-            "issue_status": JiraIssueStatus.DONE.value,
+            "issue_status": TaskStatus.DONE.value,
             "ldap": self.mock_issue_1_assignee_name,
             "finish_date": self.finish_date,
         }
@@ -105,7 +105,7 @@ class TestJiraHistorySyncService(TestCase):
             "issue_title": self.mock_issue_2_summary,
             "project_id": self.mock_issue_2_project_id,
             "story_point": self.mock_issue_2_story_point,
-            "issue_status": JiraIssueStatus.IN_PROGRESS.value,
+            "issue_status": TaskStatus.IN_PROGRESS.value,
             "ldap": self.mock_issue_2_assignee_name,
         }
 
@@ -212,11 +212,11 @@ class TestJiraHistorySyncService(TestCase):
         self.mock_retry_utils.execute_pipeline.assert_called_once_with(mock_pipeline)
 
     def test_preprocess_issue_status_valid_status(self):
-        """Should return correct JiraIssueStatus for a valid status ID."""
+        """Should return correct TaskStatus for a valid status ID."""
         status_info = {"id": "10000", "name": "To Do"}
         issue_key = "TEST-123"
         result = self.service._preprocess_issue_status(status_info, issue_key)
-        self.assertEqual(result, JiraIssueStatus.TODO)
+        self.assertEqual(result, TaskStatus.TODO)
 
     def test_preprocess_issue_status_empty_info(self):
         """Should return None and log debug for empty status_info."""
@@ -355,7 +355,7 @@ class TestJiraHistorySyncService(TestCase):
         expected_zadd_key = JIRA_LDAP_PROJECT_STATUS_INDEX_KEY.format(
             ldap=self.mock_issue_1_assignee_name,
             project_id=self.mock_issue_1_project_id,
-            status=JiraIssueStatus.DONE.value,
+            status=TaskStatus.DONE.value,
         )
         mock_pipeline.zadd.assert_called_once_with(
             expected_zadd_key,
@@ -379,7 +379,7 @@ class TestJiraHistorySyncService(TestCase):
         expected_sadd_key = JIRA_LDAP_PROJECT_STATUS_INDEX_KEY.format(
             ldap=self.mock_issue_2_assignee_name,
             project_id=self.mock_issue_2_project_id,
-            status=JiraIssueStatus.IN_PROGRESS.value,
+            status=TaskStatus.IN_PROGRESS.value,
         )
         mock_pipeline.sadd.assert_called_once_with(
             expected_sadd_key,
@@ -616,7 +616,7 @@ class TestJiraHistorySyncService(TestCase):
             "issue_title": mock_issue_3_summary,
             "project_id": mock_issue_3_raw_data["fields"]["project"]["id"],
             "story_point": mock_issue_3_story_point,
-            "issue_status": JiraIssueStatus.DONE.value,
+            "issue_status": TaskStatus.DONE.value,
             "ldap": mock_issue_3_raw_data["fields"]["assignee"]["name"],
             "finish_date": self.finish_date,
         }
@@ -659,7 +659,7 @@ class TestJiraHistorySyncService(TestCase):
             JIRA_LDAP_PROJECT_STATUS_INDEX_KEY.format(
                 ldap=self.mock_issue_1_assignee_name,
                 project_id=self.mock_issue_1_project_id,
-                status=JiraIssueStatus.DONE.value,
+                status=TaskStatus.DONE.value,
             ),
             {self.mock_issue_1_id: self.finish_date},
         )
@@ -698,7 +698,7 @@ class TestJiraHistorySyncService(TestCase):
             JIRA_LDAP_PROJECT_STATUS_INDEX_KEY.format(
                 ldap=self.mock_issue_1_assignee_name,
                 project_id=self.mock_issue_1_project_id,
-                status=JiraIssueStatus.DONE.value,
+                status=TaskStatus.DONE.value,
             ),
             self.mock_issue_1_id,
         )
@@ -737,7 +737,7 @@ class TestJiraHistorySyncService(TestCase):
             JIRA_LDAP_PROJECT_STATUS_INDEX_KEY.format(
                 ldap=self.mock_issue_2_assignee_name,
                 project_id=self.mock_issue_2_project_id,
-                status=JiraIssueStatus.IN_PROGRESS.value,
+                status=TaskStatus.IN_PROGRESS.value,
             ),
             self.mock_issue_2_id,
         )
