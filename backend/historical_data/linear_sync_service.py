@@ -48,7 +48,7 @@ class LinearSyncService:
     Linear and overwrites those 12 weeks in Postgres; older weeks are left as
     they are. The first run, with no Linear rows yet, reads every issue ever
     finished and writes every week. Each run then rebuilds the Redis sets of
-    the window's finished issues, the counts of open ones and the project
+    the window's finished issues, the open issues and the project
     names (see LinearIssues).
 
     Called from a controller with the session it opened; this service commits.
@@ -86,8 +86,8 @@ class LinearSyncService:
         """Run one sync and commit it.
 
         Everything is read from Linear first, then Postgres is written and
-        committed, and only then Redis; a run that fails part way leaves the
-        counts as they were.
+        committed, and only then Redis; a run that fails part way leaves both
+        as they were.
 
         Args:
             session (AsyncSession): A session this call commits.
@@ -136,7 +136,7 @@ class LinearSyncService:
         # Names first, so no issue counted below names an unknown project.
         self.issues.update_projects(projects)
         accounts = self.issues.rebuild_done(finished, window_begins)
-        self.issues.replace_open_counts(open_issues)
+        self.issues.replace_open(open_issues)
 
         report = {
             "first_run": first_run,

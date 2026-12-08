@@ -29,10 +29,6 @@ DONE_SINCE_KEY = "linear:done:since"
 # Issue identifier -> JSON with its title, url, project id and when it was
 # finished (ISO 8601), for every issue in the done sets.
 DONE_DETAILS_KEY = "linear:done:details"
-# open_field(address, project id) -> how many issues the assignee has in
-# progress in that project, and still to do.
-IN_PROGRESS_KEY = "linear:in_progress"
-TODO_KEY = "linear:todo"
 # Issue identifier -> JSON with its title, url, project id, assignee address
 # and Linear state type (one of STARTED_STATES or TODO_STATES), for every
 # assigned issue in progress or still to do.
@@ -40,14 +36,6 @@ OPEN_KEY = "linear:open"
 # Project id -> name, for every Linear project seen. Names are never removed:
 # weeks no longer rewritten still name projects Linear has since purged.
 PROJECTS_KEY = "linear:projects"
-
-
-def open_field(email: str, project_id: str) -> str:
-    """The field of an assignee's open issues in one project.
-
-    A project id holds no space, so ``field.rsplit(" ", 1)`` splits it back.
-    """
-    return f"{email} {project_id}"
 
 
 def identifier_order(identifier: str) -> tuple[str, int, str]:
@@ -97,32 +85,8 @@ def open_details(issues: Iterable[LinearIssue]) -> dict[str, str]:
     return entries
 
 
-def open_counts(issues: Iterable[LinearIssue]) -> tuple[dict[str, int], dict[str, int]]:
-    """How many issues each assignee has in progress, and still to do, in
-    each project.
-
-    Returns:
-        tuple[dict[str, int], dict[str, int]]: In progress and to do, per
-        open_field; unassigned issues are left out.
-    """
-    in_progress: dict[str, int] = {}
-    todo: dict[str, int] = {}
-    for issue in issues:
-        if not issue.assignee_email:
-            continue
-        if issue.state_type in STARTED_STATES:
-            counts = in_progress
-        elif issue.state_type in TODO_STATES:
-            counts = todo
-        else:
-            continue
-        field = open_field(issue.assignee_email, issue.project_id)
-        counts[field] = counts.get(field, 0) + 1
-    return in_progress, todo
-
-
 class LinearIssues:
-    """Reads and rebuilds the Linear issue sets and counts in Redis."""
+    """Reads and rebuilds the Linear issue sets and details in Redis."""
 
     def __init__(self, redis_client, retry_utils=None):
         """
@@ -189,20 +153,11 @@ class LinearIssues:
         self.redis_client.transaction(replace, DONE_ACCOUNTS_KEY)
         return len(done)
 
-    def replace_open_counts(self, issues: Iterable[LinearIssue]) -> None:
-        """Replace the in-progress and to-do counts, and the open issues
-        themselves, in one transaction."""
-        issues = list(issues)
-        in_progress, todo = open_counts(issues)
+    def replace_open(self, issues: Iterable[LinearIssue]) -> None:
+        """Replace the issues in progress and still to do in one transaction."""
         details = open_details(issues)
         pipe = self.redis_client.pipeline(transaction=True)
-        pipe.delete(IN_PROGRESS_KEY)
-        pipe.delete(TODO_KEY)
         pipe.delete(OPEN_KEY)
-        if in_progress:
-            pipe.hset(IN_PROGRESS_KEY, mapping=in_progress)
-        if todo:
-            pipe.hset(TODO_KEY, mapping=todo)
         if details:
             pipe.hset(OPEN_KEY, mapping=details)
         pipe.execute()
@@ -222,59 +177,6 @@ class LinearIssues:
         pipe.hgetall(PROJECTS_KEY)
         [names] = self._execute(pipe, 1)
         return names or {}
-
-    def done_counts(
-        self,
-        emails: Iterable[str],
-        start: datetime,
-        end: datetime,
-        projects: Iterable[str] | None = None,
-    ) -> dict[str, int]:
-        """How many issues each address finished between two moments, both
-        included.
-
-        Only moments inside the window the sets were built for are counted;
-        an address with no set, or no Linear sync yet, counts 0.
-
-        Args:
-            emails: Assignee addresses, lowercase.
-            start: First moment counted.
-            end: Last moment counted.
-            projects: Only issues in these projects (NO_PROJECT for those in
-                none); None for every project.
-
-        Returns:
-            dict[str, int]: Per address given.
-        """
-        emails = list(dict.fromkeys(emails))
-        if not emails:
-            return {}
-        low, high = start.timestamp(), end.timestamp()
-        pipe = self.redis_client.pipeline(transaction=False)
-        if projects is None:
-            for email in emails:
-                pipe.zcount(DONE_KEY.format(email=email), low, high)
-            return dict(zip(emails, self._execute(pipe, len(emails))))
-
-        for email in emails:
-            pipe.zrangebyscore(DONE_KEY.format(email=email), low, high)
-        finished = dict(zip(emails, self._execute(pipe, len(emails))))
-        identifiers = sorted({i for found in finished.values() for i in found})
-        if not identifiers:
-            return dict.fromkeys(emails, 0)
-        pipe = self.redis_client.pipeline(transaction=False)
-        pipe.hmget(DONE_DETAILS_KEY, identifiers)
-        [details] = self._execute(pipe, 1)
-        wanted = set(projects)
-        kept = {
-            identifier
-            for identifier, detail in zip(identifiers, details)
-            if detail and json.loads(detail).get("project_id") in wanted
-        }
-        return {
-            email: sum(1 for i in found if i in kept)
-            for email, found in finished.items()
-        }
 
     def done_issues(
         self,
@@ -396,37 +298,3 @@ class LinearIssues:
             elif open_raw:
                 still_open[identifier] = json.loads(open_raw)
         return finished, still_open
-
-    def current_open_counts(
-        self, emails: Iterable[str], projects: Iterable[str] | None = None
-    ) -> tuple[dict[str, int], dict[str, int]]:
-        """How many issues each address has in progress, and still to do,
-        as of the last sync.
-
-        Args:
-            emails: Assignee addresses, lowercase.
-            projects: Only issues in these projects (NO_PROJECT for those in
-                none); None for every project.
-
-        Returns:
-            tuple[dict[str, int], dict[str, int]]: In progress and to do, per
-            address given; 0 for none.
-        """
-        emails = list(dict.fromkeys(emails))
-        if not emails:
-            return {}, {}
-        pipe = self.redis_client.pipeline(transaction=False)
-        pipe.hgetall(IN_PROGRESS_KEY)
-        pipe.hgetall(TODO_KEY)
-        wanted = None if projects is None else set(projects)
-
-        def per_address(counts):
-            totals = dict.fromkeys(emails, 0)
-            for field, n in (counts or {}).items():
-                email, project = field.rsplit(" ", 1)
-                if email in totals and (wanted is None or project in wanted):
-                    totals[email] += int(n)
-            return totals
-
-        in_progress, todo = self._execute(pipe, 2)
-        return per_address(in_progress), per_address(todo)

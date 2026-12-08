@@ -11,11 +11,8 @@ from backend.historical_data.linear_issues import (
     DONE_DETAILS_KEY,
     DONE_KEY,
     DONE_SINCE_KEY,
-    IN_PROGRESS_KEY,
     OPEN_KEY,
     PROJECTS_KEY,
-    TODO_KEY,
-    open_field,
 )
 from backend.historical_data.linear_sync_service import LinearSyncService, count_weeks
 from backend.repository.issue_weekly_stats_repository import (
@@ -260,35 +257,6 @@ class TestLinearSyncService(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(DONE_KEY.format(email=ALICE), self.redis.zsets)
         self.assertEqual(set(self.redis.hashes[DONE_DETAILS_KEY]), {"CIR-2"})
 
-    async def test_open_issues_are_counted_as_in_progress_or_to_do(self):
-        service = self._service(
-            has_rows=True,
-            finished=[],
-            open_issues=[
-                _issue("CIR-1", ALICE, state="started"),
-                _issue("CIR-2", ALICE, state="started"),
-                _issue("CIR-8", ALICE, state="started", project=NO_PROJECT),
-                _issue("CIR-3", ALICE, state="backlog", project=PROJECT_B),
-                _issue("CIR-4", BOB, state="unstarted"),
-                _issue("CIR-5", BOB, state="backlog"),
-                _issue("CIR-6", BOB, state="triage"),
-                _issue("CIR-7", None, state="started"),
-            ],
-        )
-        stale = open_field("left@example.org", PROJECT_A)
-        self.redis.hset(IN_PROGRESS_KEY, mapping={stale: 3})
-
-        await service.sync(self.session)
-
-        self.assertEqual(
-            self.redis.hashes[IN_PROGRESS_KEY],
-            {open_field(ALICE, PROJECT_A): "2", open_field(ALICE, NO_PROJECT): "1"},
-        )
-        self.assertEqual(
-            self.redis.hashes[TODO_KEY],
-            {open_field(ALICE, PROJECT_B): "1", open_field(BOB, PROJECT_A): "2"},
-        )
-
     async def test_open_issues_are_kept_with_their_details(self):
         service = self._service(
             has_rows=True,
@@ -361,9 +329,6 @@ class TestLinearSyncService(unittest.IsolatedAsyncioTestCase):
             },
         )
 
-    def test_open_field_is_the_address_then_the_project(self):
-        self.assertEqual(open_field(ALICE, PROJECT_A), "alice@example.org project-a-id")
-
     async def test_a_failed_read_of_projects_writes_nothing(self):
         service = self._service(
             has_rows=True,
@@ -392,7 +357,6 @@ class TestLinearSyncService(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(self.redis.get(DONE_SINCE_KEY), "2026-09-07T00:00:00+00:00")
         self.assertEqual(self.redis.zsets, {DONE_KEY.format(email=BOB): {"CIR-0": 1.0}})
-        self.assertNotIn(IN_PROGRESS_KEY, self.redis.hashes)
         self.assertNotIn(OPEN_KEY, self.redis.hashes)
         self.assertNotIn(PROJECTS_KEY, self.redis.hashes)
 
