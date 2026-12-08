@@ -6,7 +6,7 @@ from backend.common.constants import (
     DATE_FORMAT_YMD_NOSEP,
     JIRA_ISSUE_DETAILS_KEY,
     JIRA_PROJECTS_KEY,
-    JiraIssueStatus,
+    TaskStatus,
     JIRA_LDAP_PROJECT_STATUS_INDEX_KEY,
 )
 from backend.internal_activity_service.pipeline_results import (
@@ -29,17 +29,17 @@ from backend.repository.issue_weekly_stats_repository import IssueTotals
 NO_PROJECT_NAME = "No project (Linear)"
 
 
-def _linear_task_status(detail: dict, finished: bool) -> JiraIssueStatus:
+def _linear_task_status(detail: dict, finished: bool) -> TaskStatus:
     """A stored Linear issue's task status: finished, in progress or to do.
 
     An open issue's Linear state type decides: started counts as in
     progress, the rest as to do.
     """
     if finished:
-        return JiraIssueStatus.DONE
+        return TaskStatus.DONE
     if detail.get("state_type") in STARTED_STATES:
-        return JiraIssueStatus.IN_PROGRESS
-    return JiraIssueStatus.TODO
+        return TaskStatus.IN_PROGRESS
+    return TaskStatus.TODO
 
 
 def _linear_issue_detail(identifier: str, detail: dict, finished: bool) -> dict:
@@ -152,7 +152,7 @@ class TaskAnalyticsService:
 
     async def get_issues_summary(
         self,
-        status_list: list[JiraIssueStatus] | None,
+        status_list: list[TaskStatus] | None,
         ldaps: list[str] | None,
         project_ids: list[str] | None,
         start_date: str | None,
@@ -179,7 +179,7 @@ class TaskAnalyticsService:
         confirmed address of its user, or to its company address.
 
         Args:
-            status_list : list[JiraIssueStatus] | None
+            status_list : list[TaskStatus] | None
                 List of Jira issue statuses to include (e.g., DONE, IN_PROGRESS, TODO).
                 If None, defaults to all three.
             ldaps : list[str] | None
@@ -232,9 +232,9 @@ class TaskAnalyticsService:
         )
         covered = resolve_range(start_dt.date(), end_dt.date(), self.today())
         status_list = status_list or [
-            JiraIssueStatus.DONE,
-            JiraIssueStatus.IN_PROGRESS,
-            JiraIssueStatus.TODO,
+            TaskStatus.DONE,
+            TaskStatus.IN_PROGRESS,
+            TaskStatus.TODO,
         ]
         ldaps = ldaps or self.ldap_service.get_all_active_interns_and_employees_ldaps()
         # The weekly totals keep projects since removed from Jira's list, so
@@ -265,13 +265,12 @@ class TaskAnalyticsService:
         )
         summary["time_range"]["whole_weeks"] = not covered.exact
 
-        done = JiraIssueStatus.DONE in status_list
+        done = TaskStatus.DONE in status_list
         read_weekly = done and not covered.exact
         counts_linear = linear_projects is None or bool(linear_projects)
         linear_done = done and counts_linear
         linear_open = counts_linear and (
-            JiraIssueStatus.IN_PROGRESS in status_list
-            or JiraIssueStatus.TODO in status_list
+            TaskStatus.IN_PROGRESS in status_list or TaskStatus.TODO in status_list
         )
         weekly = None
         linear_accounts = {}
@@ -292,16 +291,16 @@ class TaskAnalyticsService:
         emails = {email for accounts in linear_accounts.values() for email in accounts}
         linear_lists = {}
         if linear_done:
-            linear_lists[JiraIssueStatus.DONE] = self.linear_issues.done_issues(
+            linear_lists[TaskStatus.DONE] = self.linear_issues.done_issues(
                 emails, covered.start, covered.end, linear_projects
             )
         if linear_open:
             in_progress, todo = self.linear_issues.open_issues(emails, linear_projects)
             # Both come back together; a status not asked for lists nothing.
-            if JiraIssueStatus.IN_PROGRESS in status_list:
-                linear_lists[JiraIssueStatus.IN_PROGRESS] = in_progress
-            if JiraIssueStatus.TODO in status_list:
-                linear_lists[JiraIssueStatus.TODO] = todo
+            if TaskStatus.IN_PROGRESS in status_list:
+                linear_lists[TaskStatus.IN_PROGRESS] = in_progress
+            if TaskStatus.TODO in status_list:
+                linear_lists[TaskStatus.TODO] = todo
 
         for ldap in ldaps:
             row = summary[ldap]
@@ -309,18 +308,18 @@ class TaskAnalyticsService:
                 for email in sorted(linear_accounts.get(ldap, ())):
                     row[status.value].extend(by_email.get(email, ()))
             if weekly is None:
-                row["done_count"] = len(row[JiraIssueStatus.DONE.value])
+                row["done_count"] = len(row[TaskStatus.DONE.value])
             else:
                 totals = weekly.get(ldap, IssueTotals())
                 row["done_count"] = totals.done
                 row["done_story_points_total"] = totals.done_points
-            row["in_progress_count"] = len(row[JiraIssueStatus.IN_PROGRESS.value])
-            row["todo_count"] = len(row[JiraIssueStatus.TODO.value])
+            row["in_progress_count"] = len(row[TaskStatus.IN_PROGRESS.value])
+            row["todo_count"] = len(row[TaskStatus.TODO.value])
         return summary
 
     def _get_issues_summary(
         self,
-        status_list: list[JiraIssueStatus],
+        status_list: list[TaskStatus],
         ldaps: list[str],
         project_ids: list[str],
         start_dt: datetime,
@@ -349,21 +348,21 @@ class TaskAnalyticsService:
         for ldap in ldaps:
             final_result[ldap]["done_story_points_total"] = 0.0
             for status in [
-                JiraIssueStatus.DONE,
-                JiraIssueStatus.IN_PROGRESS,
-                JiraIssueStatus.TODO,
+                TaskStatus.DONE,
+                TaskStatus.IN_PROGRESS,
+                TaskStatus.TODO,
             ]:
                 final_result[ldap][status.value] = []
 
         first_pipeline = self.redis_client.pipeline()
         request_keys_and_info = []
-        should_calculate_story_points = JiraIssueStatus.DONE in status_list
+        should_calculate_story_points = TaskStatus.DONE in status_list
 
         for ldap, status, project_id in product(ldaps, status_list, project_ids):
             redis_key = JIRA_LDAP_PROJECT_STATUS_INDEX_KEY.format(
                 ldap=ldap, project_id=project_id, status=status.value
             )
-            if JiraIssueStatus.DONE == status:
+            if TaskStatus.DONE == status:
                 first_pipeline.zrange(redis_key, start_score, end_score, byscore=True)
             else:
                 first_pipeline.smembers(redis_key)
@@ -392,7 +391,7 @@ class TaskAnalyticsService:
                     "Redis result for ldap=%s, status=%s: %s", ldap, status, result
                 )
 
-                if JiraIssueStatus.DONE != status:
+                if TaskStatus.DONE != status:
                     final_result[ldap][status.value].extend(list(result))
                 else:
                     final_result[ldap][status.value].extend(result)

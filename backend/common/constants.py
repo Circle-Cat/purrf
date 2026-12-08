@@ -270,35 +270,35 @@ GERRIT_UNMERGED_CL_KEY_BY_PROJECT = "gerrit:cl:{ldap}:{project}:{cl_status}"
 GERRIT_UNMERGED_CL_KEY_GLOBAL = "gerrit:cl:{ldap}:{cl_status}"
 
 
-# Constants for Jira
-class JiraIssueStatus(str, Enum):
+# Statuses of Jira and Linear issues alike.
+class TaskStatus(str, Enum):
     TODO = "todo"
     IN_PROGRESS = "in_progress"
     DONE = "done"
 
 
-# Jira status ID mapping to standard statuses
+# Jira status ID mapping to task statuses
 JIRA_STATUS_ID_MAP: dict[str, str] = {
-    "4": JiraIssueStatus.TODO,
-    "10000": JiraIssueStatus.TODO,
-    "10301": JiraIssueStatus.TODO,
-    "10302": JiraIssueStatus.TODO,
-    "3": JiraIssueStatus.IN_PROGRESS,
-    "10303": JiraIssueStatus.IN_PROGRESS,
-    "10304": JiraIssueStatus.IN_PROGRESS,
-    "10305": JiraIssueStatus.IN_PROGRESS,
-    "10307": JiraIssueStatus.IN_PROGRESS,
-    "10309": JiraIssueStatus.IN_PROGRESS,
-    "10500": JiraIssueStatus.IN_PROGRESS,
-    "5": JiraIssueStatus.IN_PROGRESS,
-    "10200": JiraIssueStatus.IN_PROGRESS,
-    "6": JiraIssueStatus.DONE,
-    "10001": JiraIssueStatus.DONE,
-    "10201": JiraIssueStatus.DONE,
-    "10306": JiraIssueStatus.DONE,
+    "4": TaskStatus.TODO,
+    "10000": TaskStatus.TODO,
+    "10301": TaskStatus.TODO,
+    "10302": TaskStatus.TODO,
+    "3": TaskStatus.IN_PROGRESS,
+    "10303": TaskStatus.IN_PROGRESS,
+    "10304": TaskStatus.IN_PROGRESS,
+    "10305": TaskStatus.IN_PROGRESS,
+    "10307": TaskStatus.IN_PROGRESS,
+    "10309": TaskStatus.IN_PROGRESS,
+    "10500": TaskStatus.IN_PROGRESS,
+    "5": TaskStatus.IN_PROGRESS,
+    "10200": TaskStatus.IN_PROGRESS,
+    "6": TaskStatus.DONE,
+    "10001": TaskStatus.DONE,
+    "10201": TaskStatus.DONE,
+    "10306": TaskStatus.DONE,
 }
 
-ALL_JIRA_STATUSES: list[str] = [status.value for status in JiraIssueStatus]
+ALL_TASK_STATUSES: list[str] = [status.value for status in TaskStatus]
 
 # Excluded status ID (obsolete)
 JIRA_EXCLUDED_STATUS_ID = "10100"

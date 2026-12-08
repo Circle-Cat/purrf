@@ -19,7 +19,7 @@ from backend.common.constants import (
     DATE_FORMAT_YMD_NOSEP,
     JIRA_ISSUE_DETAILS_KEY,
     JIRA_LDAP_PROJECT_STATUS_INDEX_KEY,
-    JiraIssueStatus,
+    TaskStatus,
 )
 from backend.repository.issue_weekly_stats_repository import (
     JIRA_SOURCE,
@@ -27,11 +27,11 @@ from backend.repository.issue_weekly_stats_repository import (
 )
 
 DONE_INDEX_PATTERN = JIRA_LDAP_PROJECT_STATUS_INDEX_KEY.format(
-    ldap="*", project_id="*", status=JiraIssueStatus.DONE.value
+    ldap="*", project_id="*", status=TaskStatus.DONE.value
 )
 _DONE_INDEX = re.compile(
     r"^jira:ldap:(?P<ldap>.+):project:(?P<project>[^:]+):status:"
-    + re.escape(JiraIssueStatus.DONE.value)
+    + re.escape(TaskStatus.DONE.value)
     + "$"
 )
 

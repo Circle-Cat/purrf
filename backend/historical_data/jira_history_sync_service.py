@@ -1,5 +1,5 @@
 from backend.common.constants import (
-    JiraIssueStatus,
+    TaskStatus,
     JIRA_STATUS_ID_MAP,
     JIRA_EXCLUDED_STATUS_ID,
     JIRA_ISSUE_DETAILS_KEY,
@@ -83,9 +83,9 @@ class JiraHistorySyncService:
 
     def _preprocess_issue_status(
         self, status_info: dict, issue_key: str
-    ) -> JiraIssueStatus | None:
+    ) -> TaskStatus | None:
         """
-        Convert raw Jira issue status information into a standardized JiraIssueStatus enum,
+        Convert raw Jira issue status information into a TaskStatus,
         while filtering out statuses that should be ignored.
 
         Args:
@@ -93,15 +93,15 @@ class JiraHistorySyncService:
             issue_key (str): The key of the current issue, used for logging purposes.
 
         Returns:
-            JiraIssueStatus | None:
-                - Returns the corresponding standardized JiraIssueStatus enum if the status is valid.
+            TaskStatus | None:
+                - Returns the corresponding TaskStatus if the status is valid.
                 - Returns None if status_info is empty, the status is excluded, or the status is unknown.
 
         Behavior:
             1. If status_info is empty, returns None and logs a debug message.
             2. If status_id equals JIRA_EXCLUDED_STATUS_ID (obsolete status), returns None and logs a debug message.
             3. If status_id is not found in JIRA_STATUS_ID_MAP (unknown status), returns None and logs a debug message.
-            4. Otherwise, returns the standardized JiraIssueStatus.
+            4. Otherwise, returns the standardized TaskStatus.
         """
         if not status_info:
             self.logger.debug(
@@ -265,7 +265,7 @@ class JiraHistorySyncService:
                 "ldap": ldap,
             }
 
-            if JiraIssueStatus.DONE == standard_status:
+            if TaskStatus.DONE == standard_status:
                 finish_date = self._get_finish_date_for_done_status(
                     issue_key, issue_id, fields
                 )
@@ -288,7 +288,7 @@ class JiraHistorySyncService:
                 status=standard_status.value,
             )
 
-            if JiraIssueStatus.DONE == standard_status:
+            if TaskStatus.DONE == standard_status:
                 pipeline.zadd(index_key, {issue_id: finish_date})
                 self.logger.debug(
                     "Pipeline: Added ZADD for DONE issue '%s' (ID: %s) with finish_date %s to index '%s'.",
@@ -417,7 +417,7 @@ class JiraHistorySyncService:
                     index_key = JIRA_LDAP_PROJECT_STATUS_INDEX_KEY.format(
                         ldap=old_ldap, project_id=old_project_id, status=old_status
                     )
-                    if JiraIssueStatus.DONE.value == old_status:
+                    if TaskStatus.DONE.value == old_status:
                         updated_pipeline.zrem(index_key, issue_id)
                     else:
                         updated_pipeline.srem(index_key, issue_id)
@@ -427,7 +427,7 @@ class JiraHistorySyncService:
                     index_key = JIRA_LDAP_PROJECT_STATUS_INDEX_KEY.format(
                         ldap=old_ldap, project_id=old_project_id, status=old_status
                     )
-                    if JiraIssueStatus.DONE.value == old_status:
+                    if TaskStatus.DONE.value == old_status:
                         updated_pipeline.zrem(index_key, issue_id)
                     else:
                         updated_pipeline.srem(index_key, issue_id)
