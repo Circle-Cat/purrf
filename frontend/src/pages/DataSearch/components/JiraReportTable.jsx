@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import { getJiraIssueDetails, getJiraIssueBrief } from "@/api/dataSearchApi";
 import { JiraIssueStatus } from "@/constants/Groups";
+import { useViewerTimezone } from "@/hooks/useViewerTimezone";
+import { codeWeeksRange, tasksReportNote } from "@/utils/codeWeeks";
 
 /** Status indicator dot color, keyed by display status name. */
 const STATUS_DOT_CLASS = {
@@ -14,7 +16,9 @@ const LOADING_OR_EMPTY = "p-5 text-center text-[0.9rem] text-gray-400";
 /**
  * @typedef {Object} StatusData
  * @property {string} status - The status name (e.g., "To Do", "In Progress", "Done").
- * @property {number} count - Number of issues in this status.
+ * @property {number} count - Number of issues in this status, Jira's and
+ *   Linear's, as the API counts them. A finished count over whole weeks can be
+ *   larger than `issueIds`, which lists only issues still held in detail.
  * @property {string|number} storyPoints - Total story points for this status.
  * @property {Array<string>} issueIds - List of issue IDs.
  */
@@ -41,6 +45,7 @@ const statusDisplayNamesMap = {
  * For each user:
  * - "To Do" and "In Progress" will always have `storyPoints` set to "-"
  * - "Done" will include a numeric story points value formatted to one decimal place (e.g., "0.0")
+ * - Counts come from the API's `<status>_count` fields, not the list lengths
  * - User name will use the LDAP displayName if provided, otherwise fallback to LDAP
  * - Displays only the statuses present in the `statusList` parameter.
  *
@@ -64,8 +69,8 @@ const formatJiraBriefsData = (jiraBriefs, ldapsAndDisplayNames, statusList) => {
     const userStatusData = [];
     statusList.forEach((statusKey) => {
       const displayStatusName = statusDisplayNamesMap[statusKey] || statusKey;
-      const count = userData[statusKey]?.length ?? 0;
       const issueIds = userData[statusKey] ?? [];
+      const count = userData[`${statusKey}_count`] ?? issueIds.length;
 
       let storyPoints = "-";
       if (statusKey === JiraIssueStatus.DONE) {
@@ -95,22 +100,43 @@ const formatJiraBriefsData = (jiraBriefs, ldapsAndDisplayNames, statusList) => {
  * @param {Object} props.task - Task object containing issue details.
  * @param {string} props.task.issue_key - Unique key of the issue.
  * @param {string} props.task.issue_title - Title/summary of the issue.
- * @param {number|string} props.task.story_point - Story point value of the issue.
+ * @param {number|string|null} props.task.story_point - Story point value of
+ *   the issue; null for Linear issues, which have none, shown as `-`.
+ * @param {string} [props.task.issue_id] - The id asked for; shown when
+ *   `issue_key` is missing.
+ * @param {string} [props.task.url] - Link to the issue; set for Linear issues.
+ *   Only an https link is followed.
  * @param {string} [props.task.finish_date] - Date string in `YYYYMMDD` format.
  *   If provided, it will be parsed into `YYYY/MM/DD`.
  *   If missing or invalid, a hyphen (`-`) will be displayed instead.
  * @returns {JSX.Element} Table row element representing task details.
  */
 const TaskDetailRow = ({ task }) => {
+  // An issue no longer stored comes back with its id alone.
+  const key = task.issue_key ?? task.issue_id;
+  const link = task.url?.startsWith("https://") ? task.url : null;
   const formattedDate = task.finish_date
     ? `${task.finish_date.slice(0, 4)}/${task.finish_date.slice(4, 6)}/${task.finish_date.slice(6, 8)}`
     : "-";
 
   return (
     <tr className="even:bg-muted hover:bg-muted [&>td]:px-[15px] [&>td]:py-2 [&>td]:text-[0.8rem]">
-      <td>{task.issue_key}</td>
+      <td>
+        {link ? (
+          <a
+            href={link}
+            target="_blank"
+            rel="noreferrer"
+            className="text-primary hover:underline"
+          >
+            {key}
+          </a>
+        ) : (
+          key
+        )}
+      </td>
       <td>{task.issue_title}</td>
-      <td>{task.story_point}</td>
+      <td>{task.story_point ?? "-"}</td>
       <td>{formattedDate}</td>
     </tr>
   );
@@ -165,7 +191,14 @@ const StatusRow = ({ statusItem }) => {
             {status}
           </span>
         </td>
-        <td>{count}</td>
+        <td>
+          {count}
+          {count > issueIds.length && (
+            <span className="ml-1 text-xs text-muted-foreground">
+              ({issueIds.length} listed)
+            </span>
+          )}
+        </td>
         <td>{storyPoints || ""}</td>
         <td className="w-5 text-right font-bold text-gray-400">
           {isCollapsed ? ">" : "v"}
@@ -240,8 +273,10 @@ const UserTable = ({ user }) => (
 /**
  * JiraReportTable component.
  *
- * Fetches Jira briefs based on the provided `jiraReportProps` and renders a table
- * showing Jira issue status breakdown for each user.
+ * Fetches task briefs based on the provided `jiraReportProps` and renders a
+ * table showing each user's Jira and Linear issues by status. When the
+ * finished counts cover whole weeks, a line above the table says which; a
+ * count larger than its list says how many are listed.
  *
  * @param {Object} props
  * @param {Object} props.jiraReportProps - Encapsulates all necessary props for the report.
@@ -277,6 +312,7 @@ const UserTable = ({ user }) => (
 const JiraReportTable = ({ jiraReportProps }) => {
   const [jiraSummaryData, setJiraSummaryData] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
+  const viewerTimezone = useViewerTimezone();
 
   useEffect(() => {
     if (jiraReportProps.searchParams) {
@@ -307,6 +343,17 @@ const JiraReportTable = ({ jiraReportProps }) => {
     return <div className={LOADING_OR_EMPTY}>N/A</div>;
   }
 
+  const { time_range: covered } = jiraSummaryData;
+  const doneWeeks =
+    covered?.whole_weeks &&
+    codeWeeksRange({
+      startDate: jiraReportProps.searchParams.startDate,
+      endDate: jiraReportProps.searchParams.endDate,
+      weekStart: covered.start_dt?.slice(0, 10),
+      weekEnd: covered.end_dt?.slice(0, 10),
+      tz: viewerTimezone,
+    });
+
   const formattedData = formatJiraBriefsData(
     jiraSummaryData,
     jiraReportProps.ldapsAndDisplayNames,
@@ -318,6 +365,14 @@ const JiraReportTable = ({ jiraReportProps }) => {
       className="overflow-hidden rounded-lg text-foreground"
       data-testid="jira-table-container"
     >
+      {doneWeeks && (
+        <p
+          className="m-0 mb-2 text-xs text-muted-foreground"
+          data-testid="tasks-weeks-note"
+        >
+          {tasksReportNote(doneWeeks)}
+        </p>
+      )}
       {formattedData.map((user, index) => (
         <UserTable key={index} user={user} />
       ))}
