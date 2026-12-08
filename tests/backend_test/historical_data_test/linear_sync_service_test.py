@@ -12,6 +12,7 @@ from backend.historical_data.linear_issues import (
     DONE_KEY,
     DONE_SINCE_KEY,
     IN_PROGRESS_KEY,
+    OPEN_KEY,
     PROJECTS_KEY,
     TODO_KEY,
     open_field,
@@ -206,6 +207,7 @@ class TestLinearSyncService(unittest.IsolatedAsyncioTestCase):
                 "title": "Title of CIR-7",
                 "url": "https://linear.example/CIR-7",
                 "project_id": PROJECT_B,
+                "completed_at": "2026-11-03T09:15:00+00:00",
             },
         )
         self.assertNotIn("CIR-8", self.redis.hashes[DONE_DETAILS_KEY])
@@ -287,6 +289,61 @@ class TestLinearSyncService(unittest.IsolatedAsyncioTestCase):
             {open_field(ALICE, PROJECT_B): "1", open_field(BOB, PROJECT_A): "2"},
         )
 
+    async def test_open_issues_are_kept_with_their_details(self):
+        service = self._service(
+            has_rows=True,
+            finished=[],
+            open_issues=[
+                _issue("CIR-1", ALICE, state="started"),
+                _issue("CIR-3", ALICE, state="backlog", project=NO_PROJECT),
+                _issue("CIR-4", BOB, state="unstarted", project=PROJECT_B),
+                _issue("CIR-6", BOB, state="triage"),
+                _issue("CIR-7", None, state="started"),
+            ],
+        )
+        self.redis.hset(OPEN_KEY, mapping={"CIR-0": "{}"})
+
+        await service.sync(self.session)
+
+        stored = {
+            identifier: json.loads(detail)
+            for identifier, detail in self.redis.hashes[OPEN_KEY].items()
+        }
+        self.assertEqual(
+            stored,
+            {
+                "CIR-1": {
+                    "title": "Title of CIR-1",
+                    "url": "https://linear.example/CIR-1",
+                    "project_id": PROJECT_A,
+                    "assignee_email": ALICE,
+                    "state_type": "started",
+                },
+                "CIR-3": {
+                    "title": "Title of CIR-3",
+                    "url": "https://linear.example/CIR-3",
+                    "project_id": NO_PROJECT,
+                    "assignee_email": ALICE,
+                    "state_type": "backlog",
+                },
+                "CIR-4": {
+                    "title": "Title of CIR-4",
+                    "url": "https://linear.example/CIR-4",
+                    "project_id": PROJECT_B,
+                    "assignee_email": BOB,
+                    "state_type": "unstarted",
+                },
+            },
+        )
+
+    async def test_no_open_issues_clears_the_old_ones(self):
+        service = self._service(has_rows=True, finished=[], open_issues=[])
+        self.redis.hset(OPEN_KEY, mapping={"CIR-0": "{}"})
+
+        await service.sync(self.session)
+
+        self.assertNotIn(OPEN_KEY, self.redis.hashes)
+
     async def test_project_names_are_updated_and_purged_ones_kept(self):
         service = self._service(has_rows=True, finished=[])
         self.redis.hset(
@@ -336,6 +393,7 @@ class TestLinearSyncService(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.redis.get(DONE_SINCE_KEY), "2026-09-07T00:00:00+00:00")
         self.assertEqual(self.redis.zsets, {DONE_KEY.format(email=BOB): {"CIR-0": 1.0}})
         self.assertNotIn(IN_PROGRESS_KEY, self.redis.hashes)
+        self.assertNotIn(OPEN_KEY, self.redis.hashes)
         self.assertNotIn(PROJECTS_KEY, self.redis.hashes)
 
     async def test_a_failed_read_of_open_issues_writes_nothing(self):
