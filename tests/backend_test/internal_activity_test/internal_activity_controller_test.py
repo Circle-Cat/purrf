@@ -42,8 +42,8 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         self.ldap_service = MagicMock()
         self.microsoft_chat_analytics_service = MagicMock()
         self.microsoft_meeting_chat_topic_cache_service = AsyncMock()
-        self.jira_analytics_service = MagicMock()
-        self.jira_analytics_service.get_issues_summary = AsyncMock(return_value={})
+        self.task_analytics_service = MagicMock()
+        self.task_analytics_service.get_issues_summary = AsyncMock(return_value={})
         self.google_calendar_analytics_service = MagicMock()
         self.google_chat_analytics_service = MagicMock()
         self.date_time_util = MagicMock()
@@ -66,7 +66,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             ldap_service=self.ldap_service,
             microsoft_chat_analytics_service=self.microsoft_chat_analytics_service,
             microsoft_meeting_chat_topic_cache_service=self.microsoft_meeting_chat_topic_cache_service,
-            jira_analytics_service=self.jira_analytics_service,
+            task_analytics_service=self.task_analytics_service,
             google_calendar_analytics_service=self.google_calendar_analytics_service,
             google_chat_analytics_service=self.google_chat_analytics_service,
             date_time_util=self.date_time_util,
@@ -162,12 +162,12 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
     def test_get_task_projects_api(self):
         """Test JIRA_PROJECTS_ENDPOINT (GET): Jira and Linear projects."""
         self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
-        self.jira_analytics_service.get_task_projects.return_value = {"1": "P"}
+        self.task_analytics_service.get_task_projects.return_value = {"1": "P"}
         response = self.client.get(JIRA_PROJECTS_ENDPOINT, headers=self.headers)
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.assertEqual(response.json()["data"], {"1": "P"})
-        self.jira_analytics_service.get_task_projects.assert_called_once()
+        self.task_analytics_service.get_task_projects.assert_called_once()
 
     def test_get_jira_brief(self):
         """Test JIRA_BRIEF_ENDPOINT (POST)."""
@@ -180,7 +180,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.jira_analytics_service.get_issues_summary.assert_awaited_once()
+        self.task_analytics_service.get_issues_summary.assert_awaited_once()
 
     def test_get_issue_detail_batch(self):
         """Test JIRA_DETAIL_BATCH_ENDPOINT (POST)."""
@@ -193,7 +193,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.jira_analytics_service.process_get_issue_detail_batch.assert_called_once()
+        self.task_analytics_service.process_get_issue_detail_batch.assert_called_once()
 
     # Google Calendar API tests
 
@@ -371,7 +371,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         response = self.client.get(JIRA_PROJECTS_ENDPOINT, headers=self.headers)
 
         self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN)
-        self.jira_analytics_service.get_task_projects.assert_not_called()
+        self.task_analytics_service.get_task_projects.assert_not_called()
 
     def _client_with_exception_handlers(self):
         register_exception_handlers(self.app)
@@ -418,7 +418,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             microsoft_chat_analytics_service=MagicMock(),
             google_calendar_analytics_service=MagicMock(),
             google_chat_analytics_service=MagicMock(),
-            jira_analytics_service=MagicMock(),
+            task_analytics_service=MagicMock(),
             code_activity_service=MagicMock(totals_by_ldap=AsyncMock(return_value={})),
             date_time_util=date_time_util,
             user_emails_repository=MagicMock(),

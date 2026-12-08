@@ -76,7 +76,7 @@ class InternalActivityController:
         ldap_service,
         microsoft_chat_analytics_service,
         microsoft_meeting_chat_topic_cache_service,
-        jira_analytics_service,
+        task_analytics_service,
         google_calendar_analytics_service,
         google_chat_analytics_service,
         date_time_util,
@@ -103,7 +103,7 @@ class InternalActivityController:
         self.microsoft_meeting_chat_topic_cache_service = (
             microsoft_meeting_chat_topic_cache_service
         )
-        self.jira_analytics_service = jira_analytics_service
+        self.task_analytics_service = task_analytics_service
         self.google_calendar_analytics_service = google_calendar_analytics_service
         self.google_chat_analytics_service = google_chat_analytics_service
         self.date_time_util = date_time_util
@@ -225,7 +225,7 @@ class InternalActivityController:
 
     async def get_issue_detail_batch(self, body: JiraDetailBatchRequest):
         """Get Jira and Linear issue details in batch from Redis."""
-        result = self.jira_analytics_service.process_get_issue_detail_batch(
+        result = self.task_analytics_service.process_get_issue_detail_batch(
             body.issueIds
         )
         return api_response(
@@ -237,7 +237,7 @@ class InternalActivityController:
 
     async def get_jira_brief(self, body: JiraBriefRequest):
         """Get Jira and Linear issue IDs and counts by status."""
-        result = await self.jira_analytics_service.get_issues_summary(
+        result = await self.task_analytics_service.get_issues_summary(
             status_list=body.statusList,
             ldaps=body.ldaps,
             project_ids=body.projectIds,
@@ -299,7 +299,7 @@ class InternalActivityController:
     async def get_task_projects_api(self):
         """API endpoint to get a mapping of every Jira and Linear project ID
         to its name."""
-        projects = self.jira_analytics_service.get_task_projects()
+        projects = self.task_analytics_service.get_task_projects()
         return api_response(
             success=True,
             message="Fetch task projects successful",
