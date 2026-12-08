@@ -4,11 +4,7 @@ import { CalendarReportTable } from "@/pages/DataSearch/components/CalendarRepor
 import { ChatReportTable } from "@/pages/DataSearch/components/ChatReportTable";
 import TaskReportTable from "@/pages/DataSearch/components/TaskReportTable";
 import CodeReportTable from "@/pages/DataSearch/components/CodeReportTable";
-import {
-  ChatProvider,
-  DataSourceNames,
-  JiraIssueStatus,
-} from "@/constants/Groups";
+import { ChatProvider, DataSourceNames, TaskStatus } from "@/constants/Groups";
 import { formatLocalYmd } from "@/utils/dateTime";
 
 /** Lightweight inline SVG icons */
@@ -134,12 +130,8 @@ const getReportTableProps = (sourceName, committedSearchParams) => {
       const endDate = commonParams.endDate;
       const isPast = endDate < today;
       const statusList = isPast
-        ? [JiraIssueStatus.DONE]
-        : [
-            JiraIssueStatus.DONE,
-            JiraIssueStatus.IN_PROGRESS,
-            JiraIssueStatus.TODO,
-          ];
+        ? [TaskStatus.DONE]
+        : [TaskStatus.DONE, TaskStatus.IN_PROGRESS, TaskStatus.TODO];
       return {
         taskReportProps: {
           searchParams: {

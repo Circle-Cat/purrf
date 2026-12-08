@@ -27,7 +27,7 @@ const mockData = {
   startDate: "2026-01-01",
   endDate: "2026-01-31",
   summary: {
-    jiraTickets: 5,
+    tasksDone: 5,
     mergedCLs: 3,
     mergedLOC: 1200,
     meetingHours: 10,

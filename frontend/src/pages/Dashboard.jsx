@@ -26,7 +26,7 @@ import { Card, CardHeader, CardContent, CardTitle } from "@/components/ui/card";
 /**
  * @typedef {Object} TableMemberData
  * @property {string} ldap - The LDAP of the member.
- * @property {number} jiraTicketsDone - Number of Jira and Linear tasks finished.
+ * @property {number} tasksDone - Number of Jira and Linear tasks finished.
  * @property {number} mergedCls - Number of pull requests merged, Gerrit changes included.
  * @property {number} mergedLoc - Number of LOCs merged.
  * @property {number} meetingHours - Total duration (in hours) of meetings attended.
@@ -131,7 +131,7 @@ const Dashboard = () => {
     { header: "LDAP", accessor: "ldap", sortable: true },
     {
       header: "Tasks (Done)",
-      accessor: "jiraTicketsDone",
+      accessor: "tasksDone",
       sortable: true,
     },
     {
@@ -206,7 +206,7 @@ const Dashboard = () => {
 
       const accumulatedSummary = summaryResult.reduce(
         (acc, member) => {
-          acc.totalCompletedTickets += member.jira_issue_done;
+          acc.totalCompletedTickets += member.task_done;
           acc.totalMergedCls += member.cl_merged;
           acc.totalMergedLoc += member.loc_merged;
           acc._totalMeetingHoursInCents += Math.round(
@@ -229,7 +229,7 @@ const Dashboard = () => {
 
       const newTableData = summaryResult.map((member) => ({
         ldap: member.ldap,
-        jiraTicketsDone: member.jira_issue_done,
+        tasksDone: member.task_done,
         mergedCls: member.cl_merged,
         mergedLoc: member.loc_merged,
         meetingHours: member.meeting_hours,

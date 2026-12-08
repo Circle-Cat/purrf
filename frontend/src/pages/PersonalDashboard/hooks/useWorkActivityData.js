@@ -21,7 +21,7 @@ import { formatLocalYmd } from "@/utils/dateTime";
  *     codeWeekStart: string|null,
  *     codeWeekEnd: string|null,
  *     summary: {
- *       jiraTickets: number,
+ *       tasksDone: number,
  *       mergedCLs: number,
  *       mergedLOC: number,
  *       meetingHours: number,
@@ -43,7 +43,7 @@ export const useWorkActivityData = ({ enabled = true } = {}) => {
       codeWeekStart: null,
       codeWeekEnd: null,
       summary: {
-        jiraTickets: 0,
+        tasksDone: 0,
         mergedCLs: 0,
         mergedLOC: 0,
         meetingHours: 0,
@@ -68,7 +68,7 @@ export const useWorkActivityData = ({ enabled = true } = {}) => {
         codeWeekStart: data.codeWeekStart ?? null,
         codeWeekEnd: data.codeWeekEnd ?? null,
         summary: {
-          jiraTickets: data.jiraIssueDone ?? 0,
+          tasksDone: data.taskDone ?? 0,
           mergedCLs: data.clMerged ?? 0,
           mergedLOC: data.locMerged ?? 0,
           meetingHours: data.meetingHours ?? 0,

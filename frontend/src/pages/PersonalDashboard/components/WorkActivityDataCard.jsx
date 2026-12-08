@@ -30,7 +30,7 @@ import {
  *     codeWeekStart?: string|null,
  *     codeWeekEnd?: string|null,
  *     summary: {
- *       jiraTickets: number,
+ *       tasksDone: number,
  *       mergedCLs: number,
  *       mergedLOC: number,
  *       meetingHours: number,
@@ -65,10 +65,10 @@ export function WorkActivityDataCard({ initialData, onSearch, isLoading }) {
   const metricsConfig = useMemo(
     () => [
       {
-        key: "jiraTickets",
+        key: "tasksDone",
         label: "Tasks (Done)",
         icon: CheckCircle2,
-        value: initialData?.summary?.jiraTickets ?? 0,
+        value: initialData?.summary?.tasksDone ?? 0,
       },
       {
         key: "mergedCLs",

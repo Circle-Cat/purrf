@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { getTaskDetails, getTaskBrief } from "@/api/dataSearchApi";
-import { JiraIssueStatus } from "@/constants/Groups";
+import { TaskStatus } from "@/constants/Groups";
 import { useViewerTimezone } from "@/hooks/useViewerTimezone";
 import { codeWeeksRange, tasksReportNote } from "@/utils/codeWeeks";
 
@@ -34,9 +34,9 @@ const LOADING_OR_EMPTY = "p-5 text-center text-[0.9rem] text-gray-400";
  * Mapping API status keys to user-friendly display names
  */
 const statusDisplayNamesMap = {
-  [JiraIssueStatus.TODO]: "To Do",
-  [JiraIssueStatus.IN_PROGRESS]: "In Progress",
-  [JiraIssueStatus.DONE]: "Done",
+  [TaskStatus.TODO]: "To Do",
+  [TaskStatus.IN_PROGRESS]: "In Progress",
+  [TaskStatus.DONE]: "Done",
 };
 
 /**
@@ -73,7 +73,7 @@ const formatTaskBriefsData = (taskBriefs, ldapsAndDisplayNames, statusList) => {
       const count = userData[`${statusKey}_count`] ?? issueIds.length;
 
       let storyPoints = "-";
-      if (statusKey === JiraIssueStatus.DONE) {
+      if (statusKey === TaskStatus.DONE) {
         storyPoints = (userData.done_story_points_total ?? 0).toFixed(1);
       }
 
@@ -297,7 +297,7 @@ const UserTable = ({ user }) => (
  *     startDate: "2025-09-01",
  *     endDate: "2025-09-10",
  *     projectIds: ["PROJ1", "PROJ2"],
- *     statusList: [JiraIssueStatus.DONE],
+ *     statusList: [TaskStatus.DONE],
  *     ldaps: ["alice", "bob"]
  *   },
  *   ldapsAndDisplayNames: {

@@ -8,11 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import DataSourceReportTabs from "@/pages/DataSearch/components/DataSourceReportTabs";
-import {
-  DataSourceNames,
-  ChatProvider,
-  JiraIssueStatus,
-} from "@/constants/Groups"; // Ensure these paths are correct in your project
+import { DataSourceNames, ChatProvider, TaskStatus } from "@/constants/Groups"; // Ensure these paths are correct in your project
 import { CalendarReportTable } from "@/pages/DataSearch/components/CalendarReportTable";
 import { ChatReportTable } from "@/pages/DataSearch/components/ChatReportTable";
 import TaskReportTable from "@/pages/DataSearch/components/TaskReportTable";
@@ -106,9 +102,9 @@ describe("DataSourceReportTabs Component", () => {
     await waitFor(() => expect(TaskReportTable).toHaveBeenCalled());
     const props = TaskReportTable.mock.calls.at(-1)[0];
     expect(props.taskReportProps.searchParams.statusList).toEqual([
-      JiraIssueStatus.DONE,
-      JiraIssueStatus.IN_PROGRESS,
-      JiraIssueStatus.TODO,
+      TaskStatus.DONE,
+      TaskStatus.IN_PROGRESS,
+      TaskStatus.TODO,
     ]);
   });
 
@@ -313,7 +309,7 @@ describe("DataSourceReportTabs Component", () => {
       expect(props.taskReportProps.searchParams).toEqual({
         ...commonSearchParams,
         projectIds: ["jira-project-1"],
-        statusList: [JiraIssueStatus.DONE],
+        statusList: [TaskStatus.DONE],
       });
     });
 
@@ -730,11 +726,7 @@ describe("DataSourceReportTabs Component", () => {
         startDate: "2023-01-01",
         endDate: today,
         projectIds: ["jira-project-1"],
-        statusList: [
-          JiraIssueStatus.DONE,
-          JiraIssueStatus.IN_PROGRESS,
-          JiraIssueStatus.TODO,
-        ],
+        statusList: [TaskStatus.DONE, TaskStatus.IN_PROGRESS, TaskStatus.TODO],
       });
     });
   });
