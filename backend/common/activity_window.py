@@ -18,6 +18,11 @@ def week_monday(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
 
+def week_of(moment: datetime) -> date:
+    """The Monday of the week a moment falls in, taken in UTC."""
+    return week_monday(moment.astimezone(timezone.utc).date())
+
+
 def window_start(today: date) -> date:
     """The first day counted to the day.
 

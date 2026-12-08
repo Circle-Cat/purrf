@@ -15,11 +15,11 @@ The rules match what Gerrit counted, since the two are shown added together:
 Bots never count: not as authors and not as reviewers.
 """
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict
 
-from backend.common.activity_window import week_monday
+from backend.common.activity_window import week_of
 from backend.common.github_client import Actor, PullActivity
 from backend.repository.code_weekly_stats_repository import CodeWeekCounts
 
@@ -88,11 +88,6 @@ def pull_record(repo: str, pull: PullActivity) -> PullRecord:
     )
 
 
-def week_start(moment: datetime) -> date:
-    """The Monday (UTC) of the week a moment falls in."""
-    return week_monday(moment.astimezone(timezone.utc).date())
-
-
 def count_weeks(
     records: list[PullRecord], weeks: set[date] | None
 ) -> list[CodeWeekCounts]:
@@ -109,7 +104,7 @@ def count_weeks(
     totals: dict[tuple[str, str, date], list[int]] = {}
 
     def add(account: int, repo: str, moment: datetime, index: int, amount: int):
-        week = week_start(moment)
+        week = week_of(moment)
         if weeks is not None and week not in weeks:
             return
         counts = totals.setdefault((str(account), repo, week), [0, 0, 0, 0])

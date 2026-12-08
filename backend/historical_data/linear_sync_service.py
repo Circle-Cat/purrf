@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.common.activity_window import (
     day_start,
-    week_monday,
+    week_of,
     window_start,
     window_weeks,
 )
@@ -32,7 +32,7 @@ def count_weeks(issues: Iterable[LinearIssue]) -> list[IssueWeekCounts]:
     for issue in issues:
         if not issue.assignee_email or issue.completed_at is None:
             continue
-        week = week_monday(issue.completed_at.astimezone(timezone.utc).date())
+        week = week_of(issue.completed_at)
         key = (issue.assignee_email, issue.project_id, week)
         totals[key] = totals.get(key, 0) + 1
     return [

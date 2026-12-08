@@ -9,14 +9,18 @@ from backend.code_activity.github_counting import (
     count_weeks,
     open_pull_counts,
     pull_record,
-    week_start,
 )
 from backend.code_activity.github_events import (
     PULL_RECORD_KEY,
     PULL_RECORD_TTL,
     GitHubEvents,
 )
-from backend.common.activity_window import day_start, window_start, window_weeks
+from backend.common.activity_window import (
+    day_start,
+    week_of,
+    window_start,
+    window_weeks,
+)
 
 GITHUB_ORG = "Circle-Cat"
 
@@ -142,9 +146,7 @@ class GitHubSyncService:
         if backfill:
             records = list(fetched.values())
             weeks = window | {
-                week_start(moment)
-                for record in records
-                for moment in _event_times(record)
+                week_of(moment) for record in records for moment in _event_times(record)
             }
         else:
             records = list({**self._stored_records(), **fetched}.values())
@@ -162,9 +164,7 @@ class GitHubSyncService:
         )
         await session.commit()
 
-        event_accounts = self.events.rebuild(
-            records, day_start(window_start(today))
-        )
+        event_accounts = self.events.rebuild(records, day_start(window_start(today)))
         self._replace_open_counts(open_counts)
         self.redis_client.set(LAST_SUCCESS_KEY, started.isoformat())
 

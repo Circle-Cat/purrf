@@ -1,9 +1,10 @@
 import unittest
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from backend.common.activity_window import (
     ActivityRange,
     resolve_range,
+    week_of,
     whole_weeks,
     window_start,
     window_weeks,
@@ -20,6 +21,24 @@ class TestActivityWindow(unittest.TestCase):
         self.assertEqual(window_start(TODAY), WINDOW_START)
         self.assertEqual(window_start(date(2026, 11, 30)), WINDOW_START)
         self.assertEqual(window_start(date(2026, 12, 7)), date(2026, 9, 21))
+
+    def test_week_of_is_the_utc_monday(self):
+        self.assertEqual(
+            week_of(datetime(2026, 11, 2, 0, 0, tzinfo=UTC)), date(2026, 11, 2)
+        )
+        self.assertEqual(
+            week_of(datetime(2026, 11, 8, 23, 59, tzinfo=UTC)), date(2026, 11, 2)
+        )
+        self.assertEqual(
+            week_of(datetime(2026, 11, 9, 0, 0, tzinfo=UTC)), date(2026, 11, 9)
+        )
+
+    def test_week_of_converts_to_utc_first(self):
+        # Monday 02:00 in Beijing is still Sunday in UTC.
+        beijing_monday = datetime(
+            2026, 11, 9, 2, 0, tzinfo=timezone(timedelta(hours=8))
+        )
+        self.assertEqual(week_of(beijing_monday), date(2026, 11, 2))
 
     def test_window_weeks_are_the_twelve_mondays_ending_with_this_week(self):
         weeks = window_weeks(TODAY)

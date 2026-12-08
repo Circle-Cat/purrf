@@ -1,12 +1,11 @@
 import unittest
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 
 from backend.code_activity.github_counting import (
     PullRecord,
     count_weeks,
     open_pull_counts,
     pull_record,
-    week_start,
 )
 from backend.common.github_client import Activity, Actor, PullActivity
 from backend.repository.code_weekly_stats_repository import CodeWeekCounts
@@ -109,20 +108,6 @@ class TestPullRecord(unittest.TestCase):
         self.assertEqual(
             PullRecord.model_validate_json(record.model_dump_json()), record
         )
-
-
-class TestWeeks(unittest.TestCase):
-    def test_week_start_is_the_utc_monday(self):
-        self.assertEqual(week_start(datetime(2026, 11, 2, 0, 0, tzinfo=UTC)), W1)
-        self.assertEqual(week_start(datetime(2026, 11, 8, 23, 59, tzinfo=UTC)), W1)
-        self.assertEqual(week_start(datetime(2026, 11, 9, 0, 0, tzinfo=UTC)), W2)
-
-    def test_week_start_converts_to_utc_first(self):
-        # Monday 02:00 in Beijing is still Sunday in UTC.
-        beijing_monday = datetime(
-            2026, 11, 9, 2, 0, tzinfo=timezone(timedelta(hours=8))
-        )
-        self.assertEqual(week_start(beijing_monday), W1)
 
 
 class TestCountWeeks(unittest.TestCase):
