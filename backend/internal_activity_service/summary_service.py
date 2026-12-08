@@ -14,7 +14,7 @@ class SummaryService:
         microsoft_chat_analytics_service,
         google_calendar_analytics_service,
         google_chat_analytics_service,
-        jira_analytics_service,
+        task_analytics_service,
         code_activity_service,
         date_time_util,
         user_emails_repository,
@@ -39,7 +39,7 @@ class SummaryService:
         self.microsoft_chat_analytics_service = microsoft_chat_analytics_service
         self.google_calendar_analytics_service = google_calendar_analytics_service
         self.google_chat_analytics_service = google_chat_analytics_service
-        self.jira_analytics_service = jira_analytics_service
+        self.task_analytics_service = task_analytics_service
         self.code_activity_service = code_activity_service
         self.date_time_util = date_time_util
         self.user_emails_repository = user_emails_repository
@@ -69,7 +69,7 @@ class SummaryService:
         week_start, week_end = self.code_activity_service.covered_days(
             start_date, end_date
         )
-        jira_summary = await self.jira_analytics_service.get_issues_summary(
+        jira_summary = await self.task_analytics_service.get_issues_summary(
             status_list=[JiraIssueStatus.DONE],
             ldaps=ldaps,
             project_ids=None,

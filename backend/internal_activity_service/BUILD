@@ -73,9 +73,9 @@ py_library(
 )
 
 py_library(
-    name = "jira_analytics_service",
+    name = "task_analytics_service",
     srcs = [
-        "jira_analytics_service.py",
+        "task_analytics_service.py",
     ],
     deps = [
         ":activity_query_cache",
