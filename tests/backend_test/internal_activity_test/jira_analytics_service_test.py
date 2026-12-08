@@ -257,6 +257,27 @@ class TestJiraAnalyticsService(IsolatedAsyncioTestCase):
         self.assertEqual(result["user1"]["done_story_points_total"], 4.0)
         self.assertCountEqual(result["user1"]["done"], ["done-1", "done-2"])
 
+    def test_task_projects_add_linear_and_its_no_project(self):
+        self.mock_redis.hgetall.return_value = {"10000": "Purrf"}
+        self.mock_linear.project_names.return_value = {
+            self.LINEAR_PROJECT: "Chat Service"
+        }
+
+        self.assertEqual(
+            self.jira_service.get_task_projects(),
+            {
+                "10000": "Purrf",
+                self.LINEAR_PROJECT: "Chat Service",
+                NO_PROJECT: "No project (Linear)",
+            },
+        )
+
+    def test_task_projects_before_linear_syncs_are_jira_alone(self):
+        self.mock_redis.hgetall.return_value = {"10000": "Purrf"}
+        self.mock_linear.project_names.return_value = {}
+
+        self.assertEqual(self.jira_service.get_task_projects(), {"10000": "Purrf"})
+
     def test_process_get_issue_detail_batch_success(self):
         """Test fetching issue details in batch successfully."""
         issue_ids = ["issue-1", "issue-2"]

@@ -17,8 +17,16 @@ from itertools import product
 from collections import defaultdict
 
 from backend.common.activity_window import resolve_range
-from backend.common.linear_client import STARTED_STATES, is_linear_project
+from backend.common.linear_client import (
+    NO_PROJECT,
+    STARTED_STATES,
+    is_linear_project,
+)
 from backend.repository.issue_weekly_stats_repository import IssueTotals
+
+
+# How NO_PROJECT is named where projects are chosen.
+NO_PROJECT_NAME = "No project (Linear)"
 
 
 def _linear_task_status(detail: dict, finished: bool) -> JiraIssueStatus:
@@ -124,6 +132,23 @@ class JiraAnalyticsService:
             self.redis_client.hgetall, JIRA_PROJECTS_KEY
         )
         return project_data
+
+    def get_task_projects(self) -> dict[str, str]:
+        """Every Jira and Linear project, by id, to choose tasks from.
+
+        Once Linear has synced, NO_PROJECT stands for its issues in no
+        project, as NO_PROJECT_NAME. The ids never clash: Jira's are numbers,
+        Linear's UUIDs.
+
+        Returns:
+            dict[str, str]: Project id to name.
+        """
+        projects = dict(self.get_all_jira_projects() or {})
+        linear = self.linear_issues.project_names()
+        if linear:
+            projects.update(linear)
+            projects[NO_PROJECT] = NO_PROJECT_NAME
+        return projects
 
     async def get_issues_summary(
         self,
