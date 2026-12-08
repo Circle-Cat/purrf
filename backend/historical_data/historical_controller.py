@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
 from backend.common.fast_api_response_wrapper import api_response
+from backend.common.gerrit_collection import is_gerrit_collection_enabled
 from backend.common.permissions import Permission
 from backend.utils.permission_decorators import authenticate
 from backend.common.api_endpoints import (
@@ -20,6 +21,10 @@ from backend.common.api_endpoints import (
     GOOGLE_CHAT_SYNC_HISTORY_MESSAGES_ENDPOINT,
 )
 
+GERRIT_COLLECTION_DISABLED_MESSAGE = (
+    "Gerrit collection is disabled; nothing was backfilled."
+)
+
 
 class GoogleCalendarPullRequest(BaseModel):
     start_date: str | None = None
@@ -28,6 +33,18 @@ class GoogleCalendarPullRequest(BaseModel):
 
 class GerritBackfillRequest(BaseModel):
     statuses: list[str] | None = None
+
+
+def _gerrit_collection_disabled_response():
+    """Answer 200 with success=False when Gerrit collection is off;
+    nothing is written and the cache is left alone.
+    """
+    return api_response(
+        success=False,
+        message=GERRIT_COLLECTION_DISABLED_MESSAGE,
+        data=None,
+        status_code=HTTPStatus.OK,
+    )
 
 
 class HistoricalController:
@@ -293,7 +310,14 @@ class HistoricalController:
         )
 
     async def backfill_gerrit_changes(self, request_body: GerritBackfillRequest):
-        """API endpoint to backfill Gerrit changes into Redis."""
+        """API endpoint to backfill Gerrit changes into Redis.
+
+        Returns 200 with ``success: false`` without touching the Gerrit service
+        while collection is disabled; see GERRIT_COLLECTION_ENABLED.
+        """
+        if not is_gerrit_collection_enabled():
+            return _gerrit_collection_disabled_response()
+
         with self._clearing_activity_cache():
             await asyncio.to_thread(
                 self.gerrit_sync_service.fetch_and_store_changes,
@@ -308,7 +332,14 @@ class HistoricalController:
         )
 
     async def backfill_gerrit_projects(self):
-        """API endpoint to backfill Gerrit projects into Redis."""
+        """API endpoint to backfill Gerrit changes into Redis.
+
+        Returns 200 with ``success: false`` without touching the Gerrit service
+        while collection is disabled; see GERRIT_COLLECTION_ENABLED.
+        """
+        if not is_gerrit_collection_enabled():
+            return _gerrit_collection_disabled_response()
+
         with self._clearing_activity_cache():
             count = await asyncio.to_thread(
                 self.gerrit_sync_service.sync_gerrit_projects
