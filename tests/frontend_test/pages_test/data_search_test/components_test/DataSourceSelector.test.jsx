@@ -4,7 +4,7 @@ import {
   getMicrosoftChatTopics,
   getGoogleChatSpaces,
   getGoogleCalendars,
-  getJiraProjects,
+  getTaskProjects,
   getCodeRepos,
 } from "@/api/dataSearchApi";
 import { ChatProvider, DataSourceNames } from "@/constants/Groups";
@@ -14,7 +14,7 @@ vi.mock("@/api/dataSearchApi", () => ({
   getMicrosoftChatTopics: vi.fn(),
   getGoogleChatSpaces: vi.fn(),
   getGoogleCalendars: vi.fn(),
-  getJiraProjects: vi.fn(),
+  getTaskProjects: vi.fn(),
   getCodeRepos: vi.fn(),
 }));
 
@@ -50,7 +50,7 @@ describe("DataSourceSelector", () => {
         "gc-space-2": "Google Space B",
       },
     });
-    getJiraProjects.mockResolvedValue({
+    getTaskProjects.mockResolvedValue({
       data: {
         JIRA1: "Jira Project Alpha",
         JIRA2: "Jira Project Beta",
@@ -76,7 +76,7 @@ describe("DataSourceSelector", () => {
   it("should display loading state initially", () => {
     getMicrosoftChatTopics.mockReturnValue(new Promise(() => {}));
     getGoogleChatSpaces.mockReturnValue(new Promise(() => {}));
-    getJiraProjects.mockReturnValue(new Promise(() => {}));
+    getTaskProjects.mockReturnValue(new Promise(() => {}));
     getCodeRepos.mockReturnValue(new Promise(() => {}));
     getGoogleCalendars.mockReturnValue(new Promise(() => {}));
 
@@ -317,7 +317,7 @@ describe("DataSourceSelector", () => {
   it("should handle empty data sources gracefully", async () => {
     getMicrosoftChatTopics.mockResolvedValue({ data: {} });
     getGoogleChatSpaces.mockResolvedValue({ data: {} });
-    getJiraProjects.mockResolvedValue({ data: {} });
+    getTaskProjects.mockResolvedValue({ data: {} });
     getCodeRepos.mockResolvedValue({ data: [] });
     getGoogleCalendars.mockResolvedValue({ data: [] });
 
