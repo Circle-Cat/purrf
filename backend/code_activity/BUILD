@@ -6,6 +6,7 @@ py_library(
     name = "github_counting",
     srcs = ["github_counting.py"],
     deps = [
+        "//backend/common:activity_window",
         "//backend/common:github_client",
         "//backend/repository:repositories",
         "@pypi//pydantic",
