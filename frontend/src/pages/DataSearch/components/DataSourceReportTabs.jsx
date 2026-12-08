@@ -2,7 +2,7 @@ import { useMemo, useState, useEffect, useCallback } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CalendarReportTable } from "@/pages/DataSearch/components/CalendarReportTable";
 import { ChatReportTable } from "@/pages/DataSearch/components/ChatReportTable";
-import JiraReportTable from "@/pages/DataSearch/components/JiraReportTable";
+import TaskReportTable from "@/pages/DataSearch/components/TaskReportTable";
 import CodeReportTable from "@/pages/DataSearch/components/CodeReportTable";
 import {
   ChatProvider,
@@ -128,8 +128,8 @@ const getReportTableProps = (sourceName, committedSearchParams) => {
       };
     }
     case DataSourceNames.TASKS: {
-      const jiraConfig = selectedDataSources[sourceName];
-      if (!jiraConfig?.length) return null;
+      const taskConfig = selectedDataSources[sourceName];
+      if (!taskConfig?.length) return null;
       const today = formatLocalYmd(new Date());
       const endDate = commonParams.endDate;
       const isPast = endDate < today;
@@ -141,10 +141,10 @@ const getReportTableProps = (sourceName, committedSearchParams) => {
             JiraIssueStatus.TODO,
           ];
       return {
-        jiraReportProps: {
+        taskReportProps: {
           searchParams: {
             ...commonParams,
-            projectIds: jiraConfig,
+            projectIds: taskConfig,
             statusList: statusList,
           },
         },
@@ -206,7 +206,7 @@ export default function DataSourceReportTabs({ committedSearchParams }) {
         id: "tab-tasks",
         label: DataSourceNames.TASKS,
         icon: <IconTasks />,
-        component: JiraReportTable,
+        component: TaskReportTable,
         sourceName: DataSourceNames.TASKS,
       },
       {

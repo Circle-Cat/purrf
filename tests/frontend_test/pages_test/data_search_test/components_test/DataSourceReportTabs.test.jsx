@@ -15,7 +15,7 @@ import {
 } from "@/constants/Groups"; // Ensure these paths are correct in your project
 import { CalendarReportTable } from "@/pages/DataSearch/components/CalendarReportTable";
 import { ChatReportTable } from "@/pages/DataSearch/components/ChatReportTable";
-import JiraReportTable from "@/pages/DataSearch/components/JiraReportTable";
+import TaskReportTable from "@/pages/DataSearch/components/TaskReportTable";
 import CodeReportTable from "@/pages/DataSearch/components/CodeReportTable";
 
 // Mock the child report components
@@ -36,9 +36,9 @@ vi.mock("@/pages/DataSearch/components/ChatReportTable", () => ({
   )),
 }));
 
-vi.mock("@/pages/DataSearch/components/JiraReportTable", () => ({
+vi.mock("@/pages/DataSearch/components/TaskReportTable", () => ({
   default: vi.fn((props) => (
-    <div data-testid="JiraReportTable-mock">
+    <div data-testid="TaskReportTable-mock">
       {JSON.stringify(props, null, 2)}
     </div>
   )),
@@ -103,9 +103,9 @@ describe("DataSourceReportTabs Component", () => {
       />,
     );
 
-    await waitFor(() => expect(JiraReportTable).toHaveBeenCalled());
-    const props = JiraReportTable.mock.calls.at(-1)[0];
-    expect(props.jiraReportProps.searchParams.statusList).toEqual([
+    await waitFor(() => expect(TaskReportTable).toHaveBeenCalled());
+    const props = TaskReportTable.mock.calls.at(-1)[0];
+    expect(props.taskReportProps.searchParams.statusList).toEqual([
       JiraIssueStatus.DONE,
       JiraIssueStatus.IN_PROGRESS,
       JiraIssueStatus.TODO,
@@ -134,7 +134,7 @@ describe("DataSourceReportTabs Component", () => {
       screen.queryByTestId("ChatReportTable-mock"),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByTestId("JiraReportTable-mock"),
+      screen.queryByTestId("TaskReportTable-mock"),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByTestId("CalendarReportTable-mock"),
@@ -190,7 +190,7 @@ describe("DataSourceReportTabs Component", () => {
       screen.queryByRole("tab", { name: DataSourceNames.TASKS }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByTestId("JiraReportTable-mock"),
+      screen.queryByTestId("TaskReportTable-mock"),
     ).not.toBeInTheDocument();
   });
 
@@ -258,14 +258,14 @@ describe("DataSourceReportTabs Component", () => {
 
     // Other report tables should not be rendered
     expect(
-      screen.queryByTestId("JiraReportTable-mock"),
+      screen.queryByTestId("TaskReportTable-mock"),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByTestId("CalendarReportTable-mock"),
     ).not.toBeInTheDocument();
   });
 
-  it("should switch to Tasks tab when Chat is clicked and render JiraReportTable", async () => {
+  it("should switch to Tasks tab when Chat is clicked and render TaskReportTable", async () => {
     const committedSearchParams = {
       ...commonSearchParams,
       selectedDataSources: {
@@ -306,11 +306,11 @@ describe("DataSourceReportTabs Component", () => {
       screen.getByRole("tab", { name: DataSourceNames.CHAT }),
     ).toHaveAttribute("aria-selected", "false");
 
-    // JiraReportTable should be rendered with correct props
+    // TaskReportTable should be rendered with correct props
     await waitFor(() => {
-      expect(JiraReportTable).toHaveBeenCalledTimes(1);
-      const props = JiraReportTable.mock.calls[0][0];
-      expect(props.jiraReportProps.searchParams).toEqual({
+      expect(TaskReportTable).toHaveBeenCalledTimes(1);
+      const props = TaskReportTable.mock.calls[0][0];
+      expect(props.taskReportProps.searchParams).toEqual({
         ...commonSearchParams,
         projectIds: ["jira-project-1"],
         statusList: [JiraIssueStatus.DONE],
@@ -512,7 +512,7 @@ describe("DataSourceReportTabs Component", () => {
       expect(
         screen.getByRole("tab", { name: DataSourceNames.CHAT }),
       ).toHaveAttribute("aria-selected", "false");
-      expect(JiraReportTable).toHaveBeenCalledTimes(1); // Tasks table should now be rendered
+      expect(TaskReportTable).toHaveBeenCalledTimes(1); // Tasks table should now be rendered
       expect(ChatReportTable).toHaveBeenCalledTimes(1); // Chat table was called once initially, should not be called again
     });
   });
@@ -536,7 +536,7 @@ describe("DataSourceReportTabs Component", () => {
       expect(
         screen.getByRole("tab", { name: DataSourceNames.TASKS }),
       ).toHaveAttribute("aria-selected", "true");
-      expect(JiraReportTable).toHaveBeenCalledTimes(1);
+      expect(TaskReportTable).toHaveBeenCalledTimes(1);
     });
     vi.clearAllMocks(); // Clear calls before the next rerender
 
@@ -575,7 +575,7 @@ describe("DataSourceReportTabs Component", () => {
       screen.queryByTestId("ChatReportTable-mock"),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByTestId("JiraReportTable-mock"),
+      screen.queryByTestId("TaskReportTable-mock"),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByTestId("CalendarReportTable-mock"),
@@ -657,7 +657,7 @@ describe("DataSourceReportTabs Component", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("should not render JiraReportTable if jiraConfig is empty", async () => {
+  it("should not render TaskReportTable if taskConfig is empty", async () => {
     const committedSearchParams = {
       ...commonSearchParams,
       selectedDataSources: {
@@ -674,9 +674,9 @@ describe("DataSourceReportTabs Component", () => {
       screen.getByRole("tab", { name: DataSourceNames.TASKS }),
     ).toBeDisabled();
 
-    // No JiraReportTable should be rendered
+    // No TaskReportTable should be rendered
     expect(
-      screen.queryByTestId("JiraReportTable-mock"),
+      screen.queryByTestId("TaskReportTable-mock"),
     ).not.toBeInTheDocument();
   });
 
@@ -723,9 +723,9 @@ describe("DataSourceReportTabs Component", () => {
     fireEvent.click(screen.getByRole("tab", { name: DataSourceNames.TASKS }));
 
     await waitFor(() => {
-      expect(JiraReportTable).toHaveBeenCalledTimes(1);
-      const props = JiraReportTable.mock.calls[0][0];
-      expect(props.jiraReportProps.searchParams).toEqual({
+      expect(TaskReportTable).toHaveBeenCalledTimes(1);
+      const props = TaskReportTable.mock.calls[0][0];
+      expect(props.taskReportProps.searchParams).toEqual({
         ldaps: ["ldap1", "ldap2"],
         startDate: "2023-01-01",
         endDate: today,
