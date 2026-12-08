@@ -18,12 +18,23 @@ def week_monday(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
 
+def week_of(moment: datetime) -> date:
+    """The Monday of the week a moment falls in, taken in UTC."""
+    return week_monday(moment.astimezone(timezone.utc).date())
+
+
 def window_start(today: date) -> date:
     """The first day counted to the day.
 
     The Monday ``WINDOW_WEEKS`` weeks back, counting this week as one.
     """
     return week_monday(today) - timedelta(weeks=WINDOW_WEEKS - 1)
+
+
+def window_weeks(today: date) -> set[date]:
+    """The Mondays of the window's weeks, this week's included."""
+    first = window_start(today)
+    return {first + timedelta(weeks=i) for i in range(WINDOW_WEEKS)}
 
 
 def day_start(day: date) -> datetime:

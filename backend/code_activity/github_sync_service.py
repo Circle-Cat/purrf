@@ -9,15 +9,18 @@ from backend.code_activity.github_counting import (
     count_weeks,
     open_pull_counts,
     pull_record,
-    recent_weeks,
-    week_start,
 )
 from backend.code_activity.github_events import (
     PULL_RECORD_KEY,
     PULL_RECORD_TTL,
     GitHubEvents,
 )
-from backend.common.activity_window import WINDOW_WEEKS, day_start, window_start
+from backend.common.activity_window import (
+    day_start,
+    week_of,
+    window_start,
+    window_weeks,
+)
 
 GITHUB_ORG = "Circle-Cat"
 
@@ -29,11 +32,6 @@ OPEN_PULLS_KEY = "github:open_prs"
 # When the last successful run started; the next one reads changes from there.
 LAST_SUCCESS_KEY = "github:sync:last_success"
 
-# Weeks recounted on every run. 12 weeks is 84 days, inside the records'
-# 90-day expiry: anything that happened in a recounted week happened within
-# 84 days, so its pull request changed then and was stored then.
-# They are the activity window, which the event sets cover too.
-RECOUNT_WEEKS = WINDOW_WEEKS
 # Changes are read from a day before the last successful start, so a run that
 # overlapped a change still sees it. Recounting whole weeks makes the overlap
 # harmless.
@@ -143,13 +141,12 @@ class GitHubSyncService:
 
         self._store_records(fetched, started)
 
-        window = recent_weeks(started, RECOUNT_WEEKS)
+        today = started.astimezone(timezone.utc).date()
+        window = window_weeks(today)
         if backfill:
             records = list(fetched.values())
             weeks = window | {
-                week_start(moment)
-                for record in records
-                for moment in _event_times(record)
+                week_of(moment) for record in records for moment in _event_times(record)
             }
         else:
             records = list({**self._stored_records(), **fetched}.values())
@@ -167,9 +164,7 @@ class GitHubSyncService:
         )
         await session.commit()
 
-        event_accounts = self.events.rebuild(
-            records, day_start(window_start(started.astimezone(timezone.utc).date()))
-        )
+        event_accounts = self.events.rebuild(records, day_start(window_start(today)))
         self._replace_open_counts(open_counts)
         self.redis_client.set(LAST_SUCCESS_KEY, started.isoformat())
 
