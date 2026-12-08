@@ -68,7 +68,7 @@ def _linear_issue_detail(identifier: str, detail: dict, finished: bool) -> dict:
     }
 
 
-class JiraAnalyticsService:
+class TaskAnalyticsService:
     def __init__(
         self,
         logger,
@@ -83,7 +83,7 @@ class JiraAnalyticsService:
         today=lambda: datetime.now(timezone.utc).date(),
     ):
         """
-        Initializes the JiraAnalyticsService.
+        Initializes the TaskAnalyticsService.
 
         Args:
             logger: The logger instance for logging messages.
