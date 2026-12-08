@@ -19,9 +19,6 @@ from backend.common.api_endpoints import (
     MICROSOFT_LDAPS_ENDPOINT,
     MICROSOFT_CHAT_COUNT_ENDPOINT,
     MICROSOFT_CHAT_TOPICS_ENDPOINT,
-    JIRA_PROJECTS_ENDPOINT,
-    JIRA_BRIEF_ENDPOINT,
-    JIRA_DETAIL_BATCH_ENDPOINT,
     TASK_PROJECTS_ENDPOINT,
     TASK_BRIEF_ENDPOINT,
     TASK_DETAIL_BATCH_ENDPOINT,
@@ -137,14 +134,13 @@ class InternalActivityController:
             ),
             methods=["GET"],
         )
-        for path in (TASK_PROJECTS_ENDPOINT, JIRA_PROJECTS_ENDPOINT):
-            self.router.add_api_route(
-                path,
-                endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
-                    self.get_task_projects_api
-                ),
-                methods=["GET"],
-            )
+        self.router.add_api_route(
+            TASK_PROJECTS_ENDPOINT,
+            endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
+                self.get_task_projects_api
+            ),
+            methods=["GET"],
+        )
         self.router.add_api_route(
             GOOGLE_CALENDAR_LIST_ENDPOINT,
             endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
@@ -159,22 +155,20 @@ class InternalActivityController:
             ),
             methods=["POST"],
         )
-        for path in (TASK_BRIEF_ENDPOINT, JIRA_BRIEF_ENDPOINT):
-            self.router.add_api_route(
-                path,
-                endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
-                    self.get_task_brief
-                ),
-                methods=["POST"],
-            )
-        for path in (TASK_DETAIL_BATCH_ENDPOINT, JIRA_DETAIL_BATCH_ENDPOINT):
-            self.router.add_api_route(
-                path,
-                endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
-                    self.get_task_detail_batch
-                ),
-                methods=["POST"],
-            )
+        self.router.add_api_route(
+            TASK_BRIEF_ENDPOINT,
+            endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
+                self.get_task_brief
+            ),
+            methods=["POST"],
+        )
+        self.router.add_api_route(
+            TASK_DETAIL_BATCH_ENDPOINT,
+            endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
+                self.get_task_detail_batch
+            ),
+            methods=["POST"],
+        )
         self.router.add_api_route(
             GOOGLE_CHAT_COUNT_ENDPOINT,
             endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(

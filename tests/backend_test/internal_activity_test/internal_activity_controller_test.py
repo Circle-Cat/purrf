@@ -11,9 +11,6 @@ from backend.common.api_endpoints import (
     MICROSOFT_LDAPS_ENDPOINT,
     MICROSOFT_CHAT_COUNT_ENDPOINT,
     MICROSOFT_CHAT_TOPICS_ENDPOINT,
-    JIRA_PROJECTS_ENDPOINT,
-    JIRA_BRIEF_ENDPOINT,
-    JIRA_DETAIL_BATCH_ENDPOINT,
     TASK_PROJECTS_ENDPOINT,
     TASK_BRIEF_ENDPOINT,
     TASK_DETAIL_BATCH_ENDPOINT,
@@ -160,44 +157,56 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.microsoft_meeting_chat_topic_cache_service.get_microsoft_chat_topics.assert_called_once()
 
-    # Task API tests, at the /tasks paths and their old /jira ones
+    # Task API tests
 
     def test_get_task_projects_api(self):
         """Test TASK_PROJECTS_ENDPOINT (GET): Jira and Linear projects."""
-        for path in (TASK_PROJECTS_ENDPOINT, JIRA_PROJECTS_ENDPOINT):
-            with self.subTest(path=path):
-                self.task_analytics_service.reset_mock()
-                self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
-                self.task_analytics_service.get_task_projects.return_value = {"1": "P"}
-                response = self.client.get(path, headers=self.headers)
+        self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
+        self.task_analytics_service.get_task_projects.return_value = {"1": "P"}
+        response = self.client.get(TASK_PROJECTS_ENDPOINT, headers=self.headers)
 
-                self.assertEqual(response.status_code, HTTPStatus.OK)
-                self.assertEqual(response.json()["data"], {"1": "P"})
-                self.task_analytics_service.get_task_projects.assert_called_once()
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(response.json()["data"], {"1": "P"})
+        self.task_analytics_service.get_task_projects.assert_called_once()
 
     def test_get_task_brief(self):
         """Test TASK_BRIEF_ENDPOINT (POST)."""
-        for path in (TASK_BRIEF_ENDPOINT, JIRA_BRIEF_ENDPOINT):
-            with self.subTest(path=path):
-                self.task_analytics_service.reset_mock()
-                self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
-                payload = {"statusList": ["done"], "startDate": "2023-01-01"}
-                response = self.client.post(path, json=payload, headers=self.headers)
+        self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
+        payload = {"statusList": ["done"], "startDate": "2023-01-01"}
+        response = self.client.post(
+            TASK_BRIEF_ENDPOINT,
+            json=payload,
+            headers=self.headers,
+        )
 
-                self.assertEqual(response.status_code, HTTPStatus.OK)
-                self.task_analytics_service.get_issues_summary.assert_awaited_once()
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.task_analytics_service.get_issues_summary.assert_awaited_once()
 
     def test_get_task_detail_batch(self):
         """Test TASK_DETAIL_BATCH_ENDPOINT (POST)."""
-        for path in (TASK_DETAIL_BATCH_ENDPOINT, JIRA_DETAIL_BATCH_ENDPOINT):
-            with self.subTest(path=path):
-                self.task_analytics_service.reset_mock()
-                self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
-                payload = {"issueIds": ["ISSUE-1"]}
-                response = self.client.post(path, json=payload, headers=self.headers)
+        self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
+        payload = {"issueIds": ["ISSUE-1"]}
+        response = self.client.post(
+            TASK_DETAIL_BATCH_ENDPOINT,
+            json=payload,
+            headers=self.headers,
+        )
 
-                self.assertEqual(response.status_code, HTTPStatus.OK)
-                self.task_analytics_service.process_get_issue_detail_batch.assert_called_once()
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.task_analytics_service.process_get_issue_detail_batch.assert_called_once()
+
+    def test_old_jira_paths_are_gone(self):
+        """The task reads are no longer served at their /jira paths."""
+        self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
+
+        self.assertEqual(
+            self.client.get("/jira/projects", headers=self.headers).status_code,
+            HTTPStatus.NOT_FOUND,
+        )
+        for path in ("/jira/brief", "/jira/detail/batch"):
+            with self.subTest(path=path):
+                response = self.client.post(path, json={}, headers=self.headers)
+                self.assertEqual(response.status_code, HTTPStatus.NOT_FOUND)
 
     # Google Calendar API tests
 
