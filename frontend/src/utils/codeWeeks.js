@@ -60,3 +60,13 @@ export const mergedCountsNote = (range) =>
  */
 export const codeReportNote = (range) =>
   `Code counts cover whole weeks: ${range}.`;
+
+/**
+ * The line above the Tasks report, where the finished counts and their story
+ * points cover whole weeks; open issues are counted as they are now.
+ *
+ * @param {string} range - From {@link codeWeeksRange}.
+ * @returns {string}
+ */
+export const tasksReportNote = (range) =>
+  `Done counts and story points cover whole weeks: ${range}.`;

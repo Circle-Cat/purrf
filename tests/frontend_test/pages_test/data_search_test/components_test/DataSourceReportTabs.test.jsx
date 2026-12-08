@@ -98,7 +98,7 @@ describe("DataSourceReportTabs Component", () => {
         committedSearchParams={{
           ...commonSearchParams,
           endDate: "2026-03-10",
-          selectedDataSources: { [DataSourceNames.JIRA]: ["jira-project-1"] },
+          selectedDataSources: { [DataSourceNames.TASKS]: ["jira-project-1"] },
         }}
       />,
     );
@@ -120,7 +120,7 @@ describe("DataSourceReportTabs Component", () => {
       screen.queryByRole("tab", { name: DataSourceNames.CHAT }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("tab", { name: DataSourceNames.JIRA }),
+      screen.queryByRole("tab", { name: DataSourceNames.TASKS }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("tab", { name: DataSourceNames.CALENDAR }),
@@ -176,7 +176,7 @@ describe("DataSourceReportTabs Component", () => {
       startDate: "", // Missing startDate
       endDate: "2023-01-31",
       selectedDataSources: {
-        [DataSourceNames.JIRA]: ["j1"],
+        [DataSourceNames.TASKS]: ["j1"],
       },
     };
 
@@ -187,7 +187,7 @@ describe("DataSourceReportTabs Component", () => {
     );
 
     expect(
-      screen.queryByRole("tab", { name: DataSourceNames.JIRA }),
+      screen.queryByRole("tab", { name: DataSourceNames.TASKS }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByTestId("JiraReportTable-mock"),
@@ -205,7 +205,7 @@ describe("DataSourceReportTabs Component", () => {
             name: "Google Space 1",
           },
         ],
-        [DataSourceNames.JIRA]: ["jira-project-1"],
+        [DataSourceNames.TASKS]: ["jira-project-1"],
         [DataSourceNames.CALENDAR]: ["calendar-id-1"],
         [DataSourceNames.CODE]: {
           projectList: ["mock/project-name"],
@@ -223,7 +223,7 @@ describe("DataSourceReportTabs Component", () => {
       screen.getByRole("tab", { name: DataSourceNames.CHAT }),
     ).not.toBeDisabled();
     expect(
-      screen.getByRole("tab", { name: DataSourceNames.JIRA }),
+      screen.getByRole("tab", { name: DataSourceNames.TASKS }),
     ).not.toBeDisabled();
     expect(
       screen.getByRole("tab", { name: DataSourceNames.CALENDAR }),
@@ -265,7 +265,7 @@ describe("DataSourceReportTabs Component", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("should switch to Jira tab when Chat is clicked and render JiraReportTable", async () => {
+  it("should switch to Tasks tab when Chat is clicked and render JiraReportTable", async () => {
     const committedSearchParams = {
       ...commonSearchParams,
       selectedDataSources: {
@@ -276,7 +276,7 @@ describe("DataSourceReportTabs Component", () => {
             name: "Google Space 1",
           },
         ],
-        [DataSourceNames.JIRA]: ["jira-project-1"],
+        [DataSourceNames.TASKS]: ["jira-project-1"],
         [DataSourceNames.CALENDAR]: ["calendar-id-1"],
       },
     };
@@ -293,14 +293,14 @@ describe("DataSourceReportTabs Component", () => {
       expect(ChatReportTable).toHaveBeenCalledTimes(1);
     });
 
-    // Click on Jira tab
+    // Click on Tasks tab
     await userEvent.click(
-      screen.getByRole("tab", { name: DataSourceNames.JIRA }),
+      screen.getByRole("tab", { name: DataSourceNames.TASKS }),
     );
 
-    // Jira tab should become active
+    // Tasks tab should become active
     expect(
-      screen.getByRole("tab", { name: DataSourceNames.JIRA }),
+      screen.getByRole("tab", { name: DataSourceNames.TASKS }),
     ).toHaveAttribute("aria-selected", "true");
     expect(
       screen.getByRole("tab", { name: DataSourceNames.CHAT }),
@@ -334,7 +334,7 @@ describe("DataSourceReportTabs Component", () => {
             name: "Google Space 1",
           },
         ],
-        [DataSourceNames.JIRA]: ["jira-project-1"],
+        [DataSourceNames.TASKS]: ["jira-project-1"],
         [DataSourceNames.CALENDAR]: ["calendar-id-1"],
       },
     };
@@ -438,7 +438,7 @@ describe("DataSourceReportTabs Component", () => {
             name: "Google Space 1",
           },
         ],
-        // JIRA is missing, CALENDAR is present
+        // TASKS is missing, CALENDAR is present
         [DataSourceNames.CALENDAR]: ["calendar-id-1"],
       },
     };
@@ -451,14 +451,14 @@ describe("DataSourceReportTabs Component", () => {
       screen.getByRole("tab", { name: DataSourceNames.CHAT }),
     ).not.toBeDisabled();
     expect(
-      screen.getByRole("tab", { name: DataSourceNames.JIRA }),
+      screen.getByRole("tab", { name: DataSourceNames.TASKS }),
     ).toBeDisabled();
     expect(
       screen.getByRole("tab", { name: DataSourceNames.CALENDAR }),
     ).not.toBeDisabled();
 
     // Attempting to click a disabled tab should not change the active tab
-    fireEvent.click(screen.getByRole("tab", { name: DataSourceNames.JIRA }));
+    fireEvent.click(screen.getByRole("tab", { name: DataSourceNames.TASKS }));
     expect(
       screen.getByRole("tab", { name: DataSourceNames.CHAT }),
     ).toHaveAttribute("aria-selected", "true"); // Still active
@@ -475,7 +475,7 @@ describe("DataSourceReportTabs Component", () => {
             name: "Google Space 1",
           },
         ],
-        [DataSourceNames.JIRA]: ["jira-project-1"],
+        [DataSourceNames.TASKS]: ["jira-project-1"],
       },
     };
 
@@ -491,11 +491,11 @@ describe("DataSourceReportTabs Component", () => {
       expect(ChatReportTable).toHaveBeenCalledTimes(1);
     });
 
-    // Update committedSearchParams: Chat is no longer selected, Jira is still selected
+    // Update committedSearchParams: Chat is no longer selected, Tasks is still selected
     const updatedSearchParams = {
       ...commonSearchParams,
       selectedDataSources: {
-        [DataSourceNames.JIRA]: ["jira-project-1"],
+        [DataSourceNames.TASKS]: ["jira-project-1"],
         [DataSourceNames.CALENDAR]: ["calendar-id-1"],
       },
     };
@@ -504,15 +504,15 @@ describe("DataSourceReportTabs Component", () => {
       <DataSourceReportTabs committedSearchParams={updatedSearchParams} />,
     );
 
-    // Expect Jira to become active because Chat is no longer valid and Jira is the first valid one.
+    // Expect Tasks to become active because Chat is no longer valid and Tasks is the first valid one.
     await waitFor(() => {
       expect(
-        screen.getByRole("tab", { name: DataSourceNames.JIRA }),
+        screen.getByRole("tab", { name: DataSourceNames.TASKS }),
       ).toHaveAttribute("aria-selected", "true");
       expect(
         screen.getByRole("tab", { name: DataSourceNames.CHAT }),
       ).toHaveAttribute("aria-selected", "false");
-      expect(JiraReportTable).toHaveBeenCalledTimes(1); // Jira table should now be rendered
+      expect(JiraReportTable).toHaveBeenCalledTimes(1); // Tasks table should now be rendered
       expect(ChatReportTable).toHaveBeenCalledTimes(1); // Chat table was called once initially, should not be called again
     });
   });
@@ -521,7 +521,7 @@ describe("DataSourceReportTabs Component", () => {
     const initialSearchParams = {
       ...commonSearchParams,
       selectedDataSources: {
-        [DataSourceNames.JIRA]: ["jira-project-1"],
+        [DataSourceNames.TASKS]: ["jira-project-1"],
       },
     };
 
@@ -529,12 +529,12 @@ describe("DataSourceReportTabs Component", () => {
       <DataSourceReportTabs committedSearchParams={initialSearchParams} />,
     );
 
-    // Initially, Jira will be active (as it's the first valid one if Chat is not provided or invalid)
-    // Let's explicitly activate Jira first to test the scenario
-    fireEvent.click(screen.getByRole("tab", { name: DataSourceNames.JIRA }));
+    // Initially, Tasks will be active (as it's the first valid one if Chat is not provided or invalid)
+    // Let's explicitly activate Tasks first to test the scenario
+    fireEvent.click(screen.getByRole("tab", { name: DataSourceNames.TASKS }));
     await waitFor(() => {
       expect(
-        screen.getByRole("tab", { name: DataSourceNames.JIRA }),
+        screen.getByRole("tab", { name: DataSourceNames.TASKS }),
       ).toHaveAttribute("aria-selected", "true");
       expect(JiraReportTable).toHaveBeenCalledTimes(1);
     });
@@ -545,7 +545,7 @@ describe("DataSourceReportTabs Component", () => {
       ...commonSearchParams,
       selectedDataSources: {
         [DataSourceNames.CHAT]: [],
-        [DataSourceNames.JIRA]: [],
+        [DataSourceNames.TASKS]: [],
         [DataSourceNames.CALENDAR]: [],
       },
     };
@@ -563,7 +563,7 @@ describe("DataSourceReportTabs Component", () => {
         screen.getByRole("tab", { name: DataSourceNames.CHAT }),
       ).toBeDisabled();
       expect(
-        screen.getByRole("tab", { name: DataSourceNames.JIRA }),
+        screen.getByRole("tab", { name: DataSourceNames.TASKS }),
       ).toBeDisabled();
       expect(
         screen.getByRole("tab", { name: DataSourceNames.CALENDAR }),
@@ -661,7 +661,7 @@ describe("DataSourceReportTabs Component", () => {
     const committedSearchParams = {
       ...commonSearchParams,
       selectedDataSources: {
-        [DataSourceNames.JIRA]: [],
+        [DataSourceNames.TASKS]: [],
       },
     };
 
@@ -669,9 +669,9 @@ describe("DataSourceReportTabs Component", () => {
       <DataSourceReportTabs committedSearchParams={committedSearchParams} />,
     );
 
-    // Jira tab should be disabled
+    // Tasks tab should be disabled
     expect(
-      screen.getByRole("tab", { name: DataSourceNames.JIRA }),
+      screen.getByRole("tab", { name: DataSourceNames.TASKS }),
     ).toBeDisabled();
 
     // No JiraReportTable should be rendered
@@ -710,7 +710,7 @@ describe("DataSourceReportTabs Component", () => {
       ...commonSearchParams,
       endDate: today,
       selectedDataSources: {
-        [DataSourceNames.JIRA]: ["jira-project-1"],
+        [DataSourceNames.TASKS]: ["jira-project-1"],
       },
     };
 
@@ -720,7 +720,7 @@ describe("DataSourceReportTabs Component", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("tab", { name: DataSourceNames.JIRA }));
+    fireEvent.click(screen.getByRole("tab", { name: DataSourceNames.TASKS }));
 
     await waitFor(() => {
       expect(JiraReportTable).toHaveBeenCalledTimes(1);

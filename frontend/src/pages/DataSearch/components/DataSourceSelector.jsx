@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
  * DataSourceSelector Component
  *
  * A UI component that allows users to select items from multiple data sources
- * (e.g., Microsoft Chat, Google Chat, Jira, Code, Calendar). Supports per-source
+ * (e.g., Microsoft Chat, Google Chat, Tasks, Code, Calendar). Supports per-source
  * selection, global selection, and final confirmation.
  *
  * @component
@@ -23,7 +23,7 @@ import { Button } from "@/components/ui/button";
  * @param {Function} props.onConfirm - Callback invoked with the final selection object
  *                                     when the "OK" button is clicked. The object structure
  *                                     is { DataSourceNames.CHAT: Array<{provider: string, id: string, name: string}>,
- *                                           DataSourceNames.JIRA: Array<string>,
+ *                                           DataSourceNames.TASKS: Array<string>,
  *                                           DataSourceNames.CODE: Array<string>,
  *                                           DataSourceNames.CALENDAR?: Array<{provider: string, id: string, name: string}>,
  *                                         },
@@ -94,7 +94,7 @@ export const DataSourceSelector = ({ isOpen, onConfirm, onCancel }) => {
             })),
           })),
           getJiraProjects().then((response) => ({
-            key: DataSourceNames.JIRA,
+            key: DataSourceNames.TASKS,
             items: Object.entries(response.data || {}).map(([id, name]) => ({
               id,
               name,
@@ -119,7 +119,7 @@ export const DataSourceSelector = ({ isOpen, onConfirm, onCancel }) => {
         const providerNames = [
           "Microsoft Chat Topics",
           "Google Chat Spaces",
-          "Jira Projects",
+          "Projects",
           "Code Repositories",
           "Google Calendars",
         ];
@@ -132,7 +132,7 @@ export const DataSourceSelector = ({ isOpen, onConfirm, onCancel }) => {
 
         const initialDataSources = {
           [DataSourceNames.CHAT]: [],
-          [DataSourceNames.JIRA]: [],
+          [DataSourceNames.TASKS]: [],
           [DataSourceNames.CODE]: [],
           [DataSourceNames.CALENDAR]: [],
         };
@@ -295,9 +295,9 @@ export const DataSourceSelector = ({ isOpen, onConfirm, onCancel }) => {
       }));
       finalSelection[DataSourceNames.CHAT] = chatSelection;
     }
-    if (selectedItems[DataSourceNames.JIRA]) {
-      finalSelection[DataSourceNames.JIRA] = selectedItems[
-        DataSourceNames.JIRA
+    if (selectedItems[DataSourceNames.TASKS]) {
+      finalSelection[DataSourceNames.TASKS] = selectedItems[
+        DataSourceNames.TASKS
       ].map((item) => item.id);
     }
     if (selectedItems[DataSourceNames.CODE]) {
