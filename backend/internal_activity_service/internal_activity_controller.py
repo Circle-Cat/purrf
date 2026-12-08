@@ -137,7 +137,7 @@ class InternalActivityController:
         self.router.add_api_route(
             JIRA_PROJECTS_ENDPOINT,
             endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
-                self.get_all_jira_projects_api
+                self.get_task_projects_api
             ),
             methods=["GET"],
         )
@@ -296,13 +296,14 @@ class InternalActivityController:
             status_code=HTTPStatus.OK,
         )
 
-    async def get_all_jira_projects_api(self):
-        """API endpoint to get a mapping of all project IDs to their names."""
-        jira_data = self.jira_analytics_service.get_all_jira_projects()
+    async def get_task_projects_api(self):
+        """API endpoint to get a mapping of every Jira and Linear project ID
+        to its name."""
+        projects = self.jira_analytics_service.get_task_projects()
         return api_response(
             success=True,
-            message="Fetch jira projects successful",
-            data=jira_data,
+            message="Fetch task projects successful",
+            data=projects,
             status_code=HTTPStatus.OK,
         )
 
