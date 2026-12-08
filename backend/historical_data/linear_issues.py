@@ -4,9 +4,9 @@ The weekly rows in Postgres can only answer whole weeks. For ranges inside the
 activity window (see ``backend.common.activity_window``), finished issues come
 from here instead: one sorted set per assignee address, holding every issue
 they finished in the window, scored by when it was finished, plus the
-details to list them. Issues in progress or still to do are kept only as a
-count of right now, per assignee and project. The Linear sync rebuilds all of
-it after every run, along with the names of Linear's projects.
+details to list them. Issues in progress or still to do are kept as they are
+right now, each with its details. The Linear sync rebuilds all of it after
+every run, along with the names of Linear's projects.
 """
 
 import json
@@ -26,13 +26,17 @@ DONE_ACCOUNTS_KEY = "linear:done:accounts"
 # The earliest moment the done sets cover, ISO 8601; absent until the first
 # build.
 DONE_SINCE_KEY = "linear:done:since"
-# Issue identifier -> JSON with its title, url and project id, for every issue
-# in the done sets.
+# Issue identifier -> JSON with its title, url, project id and when it was
+# finished (ISO 8601), for every issue in the done sets.
 DONE_DETAILS_KEY = "linear:done:details"
 # open_field(address, project id) -> how many issues the assignee has in
 # progress in that project, and still to do.
 IN_PROGRESS_KEY = "linear:in_progress"
 TODO_KEY = "linear:todo"
+# Issue identifier -> JSON with its title, url, project id, assignee address
+# and Linear state type (one of STARTED_STATES or TODO_STATES), for every
+# assigned issue in progress or still to do.
+OPEN_KEY = "linear:open"
 # Project id -> name, for every Linear project seen. Names are never removed:
 # weeks no longer rewritten still name projects Linear has since purged.
 PROJECTS_KEY = "linear:projects"
@@ -67,6 +71,24 @@ def done_by_account(
                 issue.completed_at.timestamp()
             )
     return done
+
+
+def open_details(issues: Iterable[LinearIssue]) -> dict[str, str]:
+    """The OPEN_KEY entries for the assigned issues in progress or to do."""
+    entries = {}
+    for issue in issues:
+        if not issue.assignee_email or issue.state_type not in (
+            STARTED_STATES + TODO_STATES
+        ):
+            continue
+        entries[issue.identifier] = json.dumps({
+            "title": issue.title,
+            "url": issue.url,
+            "project_id": issue.project_id,
+            "assignee_email": issue.assignee_email,
+            "state_type": issue.state_type,
+        })
+    return entries
 
 
 def open_counts(issues: Iterable[LinearIssue]) -> tuple[dict[str, int], dict[str, int]]:
@@ -137,6 +159,7 @@ class LinearIssues:
                 "title": issue.title,
                 "url": issue.url,
                 "project_id": issue.project_id,
+                "completed_at": issue.completed_at.isoformat(),
             })
             for issue in issues
             if issue.identifier in kept
@@ -161,15 +184,21 @@ class LinearIssues:
         return len(done)
 
     def replace_open_counts(self, issues: Iterable[LinearIssue]) -> None:
-        """Replace the in-progress and to-do counts in one transaction."""
+        """Replace the in-progress and to-do counts, and the open issues
+        themselves, in one transaction."""
+        issues = list(issues)
         in_progress, todo = open_counts(issues)
+        details = open_details(issues)
         pipe = self.redis_client.pipeline(transaction=True)
         pipe.delete(IN_PROGRESS_KEY)
         pipe.delete(TODO_KEY)
+        pipe.delete(OPEN_KEY)
         if in_progress:
             pipe.hset(IN_PROGRESS_KEY, mapping=in_progress)
         if todo:
             pipe.hset(TODO_KEY, mapping=todo)
+        if details:
+            pipe.hset(OPEN_KEY, mapping=details)
         pipe.execute()
 
     def update_projects(self, projects: dict[str, str]) -> None:
