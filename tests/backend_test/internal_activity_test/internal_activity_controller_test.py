@@ -159,13 +159,15 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
 
     # Jira API tests
 
-    def test_get_all_jira_projects_api(self):
-        """Test JIRA_PROJECTS_ENDPOINT (GET)."""
+    def test_get_task_projects_api(self):
+        """Test JIRA_PROJECTS_ENDPOINT (GET): Jira and Linear projects."""
         self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
+        self.jira_analytics_service.get_task_projects.return_value = {"1": "P"}
         response = self.client.get(JIRA_PROJECTS_ENDPOINT, headers=self.headers)
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.jira_analytics_service.get_all_jira_projects.assert_called_once()
+        self.assertEqual(response.json()["data"], {"1": "P"})
+        self.jira_analytics_service.get_task_projects.assert_called_once()
 
     def test_get_jira_brief(self):
         """Test JIRA_BRIEF_ENDPOINT (POST)."""
@@ -369,7 +371,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         response = self.client.get(JIRA_PROJECTS_ENDPOINT, headers=self.headers)
 
         self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN)
-        self.jira_analytics_service.get_all_jira_projects.assert_not_called()
+        self.jira_analytics_service.get_task_projects.assert_not_called()
 
     def _client_with_exception_handlers(self):
         register_exception_handlers(self.app)
