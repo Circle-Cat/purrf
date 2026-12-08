@@ -11,6 +11,10 @@ import "@testing-library/jest-dom/vitest";
 import JiraReportTable from "@/pages/DataSearch/components/JiraReportTable";
 import { getJiraIssueDetails, getJiraIssueBrief } from "@/api/dataSearchApi";
 
+vi.mock("@/hooks/useViewerTimezone", () => ({
+  useViewerTimezone: () => "Asia/Shanghai",
+}));
+
 vi.mock("@/api/dataSearchApi", () => ({
   getJiraIssueDetails: vi.fn(),
   getJiraIssueBrief: vi.fn(),
@@ -278,6 +282,140 @@ describe("JiraReportTable", () => {
     });
 
     expect(getJiraIssueDetails).toHaveBeenCalledTimes(1);
+  });
+
+  it("should show the API's counts, which can exceed the issues listed", async () => {
+    getJiraIssueBrief.mockResolvedValue({
+      data: {
+        user1: {
+          todo: [],
+          in_progress: [],
+          done: ["JIRA-103"],
+          done_count: 9,
+          in_progress_count: 0,
+          todo_count: 0,
+          done_story_points_total: 5,
+        },
+        time_range: {
+          start_dt: "2025-09-01",
+          end_dt: "2025-09-14",
+          whole_weeks: true,
+        },
+      },
+    });
+    render(<JiraReportTable jiraReportProps={mockJiraReportPropsDoneOnly} />);
+
+    const doneRow = (await screen.findByText("Done")).closest("tr");
+    expect(within(doneRow).getByText("9")).toBeInTheDocument();
+    expect(within(doneRow).getByText("(1 listed)")).toBeInTheDocument();
+    expect(screen.getByTestId("tasks-weeks-note")).toHaveTextContent(
+      "Done counts and story points cover whole weeks: Sep 1, 2025 08:00 – Sep 15, 2025 08:00 (Asia/Shanghai).",
+    );
+  });
+
+  it("should say nothing about weeks or listing when the counts match the days and lists", async () => {
+    getJiraIssueBrief.mockResolvedValue({
+      data: {
+        user1: {
+          todo: [],
+          in_progress: [],
+          done: ["JIRA-103"],
+          done_count: 1,
+          in_progress_count: 0,
+          todo_count: 0,
+          done_story_points_total: 5,
+        },
+        time_range: {
+          start_dt: "2025-09-01T00:00:00+00:00",
+          end_dt: "2025-09-10T23:59:59.999999+00:00",
+          whole_weeks: false,
+        },
+      },
+    });
+    render(<JiraReportTable jiraReportProps={mockJiraReportPropsDoneOnly} />);
+
+    const doneRow = (await screen.findByText("Done")).closest("tr");
+    expect(within(doneRow).getByText("1")).toBeInTheDocument();
+    expect(within(doneRow).queryByText(/listed/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("tasks-weeks-note")).not.toBeInTheDocument();
+  });
+
+  it("should list a Linear issue with its link and no story points", async () => {
+    getJiraIssueBrief.mockResolvedValue({
+      data: {
+        user1: {
+          todo: [],
+          in_progress: [],
+          done: ["CIR-7"],
+          done_count: 1,
+          in_progress_count: 0,
+          todo_count: 0,
+          done_story_points_total: 0,
+        },
+        time_range: {},
+      },
+    });
+    getJiraIssueDetails.mockResolvedValue({
+      data: [
+        {
+          issue_id: "CIR-7",
+          issue_key: "CIR-7",
+          issue_title: "A Linear task",
+          story_point: null,
+          finish_date: "20261130",
+          url: "https://linear.app/circlecat/issue/CIR-7",
+          source: "linear",
+        },
+      ],
+    });
+    render(<JiraReportTable jiraReportProps={mockJiraReportPropsDoneOnly} />);
+
+    fireEvent.click((await screen.findByText("Done")).closest("tr"));
+
+    const link = await screen.findByRole("link", { name: "CIR-7" });
+    expect(link).toHaveAttribute(
+      "href",
+      "https://linear.app/circlecat/issue/CIR-7",
+    );
+    expect(link).toHaveAttribute("target", "_blank");
+    const row = link.closest("tr");
+    expect(within(row).getByText("-")).toBeInTheDocument();
+    expect(within(row).getByText("2026/11/30")).toBeInTheDocument();
+  });
+
+  it("should show the id of an issue no longer stored, and no non-https link", async () => {
+    getJiraIssueBrief.mockResolvedValue({
+      data: {
+        user1: {
+          todo: [],
+          in_progress: [],
+          done: ["CIR-5", "CIR-6"],
+          done_count: 2,
+          in_progress_count: 0,
+          todo_count: 0,
+          done_story_points_total: 0,
+        },
+        time_range: {},
+      },
+    });
+    getJiraIssueDetails.mockResolvedValue({
+      data: [
+        { issue_id: "CIR-5" },
+        {
+          issue_id: "CIR-6",
+          issue_key: "CIR-6",
+          issue_title: "Odd link",
+          url: "javascript:alert(1)",
+        },
+      ],
+    });
+    render(<JiraReportTable jiraReportProps={mockJiraReportPropsDoneOnly} />);
+
+    fireEvent.click((await screen.findByText("Done")).closest("tr"));
+
+    expect(await screen.findByText("CIR-5")).toBeInTheDocument();
+    expect(screen.getByText("CIR-6")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("should handle API errors gracefully when fetching task details", async () => {

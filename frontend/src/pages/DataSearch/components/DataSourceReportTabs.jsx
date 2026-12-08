@@ -20,7 +20,7 @@ const IconChat = (props) => (
     />
   </svg>
 );
-const IconJira = (props) => (
+const IconTasks = (props) => (
   <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" {...props}>
     <path
       fill="currentColor"
@@ -127,7 +127,7 @@ const getReportTableProps = (sourceName, committedSearchParams) => {
         },
       };
     }
-    case DataSourceNames.JIRA: {
+    case DataSourceNames.TASKS: {
       const jiraConfig = selectedDataSources[sourceName];
       if (!jiraConfig?.length) return null;
       const today = formatLocalYmd(new Date());
@@ -203,11 +203,11 @@ export default function DataSourceReportTabs({ committedSearchParams }) {
         sourceName: DataSourceNames.CHAT,
       },
       {
-        id: "tab-jira",
-        label: DataSourceNames.JIRA,
-        icon: <IconJira />,
+        id: "tab-tasks",
+        label: DataSourceNames.TASKS,
+        icon: <IconTasks />,
         component: JiraReportTable,
-        sourceName: DataSourceNames.JIRA,
+        sourceName: DataSourceNames.TASKS,
       },
       {
         id: "tab-code",

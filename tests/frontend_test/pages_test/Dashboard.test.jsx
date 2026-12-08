@@ -144,9 +144,7 @@ describe("Dashboard", () => {
 
     await vi.waitFor(() => {
       expect(screen.getByTestId("card-Members")).toHaveTextContent("3"); // one per summary row
-      expect(screen.getByTestId("card-Jira-Tickets-(Done)")).toHaveTextContent(
-        "15",
-      ); // 5+2+8
+      expect(screen.getByTestId("card-Tasks-(Done)")).toHaveTextContent("15"); // 5+2+8
       expect(screen.getByTestId("card-Merged-PRs")).toHaveTextContent("35"); // 10+20+5
       expect(screen.getByTestId("card-Merged-LOC")).toHaveTextContent("350"); // 100+200+50
       expect(screen.getByTestId("card-Meeting-Hours")).toHaveTextContent("80"); // 50+20+10
@@ -224,7 +222,7 @@ describe("Dashboard", () => {
 
       const cards = [
         "Members",
-        "Jira-Tickets-(Done)",
+        "Tasks-(Done)",
         "Merged-PRs",
         "Merged-LOC",
         "Meeting-Hours",
