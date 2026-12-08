@@ -6,7 +6,6 @@ from backend.code_activity.github_counting import (
     count_weeks,
     open_pull_counts,
     pull_record,
-    recent_weeks,
     week_start,
 )
 from backend.common.github_client import Activity, Actor, PullActivity
@@ -124,13 +123,6 @@ class TestWeeks(unittest.TestCase):
             2026, 11, 9, 2, 0, tzinfo=timezone(timedelta(hours=8))
         )
         self.assertEqual(week_start(beijing_monday), W1)
-
-    def test_recent_weeks_ends_with_the_current_week(self):
-        weeks = recent_weeks(_at(11), 12)
-
-        self.assertEqual(len(weeks), 12)
-        self.assertEqual(max(weeks), W2)
-        self.assertEqual(min(weeks), W2 - timedelta(weeks=11))
 
 
 class TestCountWeeks(unittest.TestCase):

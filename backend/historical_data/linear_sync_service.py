@@ -1,14 +1,14 @@
 import asyncio
 from collections.abc import Callable, Iterable
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.common.activity_window import (
-    WINDOW_WEEKS,
     day_start,
     week_monday,
     window_start,
+    window_weeks,
 )
 from backend.common.linear_client import LinearIssue
 from backend.historical_data.linear_issues import LinearIssues
@@ -101,7 +101,8 @@ class LinearSyncService:
         if not self.is_configured:
             raise RuntimeError("No Linear app is configured in this environment.")
 
-        first_week = window_start(self.now().astimezone(timezone.utc).date())
+        today = self.now().astimezone(timezone.utc).date()
+        first_week = window_start(today)
         window_begins = day_start(first_week)
         first_run = not await self.issue_weekly_stats_repository.has_rows(
             session, LINEAR_SOURCE
@@ -125,7 +126,7 @@ class LinearSyncService:
         )
         projects = await asyncio.to_thread(self.linear_client.list_projects)
         rows = count_weeks(finished)
-        weeks = {first_week + timedelta(weeks=i) for i in range(WINDOW_WEEKS)}
+        weeks = window_weeks(today)
         weeks |= {row.week_start for row in rows}
         await self.issue_weekly_stats_repository.replace_weeks(
             session, LINEAR_SOURCE, weeks, rows

@@ -26,6 +26,12 @@ def window_start(today: date) -> date:
     return week_monday(today) - timedelta(weeks=WINDOW_WEEKS - 1)
 
 
+def window_weeks(today: date) -> set[date]:
+    """The Mondays of the window's weeks, this week's included."""
+    first = window_start(today)
+    return {first + timedelta(weeks=i) for i in range(WINDOW_WEEKS)}
+
+
 def day_start(day: date) -> datetime:
     """00:00 UTC on a day."""
     return datetime.combine(day, time.min, tzinfo=timezone.utc)

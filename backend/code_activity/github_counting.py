@@ -15,10 +15,11 @@ The rules match what Gerrit counted, since the two are shown added together:
 Bots never count: not as authors and not as reviewers.
 """
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 
 from pydantic import BaseModel, ConfigDict
 
+from backend.common.activity_window import week_monday
 from backend.common.github_client import Actor, PullActivity
 from backend.repository.code_weekly_stats_repository import CodeWeekCounts
 
@@ -89,14 +90,7 @@ def pull_record(repo: str, pull: PullActivity) -> PullRecord:
 
 def week_start(moment: datetime) -> date:
     """The Monday (UTC) of the week a moment falls in."""
-    day = moment.astimezone(timezone.utc).date()
-    return day - timedelta(days=day.weekday())
-
-
-def recent_weeks(now: datetime, count: int) -> set[date]:
-    """The Mondays of the ``count`` weeks ending with the one ``now`` is in."""
-    current = week_start(now)
-    return {current - timedelta(weeks=i) for i in range(count)}
+    return week_monday(moment.astimezone(timezone.utc).date())
 
 
 def count_weeks(

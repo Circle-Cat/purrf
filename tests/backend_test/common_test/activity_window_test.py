@@ -1,11 +1,12 @@
 import unittest
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from backend.common.activity_window import (
     ActivityRange,
     resolve_range,
     whole_weeks,
     window_start,
+    window_weeks,
 )
 
 UTC = timezone.utc
@@ -19,6 +20,15 @@ class TestActivityWindow(unittest.TestCase):
         self.assertEqual(window_start(TODAY), WINDOW_START)
         self.assertEqual(window_start(date(2026, 11, 30)), WINDOW_START)
         self.assertEqual(window_start(date(2026, 12, 7)), date(2026, 9, 21))
+
+    def test_window_weeks_are_the_twelve_mondays_ending_with_this_week(self):
+        weeks = window_weeks(TODAY)
+
+        self.assertEqual(len(weeks), 12)
+        self.assertEqual(min(weeks), WINDOW_START)
+        self.assertEqual(max(weeks), date(2026, 11, 30))
+        self.assertTrue(all(w.weekday() == 0 for w in weeks))
+        self.assertEqual(weeks, {WINDOW_START + timedelta(weeks=i) for i in range(12)})
 
     def test_range_starting_inside_the_window_is_exact(self):
         r = resolve_range(WINDOW_START, date(2026, 10, 1), TODAY)
