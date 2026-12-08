@@ -43,8 +43,8 @@ from backend.historical_data.google_calendar_sync_service import (
 )
 from backend.historical_data.gerrit_sync_service import GerritSyncService
 from backend.internal_activity_service.ldap_service import LdapService
-from backend.internal_activity_service.jira_analytics_service import (
-    JiraAnalyticsService,
+from backend.internal_activity_service.task_analytics_service import (
+    TaskAnalyticsService,
 )
 from backend.internal_activity_service.google_calendar_analytics_service import (
     GoogleCalendarAnalyticsService,
@@ -644,7 +644,7 @@ class AppDependencyBuilder:
                 retry_utils=self.retry_utils,
             )
         )
-        self.jira_analytics_service = JiraAnalyticsService(
+        self.task_analytics_service = TaskAnalyticsService(
             logger=self.logger,
             redis_client=self.redis_client,
             retry_utils=self.retry_utils,
@@ -688,7 +688,7 @@ class AppDependencyBuilder:
             microsoft_chat_analytics_service=self.microsoft_chat_analytics_service,
             google_calendar_analytics_service=self.google_calendar_analytics_service,
             google_chat_analytics_service=self.google_chat_analytics_service,
-            jira_analytics_service=self.jira_analytics_service,
+            task_analytics_service=self.task_analytics_service,
             code_activity_service=self.code_activity_service,
             date_time_util=self.date_time_util,
             user_emails_repository=self.user_emails_repository,
@@ -698,7 +698,7 @@ class AppDependencyBuilder:
             ldap_service=self.ldap_service,
             microsoft_chat_analytics_service=self.microsoft_chat_analytics_service,
             microsoft_meeting_chat_topic_cache_service=self.microsoft_meeting_chat_topic_cache_service,
-            jira_analytics_service=self.jira_analytics_service,
+            task_analytics_service=self.task_analytics_service,
             google_calendar_analytics_service=self.google_calendar_analytics_service,
             date_time_util=self.date_time_util,
             google_chat_analytics_service=self.google_chat_analytics_service,

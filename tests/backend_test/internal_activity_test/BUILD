@@ -68,13 +68,13 @@ py_test(
 )
 
 py_test(
-    name = "jira_analytics_service_test",
-    srcs = ["jira_analytics_service_test.py"],
+    name = "task_analytics_service_test",
+    srcs = ["task_analytics_service_test.py"],
     deps = [
         "//backend/common:exceptions",
         "//backend/common:linear_client",
         "//backend/internal_activity_service:activity_query_cache",
-        "//backend/internal_activity_service:jira_analytics_service",
+        "//backend/internal_activity_service:task_analytics_service",
         "//backend/repository:repositories",
     ],
 )

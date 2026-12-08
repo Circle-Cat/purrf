@@ -11,15 +11,15 @@ from backend.common.constants import (
 from backend.internal_activity_service.activity_query_cache import (
     ActivityQueryCache,
 )
-from backend.internal_activity_service.jira_analytics_service import (
-    JiraAnalyticsService,
+from backend.internal_activity_service.task_analytics_service import (
+    TaskAnalyticsService,
 )
 from datetime import date, datetime, timezone
 
 from backend.repository.issue_weekly_stats_repository import IssueTotals
 
 
-class TestJiraAnalyticsService(IsolatedAsyncioTestCase):
+class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
     def setUp(self):
         self.mock_logger = Mock()
         self.mock_redis = Mock()
@@ -50,7 +50,7 @@ class TestJiraAnalyticsService(IsolatedAsyncioTestCase):
             lambda pipeline: pipeline.execute()
         )
 
-        self.jira_service = JiraAnalyticsService(
+        self.jira_service = TaskAnalyticsService(
             logger=self.mock_logger,
             redis_client=self.mock_redis,
             date_time_util=self.mock_date_time_util,
@@ -176,7 +176,7 @@ class TestJiraAnalyticsService(IsolatedAsyncioTestCase):
         self.assertEqual(result["user1"]["done_story_points_total"], 8.0)
 
     @patch(
-        "backend.internal_activity_service.jira_analytics_service.JiraAnalyticsService.get_all_jira_projects",
+        "backend.internal_activity_service.task_analytics_service.TaskAnalyticsService.get_all_jira_projects",
         return_value={"proj1": "Project 1"},
     )
     async def test_get_issues_summary_with_defaults(self, mock_get_projects):
@@ -664,7 +664,7 @@ class TestJiraAnalyticsService(IsolatedAsyncioTestCase):
         )
 
     @patch(
-        "backend.internal_activity_service.jira_analytics_service.JiraAnalyticsService.get_all_jira_projects",
+        "backend.internal_activity_service.task_analytics_service.TaskAnalyticsService.get_all_jira_projects",
         return_value={"proj1": "Project 1"},
     )
     async def test_range_before_the_window_with_no_projects_reads_every_project(
@@ -719,7 +719,7 @@ class TestJiraAnalyticsService(IsolatedAsyncioTestCase):
     }
 
     @patch(
-        "backend.internal_activity_service.jira_analytics_service.JiraAnalyticsService.get_all_jira_projects",
+        "backend.internal_activity_service.task_analytics_service.TaskAnalyticsService.get_all_jira_projects",
         return_value={"proj1": "Project 1"},
     )
     async def test_linear_issues_finished_inside_the_window_are_listed_and_counted(
@@ -771,7 +771,7 @@ class TestJiraAnalyticsService(IsolatedAsyncioTestCase):
         self.assertEqual(result["user1"]["in_progress_count"], 0)
 
     @patch(
-        "backend.internal_activity_service.jira_analytics_service.JiraAnalyticsService.get_all_jira_projects",
+        "backend.internal_activity_service.task_analytics_service.TaskAnalyticsService.get_all_jira_projects",
         return_value={"proj1": "Project 1"},
     )
     async def test_linear_open_issues_are_listed_and_counted(self, _):
@@ -810,7 +810,7 @@ class TestJiraAnalyticsService(IsolatedAsyncioTestCase):
         self.mock_linear.done_issues.assert_not_called()
 
     @patch(
-        "backend.internal_activity_service.jira_analytics_service.JiraAnalyticsService.get_all_jira_projects",
+        "backend.internal_activity_service.task_analytics_service.TaskAnalyticsService.get_all_jira_projects",
         return_value={"proj1": "Project 1"},
     )
     async def test_a_status_not_asked_for_lists_no_linear_issues(self, _):
@@ -876,7 +876,7 @@ class TestJiraAnalyticsService(IsolatedAsyncioTestCase):
         self.assertEqual(result["user1"]["done_count"], 1)
 
     @patch(
-        "backend.internal_activity_service.jira_analytics_service.JiraAnalyticsService.get_all_jira_projects",
+        "backend.internal_activity_service.task_analytics_service.TaskAnalyticsService.get_all_jira_projects",
         return_value={"proj1": "Project 1"},
     )
     async def test_whole_weeks_still_list_linear_open_issues(self, _):
@@ -989,7 +989,7 @@ class TestJiraAnalyticsService(IsolatedAsyncioTestCase):
         self.assertEqual(result["user1"]["done_count"], 9)
 
     @patch(
-        "backend.internal_activity_service.jira_analytics_service.JiraAnalyticsService.get_all_jira_projects",
+        "backend.internal_activity_service.task_analytics_service.TaskAnalyticsService.get_all_jira_projects",
         return_value={"proj1": "Project 1"},
     )
     async def test_whole_weeks_count_from_the_totals_but_list_linear_still_held(
