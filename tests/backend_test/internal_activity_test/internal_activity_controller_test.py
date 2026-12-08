@@ -14,6 +14,9 @@ from backend.common.api_endpoints import (
     JIRA_PROJECTS_ENDPOINT,
     JIRA_BRIEF_ENDPOINT,
     JIRA_DETAIL_BATCH_ENDPOINT,
+    TASK_PROJECTS_ENDPOINT,
+    TASK_BRIEF_ENDPOINT,
+    TASK_DETAIL_BATCH_ENDPOINT,
     GOOGLE_CALENDAR_LIST_ENDPOINT,
     GOOGLE_CALENDAR_EVENTS_ENDPOINT,
     GOOGLE_CHAT_COUNT_ENDPOINT,
@@ -157,43 +160,44 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.microsoft_meeting_chat_topic_cache_service.get_microsoft_chat_topics.assert_called_once()
 
-    # Jira API tests
+    # Task API tests, at the /tasks paths and their old /jira ones
 
     def test_get_task_projects_api(self):
-        """Test JIRA_PROJECTS_ENDPOINT (GET): Jira and Linear projects."""
-        self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
-        self.task_analytics_service.get_task_projects.return_value = {"1": "P"}
-        response = self.client.get(JIRA_PROJECTS_ENDPOINT, headers=self.headers)
+        """Test TASK_PROJECTS_ENDPOINT (GET): Jira and Linear projects."""
+        for path in (TASK_PROJECTS_ENDPOINT, JIRA_PROJECTS_ENDPOINT):
+            with self.subTest(path=path):
+                self.task_analytics_service.reset_mock()
+                self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
+                self.task_analytics_service.get_task_projects.return_value = {"1": "P"}
+                response = self.client.get(path, headers=self.headers)
 
-        self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.assertEqual(response.json()["data"], {"1": "P"})
-        self.task_analytics_service.get_task_projects.assert_called_once()
+                self.assertEqual(response.status_code, HTTPStatus.OK)
+                self.assertEqual(response.json()["data"], {"1": "P"})
+                self.task_analytics_service.get_task_projects.assert_called_once()
 
-    def test_get_jira_brief(self):
-        """Test JIRA_BRIEF_ENDPOINT (POST)."""
-        self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
-        payload = {"statusList": ["done"], "startDate": "2023-01-01"}
-        response = self.client.post(
-            JIRA_BRIEF_ENDPOINT,
-            json=payload,
-            headers=self.headers,
-        )
+    def test_get_task_brief(self):
+        """Test TASK_BRIEF_ENDPOINT (POST)."""
+        for path in (TASK_BRIEF_ENDPOINT, JIRA_BRIEF_ENDPOINT):
+            with self.subTest(path=path):
+                self.task_analytics_service.reset_mock()
+                self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
+                payload = {"statusList": ["done"], "startDate": "2023-01-01"}
+                response = self.client.post(path, json=payload, headers=self.headers)
 
-        self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.task_analytics_service.get_issues_summary.assert_awaited_once()
+                self.assertEqual(response.status_code, HTTPStatus.OK)
+                self.task_analytics_service.get_issues_summary.assert_awaited_once()
 
-    def test_get_issue_detail_batch(self):
-        """Test JIRA_DETAIL_BATCH_ENDPOINT (POST)."""
-        self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
-        payload = {"issueIds": ["ISSUE-1"]}
-        response = self.client.post(
-            JIRA_DETAIL_BATCH_ENDPOINT,
-            json=payload,
-            headers=self.headers,
-        )
+    def test_get_task_detail_batch(self):
+        """Test TASK_DETAIL_BATCH_ENDPOINT (POST)."""
+        for path in (TASK_DETAIL_BATCH_ENDPOINT, JIRA_DETAIL_BATCH_ENDPOINT):
+            with self.subTest(path=path):
+                self.task_analytics_service.reset_mock()
+                self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
+                payload = {"issueIds": ["ISSUE-1"]}
+                response = self.client.post(path, json=payload, headers=self.headers)
 
-        self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.task_analytics_service.process_get_issue_detail_batch.assert_called_once()
+                self.assertEqual(response.status_code, HTTPStatus.OK)
+                self.task_analytics_service.process_get_issue_detail_batch.assert_called_once()
 
     # Google Calendar API tests
 
@@ -368,7 +372,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         """Verify that non-admin users are forbidden from accessing admin endpoints."""
         self._set_auth([])
 
-        response = self.client.get(JIRA_PROJECTS_ENDPOINT, headers=self.headers)
+        response = self.client.get(TASK_PROJECTS_ENDPOINT, headers=self.headers)
 
         self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN)
         self.task_analytics_service.get_task_projects.assert_not_called()

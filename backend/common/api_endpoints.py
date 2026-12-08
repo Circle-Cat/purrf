@@ -44,6 +44,10 @@ MICROSOFT_LDAPS_ENDPOINT = "/microsoft/{status}/ldaps"
 MICROSOFT_CHAT_COUNT_ENDPOINT = "/microsoft/chat/count"
 MICROSOFT_CHAT_TOPICS_ENDPOINT = "/microsoft/chat/topics"
 
+TASK_PROJECTS_ENDPOINT = "/tasks/projects"
+TASK_BRIEF_ENDPOINT = "/tasks/brief"
+TASK_DETAIL_BATCH_ENDPOINT = "/tasks/detail/batch"
+# The same reads at their old paths, until the frontend calls the ones above.
 JIRA_PROJECTS_ENDPOINT = "/jira/projects"
 JIRA_BRIEF_ENDPOINT = "/jira/brief"
 JIRA_DETAIL_BATCH_ENDPOINT = "/jira/detail/batch"
