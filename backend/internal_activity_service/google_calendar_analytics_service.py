@@ -292,7 +292,8 @@ class GoogleCalendarAnalyticsService:
         ``backend.common.activity_window``) is counted to the day from the
         attendance Redis keeps. Any other range reads the weekly totals:
         every whole week it touches. Until the totals have been written once,
-        those weeks are counted from Redis instead, which still holds them.
+        those weeks are counted from Redis instead, which holds them until
+        their first trim.
 
         Args:
             ldaps: Whose meeting hours to add up.

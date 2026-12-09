@@ -31,9 +31,10 @@ class FakeRedis:
         keys = [*self.values, *self.hashes, *self.zsets, *self.sets]
         return [k for k in keys if fnmatch.fnmatchcase(k, match)]
 
-    def delete(self, key):
-        for store in (self.values, self.hashes, self.zsets, self.sets):
-            store.pop(key, None)
+    def delete(self, *keys):
+        for key in keys:
+            for store in (self.values, self.hashes, self.zsets, self.sets):
+                store.pop(key, None)
 
     def hset(self, key, mapping):
         self.hashes.setdefault(key, {}).update({k: str(v) for k, v in mapping.items()})
@@ -52,6 +53,13 @@ class FakeRedis:
     def zadd(self, key, mapping):
         self.zsets.setdefault(key, {}).update(mapping)
 
+    def zrem(self, key, *members):
+        zset = self.zsets.get(key, {})
+        for member in members:
+            zset.pop(member, None)
+        if key in self.zsets and not zset:
+            del self.zsets[key]
+
     def hget(self, key, field):
         return self.hashes.get(key, {}).get(field)
 
@@ -64,6 +72,12 @@ class FakeRedis:
             )
             if low <= score <= high
         ]
+        return members if withscores else [m for m, _ in members]
+
+    def zrange(self, key, start, end, withscores=False):
+        ordered = sorted(self.zsets.get(key, {}).items(), key=lambda kv: (kv[1], kv[0]))
+        stop = None if end == -1 else end + 1
+        members = [(m, float(score)) for m, score in ordered[start:stop]]
         return members if withscores else [m for m, _ in members]
 
     def sadd(self, key, *members):
