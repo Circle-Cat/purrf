@@ -61,6 +61,7 @@ class HistoricalController:
         employment_sync_service,
         activity_query_cache,
         jira_weekly_counter,
+        meeting_weekly_counter,
         database,
     ):
         """
@@ -81,6 +82,8 @@ class HistoricalController:
                 the sync fails, since it may have written part of its data.
             jira_weekly_counter: JiraWeeklyCounter, run after each Jira issue
                 sync to rewrite the weekly totals.
+            meeting_weekly_counter: MeetingWeeklyCounter, run after each
+                calendar pull to rewrite the weekly meeting totals.
             database: Database, for the session the weekly totals are
                 written in.
         """
@@ -95,6 +98,7 @@ class HistoricalController:
         self.employment_sync_service = employment_sync_service
         self.activity_query_cache = activity_query_cache
         self.jira_weekly_counter = jira_weekly_counter
+        self.meeting_weekly_counter = meeting_weekly_counter
         self.database = database
 
         self.router = APIRouter(tags=["history"])
@@ -175,6 +179,11 @@ class HistoricalController:
         """Rewrite the Jira weekly totals from what the sync just stored."""
         async with self.database.session() as session:
             return await self.jira_weekly_counter.recount(session)
+
+    async def _recount_meeting_weeks(self) -> dict:
+        """Rewrite the weekly meeting totals from what the pull just stored."""
+        async with self.database.session() as session:
+            return await self.meeting_weekly_counter.recount(session)
 
     async def sync_google_chat_history_messages(self):
         """API endpoint to trigger the fetching of messages for all SPACE type Google chat spaces."""
@@ -301,11 +310,12 @@ class HistoricalController:
                 time_min,
                 time_max,
             )
+            weekly = await self._recount_meeting_weeks()
 
         return api_response(
             success=True,
             message=f"Google Calendar history pulled and cached from {time_min} to {time_max}.",
-            data=None,
+            data={"weekly_counts": weekly},
             status_code=HTTPStatus.OK,
         )
 

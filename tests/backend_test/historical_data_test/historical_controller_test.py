@@ -61,6 +61,11 @@ class TestHistoricalController(unittest.TestCase):
         self.mock_jira_weekly_counter.recount = AsyncMock(
             return_value=self.weekly_report
         )
+        self.mock_meeting_weekly_counter = MagicMock()
+        self.meeting_report = {"weeks": 12, "rows": 30, "first_run": False}
+        self.mock_meeting_weekly_counter.recount = AsyncMock(
+            return_value=self.meeting_report
+        )
         self.mock_session = MagicMock()
         self.mock_database = MagicMock()
 
@@ -83,6 +88,7 @@ class TestHistoricalController(unittest.TestCase):
             employment_sync_service=self.mock_employment_sync_service,
             activity_query_cache=self.mock_activity_query_cache,
             jira_weekly_counter=self.mock_jira_weekly_counter,
+            meeting_weekly_counter=self.mock_meeting_weekly_counter,
             database=self.mock_database,
         )
 
@@ -246,6 +252,48 @@ class TestHistoricalController(unittest.TestCase):
         self.mock_google_calendar_service.pull_calendar_history.assert_called_once_with(
             "ts1", "ts2"
         )
+
+    def test_pull_calendar_history_recounts_the_weeks(self):
+        self._set_authenticated_user()
+        self.mock_datetime_utils.resolve_start_end_timestamps.return_value = (
+            "ts1",
+            "ts2",
+        )
+        order = []
+        self.mock_google_calendar_service.pull_calendar_history.side_effect = (
+            lambda *_: order.append("pull")
+        )
+        self.mock_meeting_weekly_counter.recount.side_effect = (
+            lambda session: order.append("recount") or self.meeting_report
+        )
+
+        response = self.client.post(
+            GOOGLE_CALENDAR_PULL_HISTORY_ENDPOINT, json={}, headers=self.headers
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(order, ["pull", "recount"])
+        self.mock_meeting_weekly_counter.recount.assert_awaited_once_with(
+            self.mock_session
+        )
+        self.assertEqual(response.json()["data"]["weekly_counts"], self.meeting_report)
+
+    def test_failed_calendar_pull_does_not_recount(self):
+        self._set_authenticated_user()
+        self.mock_datetime_utils.resolve_start_end_timestamps.return_value = (
+            "ts1",
+            "ts2",
+        )
+        self.mock_google_calendar_service.pull_calendar_history.side_effect = (
+            RuntimeError("Calendar unreachable")
+        )
+
+        with self.assertRaises(RuntimeError):
+            self.client.post(
+                GOOGLE_CALENDAR_PULL_HISTORY_ENDPOINT, json={}, headers=self.headers
+            )
+
+        self.mock_meeting_weekly_counter.recount.assert_not_awaited()
 
     def test_backfill_gerrit_changes_with_list_body(self):
         """Test Gerrit backfill endpoint with list parameter in request body."""

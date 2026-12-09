@@ -63,6 +63,10 @@ from backend.historical_data.microsoft_chat_history_sync_service import (
 )
 from backend.historical_data.jira_history_sync_service import JiraHistorySyncService
 from backend.historical_data.jira_weekly_counter import JiraWeeklyCounter
+from backend.historical_data.meeting_weekly_counter import MeetingWeeklyCounter
+from backend.repository.meeting_weekly_stats_repository import (
+    MeetingWeeklyStatsRepository,
+)
 from backend.repository.issue_weekly_stats_repository import (
     IssueWeeklyStatsRepository,
 )
@@ -595,6 +599,11 @@ class AppDependencyBuilder:
             issue_weekly_stats_repository=self.issue_weekly_stats_repository,
             date_time_util=self.date_time_util,
         )
+        self.meeting_weekly_counter = MeetingWeeklyCounter(
+            logger=self.logger,
+            redis_client=self.redis_client,
+            meeting_weekly_stats_repository=MeetingWeeklyStatsRepository(),
+        )
         self.ldap_service = LdapService(
             logger=self.logger,
             redis_client=self.redis_client,
@@ -632,6 +641,7 @@ class AppDependencyBuilder:
             employment_sync_service=self.employment_sync_service,
             activity_query_cache=self.activity_query_cache,
             jira_weekly_counter=self.jira_weekly_counter,
+            meeting_weekly_counter=self.meeting_weekly_counter,
             database=self.database,
         )
         self.microsoft_chat_analytics_service = MicrosoftChatAnalyticsService(
