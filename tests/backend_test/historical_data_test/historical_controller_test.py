@@ -1,7 +1,6 @@
 import asyncio
 import os
 import unittest
-from datetime import date
 from contextlib import asynccontextmanager
 from unittest.mock import MagicMock, AsyncMock, patch
 from fastapi import FastAPI, Request
@@ -265,7 +264,7 @@ class TestHistoricalController(unittest.TestCase):
             lambda *_: order.append("pull")
         )
         self.mock_meeting_weekly_counter.recount.side_effect = (
-            lambda session, pulled_from: order.append("recount") or self.meeting_report
+            lambda session: order.append("recount") or self.meeting_report
         )
 
         response = self.client.post(
@@ -274,10 +273,8 @@ class TestHistoricalController(unittest.TestCase):
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.assertEqual(order, ["pull", "recount"])
-        # From the first day pulled, so a backfill's earlier weeks are
-        # written again too.
         self.mock_meeting_weekly_counter.recount.assert_awaited_once_with(
-            self.mock_session, date(2026, 6, 13)
+            self.mock_session
         )
         self.assertEqual(response.json()["data"]["weekly_counts"], self.meeting_report)
 
