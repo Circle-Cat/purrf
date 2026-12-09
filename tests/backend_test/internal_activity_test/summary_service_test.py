@@ -16,6 +16,7 @@ SEPT_WEEKS = {"code_week_start": "2025-08-25", "code_week_end": "2025-10-05"}
 
 class TestSummaryService(IsolatedAsyncioTestCase):
     def setUp(self):
+        self.session = Mock()
         self.mock_ldap_service = Mock()
         self.mock_ldap_service.get_directory_ldaps.return_value = None
         self.mock_ms_chat_service = Mock()
@@ -78,6 +79,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         }
 
         result = await self.service.get_summary(
+            session=self.session,
             start_date="2025-09-01",
             end_date="2025-09-30",
             groups_list=["interns"],
@@ -111,16 +113,19 @@ class TestSummaryService(IsolatedAsyncioTestCase):
 
         # The range as timestamps; the service decides Redis or weekly rows.
         self.mock_calendar_service.meeting_hours_by_ldap.assert_awaited_once_with(
-            [ldap_user], SEPT_START, SEPT_END
+            self.session, [ldap_user], SEPT_START, SEPT_END
         )
         # Gerrit and GitHub come together from code_weekly_stats now.
         self.mock_code_service.totals_by_ldap.assert_awaited_once_with(
-            [ldap_user], "2025-09-01", "2025-09-30"
+            self.session, [ldap_user], "2025-09-01", "2025-09-30"
         )
         self.mock_code_service.covered_days.assert_called_once_with(
             "2025-09-01", "2025-09-30"
         )
         self.mock_jira_service.get_issues_summary.assert_awaited_once()
+        self.assertIs(
+            self.mock_jira_service.get_issues_summary.await_args.args[0], self.session
+        )
 
     async def test_get_summary_multiple_users(self):
         self.mock_ldap_service.get_ldaps_by_status_and_group.return_value = {
@@ -157,6 +162,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         }
 
         result = await self.service.get_summary(
+            session=self.session,
             start_date="2025-09-01",
             end_date="2025-09-30",
             groups_list=["interns", "employees"],
@@ -194,6 +200,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         )
 
         result = await self.service.get_summary(
+            session=self.session,
             start_date="2025-09-01",
             end_date="2025-09-30",
             groups_list=["interns"],
@@ -219,6 +226,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         self.mock_jira_service.get_issues_summary.return_value = {}
 
         result = await self.service.get_summary(
+            session=self.session,
             start_date="start",
             end_date="end",
             groups_list=["interns"],
@@ -254,11 +262,11 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         self._stub_empty_analytics()
 
         first = await self.service._search_summary_data(
-            ["alice", "bob"], "2025-09-01", "2025-09-30"
+            self.session, ["alice", "bob"], "2025-09-01", "2025-09-30"
         )
         first[0]["chat_count"] = 999
         second = await self.service._search_summary_data(
-            ["alice", "bob"], "2025-09-01", "2025-09-30"
+            self.session, ["alice", "bob"], "2025-09-01", "2025-09-30"
         )
 
         self.assertEqual(second[0]["chat_count"], 1)
@@ -267,8 +275,12 @@ class TestSummaryService(IsolatedAsyncioTestCase):
     async def test_search_summary_data_keeps_rows_in_the_order_asked(self):
         self._stub_empty_analytics()
 
-        await self.service._search_summary_data(["alice", "bob"], None, None)
-        second = await self.service._search_summary_data(["bob", "alice"], None, None)
+        await self.service._search_summary_data(
+            self.session, ["alice", "bob"], None, None
+        )
+        second = await self.service._search_summary_data(
+            self.session, ["bob", "alice"], None, None
+        )
 
         self.assertEqual([row["ldap"] for row in second], ["bob", "alice"])
 
@@ -280,8 +292,12 @@ class TestSummaryService(IsolatedAsyncioTestCase):
             (SEPT_START, october_end),
         ]
 
-        await self.service._search_summary_data(["alice"], "2025-09-01", "2025-09-30")
-        await self.service._search_summary_data(["alice"], "2025-09-01", "2025-10-31")
+        await self.service._search_summary_data(
+            self.session, ["alice"], "2025-09-01", "2025-09-30"
+        )
+        await self.service._search_summary_data(
+            self.session, ["alice"], "2025-09-01", "2025-10-31"
+        )
 
         self.assertEqual(
             self.mock_ms_chat_service.count_microsoft_chat_messages_in_date_range.call_count,
@@ -346,7 +362,8 @@ class TestGetMySummary(IsolatedAsyncioTestCase):
 
         await self._get(user)
 
-        self.assertEqual(self.service._search_summary_data.call_args.args[0], ["alice"])
+        self.assertIs(self.service._search_summary_data.call_args.args[0], self.session)
+        self.assertEqual(self.service._search_summary_data.call_args.args[1], ["alice"])
 
     async def test_reads_the_ldap_off_the_confirmed_company_address(self):
         # Signed in with a personal address; the company address on the same
@@ -376,7 +393,7 @@ class TestGetMySummary(IsolatedAsyncioTestCase):
             self.session, 7
         )
         self.service._search_summary_data.assert_called_once_with(
-            ["alice"], "2025-09-01", "2025-09-30"
+            self.session, ["alice"], "2025-09-01", "2025-09-30"
         )
         self.assertEqual(result.ldap, "alice")
         self.assertEqual(result.chat_count, 10)

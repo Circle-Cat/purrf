@@ -46,7 +46,7 @@ class SummaryService:
         self.activity_query_cache = activity_query_cache
 
     async def _search_summary_data(
-        self, ldaps: list[str], start_date, end_date
+        self, session, ldaps: list[str], start_date, end_date
     ) -> list:
         """Private method to fetch summary data for given LDAPs.
 
@@ -63,12 +63,13 @@ class SummaryService:
             start_date, end_date
         )
         code_totals = await self.code_activity_service.totals_by_ldap(
-            ldaps, start_date, end_date
+            session, ldaps, start_date, end_date
         )
         week_start, week_end = self.code_activity_service.covered_days(
             start_date, end_date
         )
         task_summary = await self.task_analytics_service.get_issues_summary(
+            session,
             status_list=[TaskStatus.DONE],
             ldaps=ldaps,
             project_ids=None,
@@ -77,7 +78,7 @@ class SummaryService:
         )
         meeting_hours = (
             await self.google_calendar_analytics_service.meeting_hours_by_ldap(
-                ldaps, start_dt, end_dt
+                session, ldaps, start_dt, end_dt
             )
         )
         rows = self.activity_query_cache.get_or_compute(
@@ -179,10 +180,15 @@ class SummaryService:
             code_week_end=summary_dict.get("code_week_end"),
         )
 
-    async def get_summary(self, start_date, end_date, groups_list, include_terminated):
+    async def get_summary(
+        self, session, start_date, end_date, groups_list, include_terminated
+    ):
         """
         Get summary data for a list of groups, optionally including terminated users.
         Delegates actual data aggregation to _search_summary_data.
+
+        Args:
+            session (AsyncSession): The active async database session.
         """
         status = (
             MicrosoftAccountStatus.ALL
@@ -201,7 +207,9 @@ class SummaryService:
                 user_ldaps.extend(status_data.keys())
 
         # Call private method to aggregate summary data
-        return await self._search_summary_data(user_ldaps, start_date, end_date)
+        return await self._search_summary_data(
+            session, user_ldaps, start_date, end_date
+        )
 
     async def get_my_summary(
         self, session, user: UserContextDto, start_date=None, end_date=None
@@ -239,7 +247,7 @@ class SummaryService:
                 "The activity summary needs a confirmed CircleCat address on the account."
             )
 
-        data = await self._search_summary_data([ldap], start_date, end_date)
+        data = await self._search_summary_data(session, [ldap], start_date, end_date)
 
         if not data:
             return ActivitySummaryDto(ldap=ldap)
