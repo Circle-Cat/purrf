@@ -17,6 +17,7 @@ from backend.common.environment_constants import (
     GMAIL_WATCH_TOPIC,
     MENTORSHIP_CALENDAR_ID,
     INTERVIEW_CALENDAR_ID,
+    ACTIVITY_CALENDAR_IDS,
     NOTIFICATION_TOPIC,
     USER_EMAIL,
     EXPECTED_TEAMS_CHATS,
@@ -258,6 +259,7 @@ class TestAppDependencyBuilder(TestCase):
             # forgetting to pass the id is a TypeError right here.
             MENTORSHIP_CALENDAR_ID: "cal-mentorship",
             INTERVIEW_CALENDAR_ID: "cal-interview",
+            ACTIVITY_CALENDAR_IDS: "c_one@group.calendar.google.com, c_two@group.calendar.google.com,",
             NOTIFICATION_TOPIC: "projects/test-project/topics/notifications",
             USER_EMAIL: "purrf@circlecat.org",
             EXPECTED_TEAMS_CHATS: "19:a@thread.v2, 19:b@thread.v2,",
@@ -386,6 +388,10 @@ class TestAppDependencyBuilder(TestCase):
             retry_utils=mock_retry_utils_instance,
             google_service=mock_google_service.return_value,
             bot_account_email="purrf@circlecat.org",
+            activity_calendar_ids=[
+                "c_one@group.calendar.google.com",
+                "c_two@group.calendar.google.com",
+            ],
         )
         mock_gerrit_sync_service_cls.assert_called_once_with(
             logger=mock_logger,
