@@ -56,3 +56,8 @@ suspendCronjobs:
   # test needs a week's accrual or a year's close.
   - leave-weekly-accrual
   - leave-annual-close
+# No health probes here: a few seconds of 502 while a deploy rolls, and a
+# hung pod waiting for a manual restart, are fine outside prod, and the probe
+# hits every few seconds only crowd the logs.
+livenessProbe: null
+readinessProbe: null
