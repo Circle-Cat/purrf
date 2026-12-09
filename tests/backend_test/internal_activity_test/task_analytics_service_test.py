@@ -299,11 +299,13 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
                     "issue_id": "issue-1",
                     "summary": "First issue",
                     "status": "Done",
+                    "url": None,
                 },
                 {
                     "issue_id": "issue-2",
                     "summary": "Second issue",
                     "status": "In Progress",
+                    "url": None,
                 },
             ],
         )
@@ -410,6 +412,25 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         self.mock_redis.pipeline.assert_not_called()
         self.assertEqual(result[0]["issue_key"], "CIR-1")
 
+    def test_process_get_issue_detail_batch_links_jira_issues_by_key(self):
+        """A Jira issue links to its page on Jira by its key, not its numeric id."""
+        mock_pipeline = MagicMock()
+        self.mock_redis.pipeline.return_value = mock_pipeline
+        mock_pipeline.execute.return_value = [
+            {"issue_key": "PUR-12", "issue_title": "Wire the sync"},
+            {"issue_key": "OPS-345", "issue_title": "Rotate the keys"},
+        ]
+
+        result = self.jira_service.process_get_issue_detail_batch(["20012", "30345"])
+
+        self.assertEqual(
+            [r["url"] for r in result],
+            [
+                "https://jira.circlecat.org/browse/PUR-12",
+                "https://jira.circlecat.org/browse/OPS-345",
+            ],
+        )
+
     def test_process_get_issue_detail_batch_with_missing_details(self):
         """Test batch fetch where some issue details are missing."""
         issue_ids = ["issue-1", "issue-2", "issue-3"]
@@ -433,18 +454,21 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
                     "summary": "First issue",
                     "story_point": "5",
                     "status": None,
+                    "url": None,
                 },
                 {
                     "issue_id": "issue-2",
                     "summary": None,
                     "story_point": None,
                     "status": None,
+                    "url": None,
                 },
                 {
                     "issue_id": "issue-3",
                     "summary": "Third issue",
                     "story_point": None,
                     "status": "To Do",
+                    "url": None,
                 },
             ],
         )
@@ -563,7 +587,10 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
 
         self.assertEqual(
             second,
-            [{"issue_id": "1", "title": "A"}, {"issue_id": "2", "title": "B"}],
+            [
+                {"issue_id": "1", "title": "A", "url": None},
+                {"issue_id": "2", "title": "B", "url": None},
+            ],
         )
         mock_pipeline.execute.assert_called_once()
 
