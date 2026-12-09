@@ -66,9 +66,6 @@ class TestSummaryService(IsolatedAsyncioTestCase):
             "result": {ldap_user: {"space1": 3, "space2": 2}}
         }
 
-        self.mock_calendar_service.get_all_calendars.return_value = [
-            {"id": "cal1", "name": "Calendar 1"}
-        ]
         self.mock_calendar_service.meeting_hours_by_ldap.return_value = {ldap_user: 4.5}
 
         self.mock_code_service.totals_by_ldap.return_value = {
@@ -144,9 +141,6 @@ class TestSummaryService(IsolatedAsyncioTestCase):
             "result": {"alice": {"space1": 3}, "bob": {"space2": 2, "space3": 1}}
         }
 
-        self.mock_calendar_service.get_all_calendars.return_value = [
-            {"id": "cal1", "name": "Calendar 1"}
-        ]
         self.mock_calendar_service.meeting_hours_by_ldap.return_value = {
             "alice": 4.5,
             "bob": 6,
@@ -194,7 +188,6 @@ class TestSummaryService(IsolatedAsyncioTestCase):
 
     async def test_get_summary_no_users(self):
         self.mock_ldap_service.get_ldaps_by_status_and_group.return_value = {}
-        self.mock_calendar_service.get_all_calendars.return_value = []
         self.mock_date_time_util.get_start_end_timestamps.return_value = (
             SEPT_START,
             SEPT_END,
@@ -222,7 +215,6 @@ class TestSummaryService(IsolatedAsyncioTestCase):
             "result": {}
         }
         self.mock_google_chat_service.count_messages.return_value = {"result": {}}
-        self.mock_calendar_service.get_all_calendars.return_value = [{"id": "cal1"}]
         self.mock_calendar_service.meeting_hours_by_ldap.return_value = {}
         self.mock_jira_service.get_issues_summary.return_value = {}
 
@@ -255,7 +247,6 @@ class TestSummaryService(IsolatedAsyncioTestCase):
             "result": {"alice": 1, "bob": 2}
         }
         self.mock_google_chat_service.count_messages.return_value = {"result": {}}
-        self.mock_calendar_service.get_all_calendars.return_value = []
         self.mock_calendar_service.meeting_hours_by_ldap.return_value = {}
         self.mock_jira_service.get_issues_summary.return_value = {}
 

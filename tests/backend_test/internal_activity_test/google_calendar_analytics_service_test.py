@@ -496,6 +496,7 @@ class TestMeetingHoursByLdap(IsolatedAsyncioTestCase):
 
         database.session = session
         self.repo = Mock()
+        self.repo.has_rows = AsyncMock(return_value=True)
         self.repo.totals_by_ldap = AsyncMock(return_value={})
         self.service = GoogleCalendarAnalyticsService(
             logger=Mock(),
@@ -562,6 +563,42 @@ class TestMeetingHoursByLdap(IsolatedAsyncioTestCase):
             ["personal", "c_volunteer@group.calendar.google.com"],
         )
         from_redis.assert_not_called()
+
+    async def test_weeks_before_the_window_come_from_redis_until_first_counted(self):
+        """Between deploy and the first recount the table is empty; Redis
+        still holds those weeks, so they are counted there, still whole."""
+        self.repo.has_rows.return_value = False
+        start = datetime(2026, 9, 13, tzinfo=timezone.utc)
+        end = datetime(2026, 10, 1, 23, 59, 59, tzinfo=timezone.utc)
+        with patch.object(
+            self.service, "get_meeting_hours_for_user", return_value={"alice": 1.5}
+        ) as from_redis:
+            hours = await self.service.meeting_hours_by_ldap(["alice"], start, end)
+
+        self.assertEqual(hours, {"alice": 1.5})
+        kwargs = from_redis.call_args.kwargs
+        self.assertEqual(
+            kwargs["start_date"], datetime(2026, 9, 7, tzinfo=timezone.utc)
+        )
+        self.assertEqual(kwargs["end_date"].date(), date(2026, 10, 4))
+        self.assertEqual(
+            kwargs["calendar_ids"],
+            ["personal", "c_volunteer@group.calendar.google.com"],
+        )
+        self.repo.totals_by_ldap.assert_not_awaited()
+
+    async def test_no_ldaps_reads_nothing(self):
+        """An empty list must not turn into every active user on the way down."""
+        with patch.object(self.service, "get_meeting_hours_for_user") as from_redis:
+            hours = await self.service.meeting_hours_by_ldap(
+                [],
+                datetime(2026, 9, 14, tzinfo=timezone.utc),
+                datetime(2026, 9, 20, tzinfo=timezone.utc),
+            )
+
+        self.assertEqual(hours, {})
+        from_redis.assert_not_called()
+        self.repo.totals_by_ldap.assert_not_awaited()
 
 
 if __name__ == "__main__":

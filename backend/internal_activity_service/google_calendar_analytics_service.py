@@ -291,7 +291,8 @@ class GoogleCalendarAnalyticsService:
         A range that starts inside the activity window (see
         ``backend.common.activity_window``) is counted to the day from the
         attendance Redis keeps. Any other range reads the weekly totals:
-        every whole week it touches.
+        every whole week it touches. Until the totals have been written once,
+        those weeks are counted from Redis instead, which still holds them.
 
         Args:
             ldaps: Whose meeting hours to add up.
@@ -302,6 +303,8 @@ class GoogleCalendarAnalyticsService:
             dict[str, float]: Hours per ldap, rounded to 2 places; 0.0 for
             those with no meetings.
         """
+        if not ldaps:
+            return {}
         calendar_ids = [c["id"] for c in self.get_all_calendars()]
         covered = resolve_range(start_dt.date(), end_dt.date(), self.today())
         if covered.exact:
@@ -312,8 +315,20 @@ class GoogleCalendarAnalyticsService:
                 end_date=end_dt,
             )
         async with self.database.session() as session:
-            totals = await self.meeting_weekly_stats_repository.totals_by_ldap(
-                session, ldaps, covered.first_week, covered.last_week, calendar_ids
+            counted = await self.meeting_weekly_stats_repository.has_rows(session)
+            totals = (
+                await self.meeting_weekly_stats_repository.totals_by_ldap(
+                    session, ldaps, covered.first_week, covered.last_week, calendar_ids
+                )
+                if counted
+                else None
+            )
+        if totals is None:
+            return self.get_meeting_hours_for_user(
+                calendar_ids=calendar_ids,
+                ldap_list=ldaps,
+                start_date=covered.start,
+                end_date=covered.end,
             )
         return {
             ldap: round(totals[ldap].seconds / 3600.0, 2) if ldap in totals else 0.0

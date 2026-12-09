@@ -52,10 +52,9 @@ class SummaryService:
 
         Code, finished task and meeting counts can come from Postgres, which is
         read asynchronously, so they are read before the cached computation
-        rather than inside it. Each row
-        also carries the days those counts cover, ``code_week_start`` and
-        ``code_week_end``: the range itself when it is counted to the day,
-        otherwise every whole week it touches.
+        rather than inside it. Each row also carries the days the code counts
+        cover, ``code_week_start`` and ``code_week_end``: the range itself when
+        it is counted to the day, otherwise every whole week it touches.
         """
         if not ldaps:
             return []
