@@ -668,7 +668,6 @@ class AppDependencyBuilder:
             date_time_util=self.date_time_util,
             ldap_service=self.ldap_service,
             activity_query_cache=self.activity_query_cache,
-            database=self.database,
             issue_weekly_stats_repository=self.issue_weekly_stats_repository,
             linear_issues=LinearIssues(self.redis_client, self.retry_utils),
         )
@@ -678,7 +677,6 @@ class AppDependencyBuilder:
             retry_utils=self.retry_utils,
             ldap_service=self.ldap_service,
             activity_query_cache=self.activity_query_cache,
-            database=self.database,
             meeting_weekly_stats_repository=self.meeting_weekly_stats_repository,
         )
         self.google_chat_analytics_service = GoogleChatAnalyticsService(
@@ -693,7 +691,6 @@ class AppDependencyBuilder:
         self.code_weekly_stats_repository = CodeWeeklyStatsRepository()
         self.code_activity_service = CodeActivityService(
             logger=self.logger,
-            database=self.database,
             code_weekly_stats_repository=self.code_weekly_stats_repository,
             redis_client=self.redis_client,
             ldap_service=self.ldap_service,
@@ -701,6 +698,7 @@ class AppDependencyBuilder:
         )
         self.code_activity_controller = CodeActivityController(
             code_activity_service=self.code_activity_service,
+            database=self.database,
         )
         self.summary_service = SummaryService(
             ldap_service=self.ldap_service,

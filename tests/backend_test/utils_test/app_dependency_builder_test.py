@@ -457,7 +457,6 @@ class TestAppDependencyBuilder(TestCase):
             date_time_util=mock_date_time_util_cls.return_value,
             ldap_service=mock_ldap_service_cls.return_value,
             activity_query_cache=activity_query_cache,
-            database=mock_database_cls.return_value,
             issue_weekly_stats_repository=builder.issue_weekly_stats_repository,
             linear_issues=ANY,
         )
@@ -476,7 +475,6 @@ class TestAppDependencyBuilder(TestCase):
             retry_utils=mock_retry_utils_instance,
             ldap_service=mock_ldap_service_cls.return_value,
             activity_query_cache=activity_query_cache,
-            database=mock_database_cls.return_value,
             meeting_weekly_stats_repository=builder.meeting_weekly_stats_repository,
         )
         mock_google_chat_analytics_service_cls.assert_called_once_with(
@@ -811,6 +809,10 @@ class TestAppDependencyBuilder(TestCase):
         )
         self.assertIs(
             builder.guide_progress_controller.database,
+            mock_database_cls.return_value,
+        )
+        self.assertIs(
+            builder.code_activity_controller.database,
             mock_database_cls.return_value,
         )
 

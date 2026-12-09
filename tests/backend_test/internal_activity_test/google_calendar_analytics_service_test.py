@@ -1,4 +1,3 @@
-from contextlib import asynccontextmanager
 from unittest import IsolatedAsyncioTestCase, TestCase, main
 from unittest.mock import AsyncMock, Mock, patch
 import json
@@ -25,7 +24,6 @@ class TestGoogleCalendarAnalyticsService(TestCase):
             retry_utils=self.mock_retry_utils,
             ldap_service=self.mock_ldap_service,
             activity_query_cache=ActivityQueryCache(logger=Mock()),
-            database=Mock(),
             meeting_weekly_stats_repository=Mock(),
         )
 
@@ -488,13 +486,6 @@ TODAY = date(2026, 12, 4)
 class TestMeetingHoursByLdap(IsolatedAsyncioTestCase):
     def setUp(self):
         self.session = Mock()
-        database = Mock()
-
-        @asynccontextmanager
-        async def session():
-            yield self.session
-
-        database.session = session
         self.repo = Mock()
         self.repo.has_rows = AsyncMock(return_value=True)
         self.repo.totals_by_ldap = AsyncMock(return_value={})
@@ -504,7 +495,6 @@ class TestMeetingHoursByLdap(IsolatedAsyncioTestCase):
             retry_utils=Mock(),
             ldap_service=Mock(),
             activity_query_cache=ActivityQueryCache(logger=Mock()),
-            database=database,
             meeting_weekly_stats_repository=self.repo,
             today=lambda: TODAY,
         )
@@ -528,7 +518,7 @@ class TestMeetingHoursByLdap(IsolatedAsyncioTestCase):
             return_value={"alice": 3.25, "bob": 0.0},
         ) as from_redis:
             hours = await self.service.meeting_hours_by_ldap(
-                ["alice", "bob"], start, end
+                self.session, ["alice", "bob"], start, end
             )
 
         self.assertEqual(hours, {"alice": 3.25, "bob": 0.0})
@@ -550,7 +540,7 @@ class TestMeetingHoursByLdap(IsolatedAsyncioTestCase):
         end = datetime(2026, 10, 1, 23, 59, 59, tzinfo=timezone.utc)
         with patch.object(self.service, "get_meeting_hours_for_user") as from_redis:
             hours = await self.service.meeting_hours_by_ldap(
-                ["alice", "bob", "carol"], start, end
+                self.session, ["alice", "bob", "carol"], start, end
             )
 
         # 11700 s = 3.25 h; 100 s rounds to 0.03 h; bob has no row.
@@ -563,6 +553,7 @@ class TestMeetingHoursByLdap(IsolatedAsyncioTestCase):
             ["personal", "c_volunteer@group.calendar.google.com"],
         )
         from_redis.assert_not_called()
+        self.repo.has_rows.assert_awaited_once_with(self.session)
 
     async def test_weeks_before_the_window_come_from_redis_until_first_counted(self):
         """Between deploy and the first recount the table is empty; Redis
@@ -573,9 +564,12 @@ class TestMeetingHoursByLdap(IsolatedAsyncioTestCase):
         with patch.object(
             self.service, "get_meeting_hours_for_user", return_value={"alice": 1.5}
         ) as from_redis:
-            hours = await self.service.meeting_hours_by_ldap(["alice"], start, end)
+            hours = await self.service.meeting_hours_by_ldap(
+                self.session, ["alice"], start, end
+            )
 
         self.assertEqual(hours, {"alice": 1.5})
+        self.repo.has_rows.assert_awaited_once_with(self.session)
         kwargs = from_redis.call_args.kwargs
         self.assertEqual(
             kwargs["start_date"], datetime(2026, 9, 7, tzinfo=timezone.utc)
@@ -591,6 +585,7 @@ class TestMeetingHoursByLdap(IsolatedAsyncioTestCase):
         """An empty list must not turn into every active user on the way down."""
         with patch.object(self.service, "get_meeting_hours_for_user") as from_redis:
             hours = await self.service.meeting_hours_by_ldap(
+                self.session,
                 [],
                 datetime(2026, 9, 14, tzinfo=timezone.utc),
                 datetime(2026, 9, 20, tzinfo=timezone.utc),
