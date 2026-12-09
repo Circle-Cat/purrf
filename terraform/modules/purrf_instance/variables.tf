@@ -272,6 +272,11 @@ variable "interview_calendar_id" {
   type        = string
 }
 
+variable "activity_calendar_ids" {
+  description = "Shared calendars whose meetings count towards work activity and are offered as Data Search sources, beside members' own calendars, which always count. A calendar shared to user_email but not listed here is ignored, though its meetings still count when they are on a member's own calendar. No default, so every environment states its list."
+  type        = list(string)
+}
+
 variable "enable_matcher" {
   description = "Provision the mentorship matcher: its secrets, service account, image pull access and Cloud Run job. Off by default while the pipeline is being brought up on test."
   type        = bool

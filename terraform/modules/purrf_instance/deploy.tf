@@ -51,6 +51,9 @@ resource "kubernetes_secret" "purrf_app" {
     MENTORSHIP_CALENDAR_ID = var.mentorship_calendar_id
     INTERVIEW_CALENDAR_ID  = var.interview_calendar_id
 
+    # The shared calendars work activity counts meetings from.
+    ACTIVITY_CALENDAR_IDS = join(",", var.activity_calendar_ids)
+
     # Auth0 multi-IdP email OTP / account-link flow, sourced straight from the
     # Auth0 resources in auth0.tf -- no manual values to supply.
     AUTH0_TENANT_DOMAIN              = data.auth0_tenant.current.domain

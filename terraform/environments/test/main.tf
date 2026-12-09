@@ -52,6 +52,9 @@ module "purrf_instance" {
 
   mentorship_calendar_id = "c_d22a80da785e3232991f3823ba799ed91fa6f1bcc388552686a72583b23b6cd2@group.calendar.google.com"
   interview_calendar_id  = "c_ebe9f94084ac6049f47805f47b4278a4a14b6fea8d40e9cd401eda0625b449da@group.calendar.google.com"
+  activity_calendar_ids = [
+    "c_37094cf33afa64df838ea3f627a6799a9648285622ece424dea5fc8fced111a1@group.calendar.google.com",
+  ]
 
   gmail_client_id           = var.gmail_client_id
   gmail_client_secret       = var.gmail_client_secret
