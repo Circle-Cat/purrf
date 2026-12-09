@@ -476,6 +476,8 @@ class TestAppDependencyBuilder(TestCase):
             retry_utils=mock_retry_utils_instance,
             ldap_service=mock_ldap_service_cls.return_value,
             activity_query_cache=activity_query_cache,
+            database=mock_database_cls.return_value,
+            meeting_weekly_stats_repository=builder.meeting_weekly_stats_repository,
         )
         mock_google_chat_analytics_service_cls.assert_called_once_with(
             logger=mock_logger,

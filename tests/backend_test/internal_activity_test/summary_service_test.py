@@ -20,6 +20,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         self.mock_ldap_service.get_directory_ldaps.return_value = None
         self.mock_ms_chat_service = Mock()
         self.mock_calendar_service = Mock()
+        self.mock_calendar_service.meeting_hours_by_ldap = AsyncMock(return_value={})
         self.mock_google_chat_service = Mock()
         self.mock_jira_service = Mock()
         self.mock_jira_service.get_issues_summary = AsyncMock(return_value={})
@@ -68,9 +69,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         self.mock_calendar_service.get_all_calendars.return_value = [
             {"id": "cal1", "name": "Calendar 1"}
         ]
-        self.mock_calendar_service.get_meeting_hours_for_user.return_value = {
-            ldap_user: 4.5
-        }
+        self.mock_calendar_service.meeting_hours_by_ldap.return_value = {ldap_user: 4.5}
 
         self.mock_code_service.totals_by_ldap.return_value = {
             ldap_user: CodeTotals(merged=10, loc_merged=500, reviewed=3)
@@ -113,7 +112,10 @@ class TestSummaryService(IsolatedAsyncioTestCase):
             end_date="2025-09-30",
         )
 
-        self.mock_calendar_service.get_meeting_hours_for_user.assert_called_once()
+        # The range as timestamps; the service decides Redis or weekly rows.
+        self.mock_calendar_service.meeting_hours_by_ldap.assert_awaited_once_with(
+            [ldap_user], SEPT_START, SEPT_END
+        )
         # Gerrit and GitHub come together from code_weekly_stats now.
         self.mock_code_service.totals_by_ldap.assert_awaited_once_with(
             [ldap_user], "2025-09-01", "2025-09-30"
@@ -145,7 +147,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         self.mock_calendar_service.get_all_calendars.return_value = [
             {"id": "cal1", "name": "Calendar 1"}
         ]
-        self.mock_calendar_service.get_meeting_hours_for_user.return_value = {
+        self.mock_calendar_service.meeting_hours_by_ldap.return_value = {
             "alice": 4.5,
             "bob": 6,
         }
@@ -221,7 +223,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         }
         self.mock_google_chat_service.count_messages.return_value = {"result": {}}
         self.mock_calendar_service.get_all_calendars.return_value = [{"id": "cal1"}]
-        self.mock_calendar_service.get_meeting_hours_for_user.return_value = {}
+        self.mock_calendar_service.meeting_hours_by_ldap.return_value = {}
         self.mock_jira_service.get_issues_summary.return_value = {}
 
         result = await self.service.get_summary(
@@ -254,7 +256,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         }
         self.mock_google_chat_service.count_messages.return_value = {"result": {}}
         self.mock_calendar_service.get_all_calendars.return_value = []
-        self.mock_calendar_service.get_meeting_hours_for_user.return_value = {}
+        self.mock_calendar_service.meeting_hours_by_ldap.return_value = {}
         self.mock_jira_service.get_issues_summary.return_value = {}
 
     async def test_search_summary_data_repeated_query_is_computed_once(self):
@@ -270,7 +272,6 @@ class TestSummaryService(IsolatedAsyncioTestCase):
 
         self.assertEqual(second[0]["chat_count"], 1)
         self.mock_ms_chat_service.count_microsoft_chat_messages_in_date_range.assert_called_once()
-        self.mock_calendar_service.get_all_calendars.assert_called_once()
 
     async def test_search_summary_data_keeps_rows_in_the_order_asked(self):
         self._stub_empty_analytics()

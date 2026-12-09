@@ -50,9 +50,9 @@ class SummaryService:
     ) -> list:
         """Private method to fetch summary data for given LDAPs.
 
-        Code and finished Jira counts can come from Postgres, which is read
-        asynchronously, so they are read before the cached computation rather
-        than inside it. Each row
+        Code, finished task and meeting counts can come from Postgres, which is
+        read asynchronously, so they are read before the cached computation
+        rather than inside it. Each row
         also carries the days those counts cover, ``code_week_start`` and
         ``code_week_end``: the range itself when it is counted to the day,
         otherwise every whole week it touches.
@@ -76,6 +76,11 @@ class SummaryService:
             start_date=start_date,
             end_date=end_date,
         )
+        meeting_hours = (
+            await self.google_calendar_analytics_service.meeting_hours_by_ldap(
+                ldaps, start_dt, end_dt
+            )
+        )
         rows = self.activity_query_cache.get_or_compute(
             SUMMARY_QUERY,
             # One row per ldap, in the order given.
@@ -86,7 +91,7 @@ class SummaryService:
             ),
             end_dt,
             lambda: self._compute_summary_data(
-                ldaps, start_date, end_date, start_dt, end_dt, code_totals, task_summary
+                ldaps, start_date, end_date, code_totals, task_summary, meeting_hours
             ),
         )
         return [
@@ -103,10 +108,9 @@ class SummaryService:
         ldaps: list[str],
         start_date,
         end_date,
-        start_dt,
-        end_dt,
         code_totals,
         task_summary,
+        meeting_hours_data,
     ) -> list:
         """Uncached body of _search_summary_data."""
         ms_chat_data = self.microsoft_chat_analytics_service.count_microsoft_chat_messages_in_date_range(
@@ -120,18 +124,6 @@ class SummaryService:
             start_date=start_date,
             end_date=end_date,
         ).get("result", {})
-
-        calendars = self.google_calendar_analytics_service.get_all_calendars()
-        calendar_ids = [c["id"] for c in calendars]
-
-        meeting_hours_data = (
-            self.google_calendar_analytics_service.get_meeting_hours_for_user(
-                calendar_ids=calendar_ids,
-                ldap_list=ldaps,
-                start_date=start_dt,
-                end_date=end_dt,
-            )
-        )
 
         summary_data = []
         for ldap_user in ldaps:
