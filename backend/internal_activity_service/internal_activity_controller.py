@@ -237,13 +237,15 @@ class InternalActivityController:
 
     async def get_task_brief(self, body: TaskBriefRequest):
         """Get Jira and Linear issue IDs and counts by status."""
-        result = await self.task_analytics_service.get_issues_summary(
-            status_list=body.statusList,
-            ldaps=body.ldaps,
-            project_ids=body.projectIds,
-            start_date=body.startDate,
-            end_date=body.endDate,
-        )
+        async with self.database.session() as session:
+            result = await self.task_analytics_service.get_issues_summary(
+                session,
+                status_list=body.statusList,
+                ldaps=body.ldaps,
+                project_ids=body.projectIds,
+                start_date=body.startDate,
+                end_date=body.endDate,
+            )
         return api_response(
             success=True,
             message="Successfully.",
@@ -349,9 +351,14 @@ class InternalActivityController:
 
     async def get_summary(self, body: SummaryRequest):
         """API endpoint to retrieve the summary on the dashboard."""
-        summary_data = await self.summary_service.get_summary(
-            body.startDate, body.endDate, body.groups, body.includeTerminated
-        )
+        async with self.database.session() as session:
+            summary_data = await self.summary_service.get_summary(
+                session,
+                body.startDate,
+                body.endDate,
+                body.groups,
+                body.includeTerminated,
+            )
         return api_response(
             success=True,
             message="Summary fetched successfully",

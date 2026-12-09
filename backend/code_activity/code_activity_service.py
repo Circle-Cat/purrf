@@ -25,7 +25,6 @@ class CodeActivityService:
     def __init__(
         self,
         logger,
-        database,
         code_weekly_stats_repository,
         redis_client,
         ldap_service,
@@ -35,7 +34,6 @@ class CodeActivityService:
         """
         Args:
             logger: Logger instance.
-            database: Database, for read-only sessions.
             code_weekly_stats_repository: CodeWeeklyStatsRepository.
             redis_client: Redis client with decoded responses, for the open
                 pull request counts the sync keeps.
@@ -44,7 +42,6 @@ class CodeActivityService:
             today: Today's UTC date; replaceable in tests.
         """
         self.logger = logger
-        self.database = database
         self.code_weekly_stats_repository = code_weekly_stats_repository
         self.redis_client = redis_client
         self.events = GitHubEvents(redis_client)
@@ -107,11 +104,16 @@ class CodeActivityService:
         }
 
     async def totals_by_ldap(
-        self, ldaps: list[str], start_date: str | None, end_date: str | None
+        self,
+        session,
+        ldaps: list[str],
+        start_date: str | None,
+        end_date: str | None,
     ) -> dict[str, CodeTotals]:
         """Merged pull requests, merged lines, reviews and closed-unmerged per ldap.
 
         Args:
+            session: AsyncSession, for the weekly totals.
             ldaps: Whose counts to add up.
             start_date: First day, "YYYY-MM-DD"; None for the default range.
             end_date: Last day, "YYYY-MM-DD"; None for the default range.
@@ -120,11 +122,11 @@ class CodeActivityService:
             dict[str, CodeTotals]: Per ldap with any counts.
         """
         covered = self._range(start_date, end_date)
-        async with self.database.session() as session:
-            return await self._totals(session, ldaps, covered)
+        return await self._totals(session, ldaps, covered)
 
     async def stats(
         self,
+        session,
         ldaps: list[str] | None,
         start_date: str | None,
         end_date: str | None,
@@ -138,6 +140,7 @@ class CodeActivityService:
         open changes were not archived; this counts GitHub's alone.
 
         Args:
+            session: AsyncSession, for the weekly totals.
             ldaps: Whose counts to show; None or empty for every active intern
                 and employee.
             start_date: First day, "YYYY-MM-DD".
@@ -157,13 +160,12 @@ class CodeActivityService:
         _, end = self.date_time_util.get_start_end_timestamps(start_date, end_date)
         covered = self._range(start_date, end_date)
         repos = [r for r in (repos or []) if r] or None
-        async with self.database.session() as session:
-            totals = await self._totals(session, ldaps, covered, repos)
-            open_counts = (
-                await self._open_counts(session, ldaps)
-                if end.date() == self.today()
-                else None
-            )
+        totals = await self._totals(session, ldaps, covered, repos)
+        open_counts = (
+            await self._open_counts(session, ldaps)
+            if end.date() == self.today()
+            else None
+        )
         result = {}
         for ldap in ldaps:
             counts = totals.get(ldap, CodeTotals())
@@ -180,10 +182,9 @@ class CodeActivityService:
             }
         return result
 
-    async def list_repos(self) -> list[str]:
+    async def list_repos(self, session) -> list[str]:
         """Every repository with any counts, Gerrit or GitHub."""
-        async with self.database.session() as session:
-            return await self.code_weekly_stats_repository.list_repos(session)
+        return await self.code_weekly_stats_repository.list_repos(session)
 
     async def _open_counts(self, session, ldaps: list[str]) -> dict[str, int]:
         """Open, non-draft pull requests per ldap, from the sync's Redis hash.

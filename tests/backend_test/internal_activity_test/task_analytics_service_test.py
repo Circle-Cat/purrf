@@ -1,4 +1,3 @@
-from contextlib import asynccontextmanager
 from unittest import IsolatedAsyncioTestCase, main
 from unittest.mock import AsyncMock, Mock, MagicMock, patch, ANY
 from backend.common.exceptions import ActivityDataUnavailableError
@@ -27,13 +26,6 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         self.mock_ldap_service = Mock()
         self.mock_retry_utils = Mock()
         self.mock_session = Mock()
-        self.mock_database = Mock()
-
-        @asynccontextmanager
-        async def session():
-            yield self.mock_session
-
-        self.mock_database.session = session
         self.mock_weekly_repo = Mock()
         self.mock_weekly_repo.totals_by_ldap = AsyncMock(return_value={})
         self.mock_weekly_repo.linear_accounts_by_ldap = AsyncMock(return_value={})
@@ -57,7 +49,6 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
             ldap_service=self.mock_ldap_service,
             retry_utils=self.mock_retry_utils,
             activity_query_cache=ActivityQueryCache(logger=Mock()),
-            database=self.mock_database,
             issue_weekly_stats_repository=self.mock_weekly_repo,
             linear_issues=self.mock_linear,
             # The window then starts on Monday 2022-11-14, so January 2023
@@ -119,6 +110,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         ]
 
         result = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.IN_PROGRESS, TaskStatus.TODO],
             ldaps=["user1"],
             project_ids=["proj1"],
@@ -155,6 +147,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         ]
 
         result = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.DONE, TaskStatus.IN_PROGRESS],
             ldaps=["user1"],
             project_ids=["proj1"],
@@ -195,6 +188,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         mock_get_projects.return_value = ["test_project-1"]
 
         await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.IN_PROGRESS, TaskStatus.DONE],
             ldaps=None,
             project_ids=None,
@@ -222,6 +216,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         mock_pipeline.execute.return_value = [set(), set()]
 
         result = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.IN_PROGRESS, TaskStatus.TODO],
             ldaps=["user1"],
             project_ids=["proj1"],
@@ -247,6 +242,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         ]
 
         result = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.DONE],
             ldaps=["user1"],
             project_ids=["proj1"],
@@ -488,6 +484,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         mock_pipeline.execute.return_value = [{"issue-1"}, {"issue-2"}]
 
         first = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.IN_PROGRESS],
             ldaps=["user1", "user2"],
             project_ids=["p1"],
@@ -495,6 +492,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
             end_date="2023-01-31",
         )
         second = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.IN_PROGRESS],
             ldaps=["user2", "user1"],
             project_ids=["p1"],
@@ -514,6 +512,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         self.mock_date_time_util.format_datetime_to_int.return_value = 1
 
         first = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.TODO],
             ldaps=["user1"],
             project_ids=["p1", "p2"],
@@ -521,6 +520,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
             end_date=None,
         )
         second = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.TODO],
             ldaps=["user1"],
             project_ids=["p2", "p1"],
@@ -538,6 +538,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
 
         with self.assertRaises(ActivityDataUnavailableError):
             await self.jira_service.get_issues_summary(
+                self.mock_session,
                 status_list=[TaskStatus.TODO],
                 ldaps=["user1", "user2"],
                 project_ids=["p1"],
@@ -552,6 +553,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
 
         with self.assertRaises(ActivityDataUnavailableError):
             await self.jira_service.get_issues_summary(
+                self.mock_session,
                 status_list=[TaskStatus.DONE],
                 ldaps=["user1"],
                 project_ids=["p1"],
@@ -569,6 +571,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
 
         with self.assertRaises(ActivityDataUnavailableError):
             await self.jira_service.get_issues_summary(
+                self.mock_session,
                 status_list=[TaskStatus.DONE],
                 ldaps=["user1"],
                 project_ids=["p1"],
@@ -632,6 +635,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         story_point_pipeline.execute.return_value = ["2", "3", "5"]
 
         result = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.DONE],
             ldaps=["user1"],
             project_ids=["proj1"],
@@ -662,6 +666,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         }
 
         result = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.DONE],
             ldaps=["user1", "user2"],
             project_ids=["proj1"],
@@ -706,6 +711,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         first_pipeline.execute.return_value = [[]]
 
         await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.DONE],
             ldaps=["user1"],
             project_ids=None,
@@ -727,6 +733,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         mock_pipeline.execute.return_value = [{"issue-1"}]
 
         result = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.TODO],
             ldaps=["user1"],
             project_ids=["proj1"],
@@ -767,6 +774,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         }
 
         result = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.DONE],
             ldaps=["user1", "user2"],
             project_ids=None,
@@ -818,6 +826,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         )
 
         result = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.IN_PROGRESS, TaskStatus.TODO],
             ldaps=["user1", "user2"],
             project_ids=None,
@@ -853,6 +862,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         )
 
         result = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.IN_PROGRESS],
             ldaps=["user1"],
             project_ids=None,
@@ -870,6 +880,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         mock_pipeline.execute.return_value = [{"j-1"}]
 
         result = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.IN_PROGRESS],
             ldaps=["user1"],
             project_ids=["proj1"],
@@ -892,6 +903,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         story_point_pipeline.execute.return_value = ["3"]
 
         result = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.DONE],
             ldaps=["user1"],
             project_ids=["proj1"],
@@ -926,6 +938,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         )
 
         result = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.DONE, TaskStatus.IN_PROGRESS],
             ldaps=["user1"],
             project_ids=None,
@@ -951,6 +964,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         }
 
         result = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.DONE],
             ldaps=["user1"],
             project_ids=["proj1", self.LINEAR_PROJECT, NO_PROJECT],
@@ -978,6 +992,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         )
 
         result = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.IN_PROGRESS],
             ldaps=["user1"],
             project_ids=[self.LINEAR_PROJECT],
@@ -1004,6 +1019,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         }
 
         result = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.DONE],
             ldaps=["user1"],
             project_ids=["proj1", self.LINEAR_PROJECT],
@@ -1040,6 +1056,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         self.mock_linear.done_issues.return_value = {"user1@circlecat.org": ["CIR-1"]}
 
         result = await self.jira_service.get_issues_summary(
+            self.mock_session,
             status_list=[TaskStatus.DONE],
             ldaps=["user1"],
             project_ids=None,
