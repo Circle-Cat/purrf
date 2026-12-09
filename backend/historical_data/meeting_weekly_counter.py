@@ -2,10 +2,22 @@
 
 Recent meetings stay in Redis with their attendance; older weeks are read from
 these totals (see ``backend.common.activity_window``). After every calendar
-pull the window's weeks are counted again from Redis and written over, so
-attendance that arrives late still lands in its week, and so are the weeks a
-pull reached back to. Other weeks before the window are written once, by the
-first count, and then left alone.
+pull, everything Redis holds is counted again. The window's weeks are written
+over, so attendance that arrives late still lands in its week. Weeks before
+the window only ever grow: each count is kept where it is larger than the one
+stored. Redis stops holding those weeks whole once they are trimmed, and a
+pull reaching back cannot bring all of them back (Google keeps attendance 180
+days, skips cancelled events, and only members still in the directory have
+their own calendars pulled), so writing them over would lose what was counted
+before. A backfill still adds rows the totals lack, such as a calendar put
+back on the list; in a week the totals already hold, it only replaces the row
+when it brings back more time than was counted.
+
+From the run after the first count on, once the totals are written, meetings
+before the window are deleted from Redis, but only where the totals hold their
+person, calendar and week; anything else stays to be counted. The first count
+leaves Redis whole, so its totals can be checked against it before anything is
+gone.
 
 A meeting is counted the way meeting hours are read from Redis: it needs
 attendance records and stored event details, its time is each record's leave
@@ -37,6 +49,8 @@ from backend.common.constants import (
 from backend.repository.meeting_weekly_stats_repository import MeetingWeekCounts
 
 EVENTS_INDEX_PATTERN = GOOGLE_CALENDAR_USER_EVENTS_KEY.format(calendar_id="*", ldap="*")
+# Redis commands sent per round trip when trimming.
+_TRIM_BATCH = 500
 _EVENTS_INDEX = re.compile(
     r"^calendar:(?P<calendar>[^:]+):user:(?P<ldap>[^:]+):events$"
 )
@@ -91,69 +105,160 @@ class MeetingWeeklyCounter:
         self.meeting_weekly_stats_repository = meeting_weekly_stats_repository
         self.today = today or (lambda: datetime.now(timezone.utc).date())
 
-    async def recount(
-        self, session: AsyncSession, pulled_from: date | None = None
-    ) -> dict:
-        """Write the window's weeks again, or every week on the first run.
+    async def recount(self, session: AsyncSession) -> dict:
+        """Write the window's weeks again and add to the weeks before it.
 
         Args:
             session (AsyncSession): A session this call commits.
-            pulled_from: The first day the pull covered. A pull reaching back
-                before the window, such as a 180-day backfill, also has its
-                earlier weeks written again.
 
         Returns:
-            dict: How many weeks and rows were written, for the job's log.
+            dict: How many weeks and rows were written and how many stored
+            meetings were trimmed, for the job's log.
         """
         today = self.today()
-        first_week = window_start(today)
-        if pulled_from:
-            first_week = min(first_week, week_monday(pulled_from))
+        cutoff = window_start(today)
         first_run = not await self.meeting_weekly_stats_repository.has_rows(session)
-        # End the read before the Redis count, which can take a while on the
-        # first run, so the connection does not sit idle in a transaction.
+        # End the read before the Redis count, which can take a while while
+        # Redis still holds every week, so the connection does not sit idle
+        # in a transaction.
         await session.commit()
-        rows = await asyncio.to_thread(
-            self.count_meetings, None if first_run else first_week
-        )
+        rows = await asyncio.to_thread(self.count_meetings)
         weeks = {
-            first_week + timedelta(weeks=i)
-            for i in range((week_monday(today) - first_week).days // 7 + 1)
+            cutoff + timedelta(weeks=i)
+            for i in range((week_monday(today) - cutoff).days // 7 + 1)
         }
-        weeks |= {row.week_start for row in rows}
-        await self.meeting_weekly_stats_repository.replace_weeks(session, weeks, rows)
+        recent = [row for row in rows if row.week_start >= cutoff]
+        older = [row for row in rows if row.week_start < cutoff]
+        # A meeting can start after this week, from a pull ending in the future.
+        weeks |= {row.week_start for row in recent}
+        await self.meeting_weekly_stats_repository.replace_weeks(session, weeks, recent)
+        await self.meeting_weekly_stats_repository.keep_larger(session, older)
         await session.commit()
         self.logger.info(
-            "Meeting weekly counts: wrote %d rows over %d weeks%s",
-            len(rows),
+            "Meeting weekly counts: wrote %d rows over the window's %d weeks and "
+            "kept the larger of %d rows before it%s",
+            len(recent),
             len(weeks),
-            " (first run, every week)" if first_run else "",
+            len(older),
+            " (first run)" if first_run else "",
         )
-        return {"weeks": len(weeks), "rows": len(rows), "first_run": first_run}
+        report = {
+            "weeks": len(weeks),
+            "rows": len(recent),
+            "older_rows": len(older),
+            "first_run": first_run,
+        }
+        if first_run:
+            return {**report, "trimmed": 0, "not_in_totals": 0}
+        held = await self.meeting_weekly_stats_repository.held_weeks(session, cutoff)
+        await session.commit()
+        trimmed, left = await asyncio.to_thread(self.trim_before, cutoff, held)
+        return {**report, "trimmed": trimmed, "not_in_totals": left}
 
-    def count_meetings(self, since: date | None) -> list[MeetingWeekCounts]:
-        """Meet time per person, calendar and week, from Redis.
+    def trim_before(
+        self, cutoff: date, held: set[tuple[str, str, date]]
+    ) -> tuple[int, int]:
+        """Delete from Redis the stored meetings that start before ``cutoff``
+        and that the weekly totals hold.
+
+        A stored meeting is one person's entry in one calendar's events index.
+        It goes when the totals have a row for its person, calendar and week;
+        any other stays, to be counted. With it go the person's attendance
+        for that instance, once no other events index of theirs holds it
+        (attendance is kept per person, not per calendar), and the event's
+        details, once no events index of any calendar holds an instance of it. Attendance and details are deleted
+        before the index entries, so a trim cut short leaves entries a later
+        run finds again rather than keys nothing points to.
 
         Args:
-            since: Count meetings starting on or after this day; None for all.
+            cutoff: The first day kept; the window's first Monday.
+            held: ``(ldap, calendar_id, week_start)`` of the totals' rows.
+
+        Returns:
+            tuple[int, int]: Entries deleted, and entries before ``cutoff``
+            left because the totals have no row for them.
+        """
+        cutoff_ts = int(day_start(cutoff).timestamp())
+        calendars = set(self.redis_client.hgetall(GOOGLE_CALENDAR_LIST_INDEX_KEY) or {})
+        indexes = self._indexes()
+        if not indexes:
+            return 0, 0
+
+        pipe = self.redis_client.pipeline(transaction=False)
+        for key, _, _ in indexes:
+            pipe.zrange(key, 0, -1, withscores=True)
+        trim: dict[tuple[str, str], list[str]] = {}
+        stay: set[tuple[str, str]] = set()
+        left = 0
+        for (key, calendar, ldap), members in zip(indexes, pipe.execute()):
+            for event_id, score in members:
+                if calendar not in calendars or score >= cutoff_ts:
+                    stay.add((event_id, ldap))
+                    continue
+                week = week_of(datetime.fromtimestamp(score, timezone.utc))
+                if (ldap, calendar, week) in held:
+                    trim.setdefault((key, ldap), []).append(event_id)
+                else:
+                    stay.add((event_id, ldap))
+                    left += 1
+        if not trim:
+            return 0, left
+
+        staying_series = {event_id.split("_")[0] for event_id, _ in stay}
+        gone_series = {
+            event_id.split("_")[0] for members in trim.values() for event_id in members
+        } - staying_series
+        commands = [
+            ("delete", GOOGLE_EVENT_ATTENDANCE_KEY.format(event_id=e, ldap=ldap))
+            for (_, ldap), members in trim.items()
+            for e in members
+            if (e, ldap) not in stay
+        ]
+        commands += [
+            ("delete", GOOGLE_CALENDAR_EVENT_DETAIL_KEY.format(event_id=series))
+            for series in gone_series
+        ]
+        commands += [("zrem", key, *members) for (key, _), members in trim.items()]
+        for start in range(0, len(commands), _TRIM_BATCH):
+            pipe = self.redis_client.pipeline(transaction=False)
+            for name, *args in commands[start : start + _TRIM_BATCH]:
+                getattr(pipe, name)(*args)
+            pipe.execute()
+
+        count = sum(len(members) for members in trim.values())
+        self.logger.info(
+            "Meeting weekly counts: trimmed %d stored meetings before %s from "
+            "Redis; left %d the totals do not hold",
+            count,
+            cutoff,
+            left,
+        )
+        return count, left
+
+    def _indexes(self) -> list[tuple[str, str, str]]:
+        """(key, calendar, ldap) of every events index."""
+        indexes = []
+        for key in self.redis_client.scan_iter(match=EVENTS_INDEX_PATTERN, count=1000):
+            match = _EVENTS_INDEX.match(key)
+            if match:
+                indexes.append((key, match["calendar"], match["ldap"]))
+        return indexes
+
+    def count_meetings(self) -> list[MeetingWeekCounts]:
+        """Meet time per person, calendar and week, from everything in Redis.
 
         Returns:
             list[MeetingWeekCounts]: One row per person, calendar and week
             with any meeting attended.
         """
         calendars = set(self.redis_client.hgetall(GOOGLE_CALENDAR_LIST_INDEX_KEY) or {})
-        indexes = []
-        for key in self.redis_client.scan_iter(match=EVENTS_INDEX_PATTERN, count=1000):
-            match = _EVENTS_INDEX.match(key)
-            if match and match["calendar"] in calendars:
-                indexes.append((key, match["calendar"], match["ldap"]))
+        indexes = [index for index in self._indexes() if index[1] in calendars]
         if not indexes:
             return []
 
-        low = int(day_start(since).timestamp()) if since else "-inf"
         pipe = self.redis_client.pipeline(transaction=False)
         for key, _, _ in indexes:
-            pipe.zrangebyscore(key, low, "+inf", withscores=True)
+            pipe.zrange(key, 0, -1, withscores=True)
         held = [
             (calendar, ldap, event_id, score)
             for (_, calendar, ldap), members in zip(indexes, pipe.execute())
