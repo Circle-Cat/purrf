@@ -11,12 +11,22 @@ from backend.internal_activity_service.pipeline_results import (
     checked_pipeline_results,
 )
 import json
-from datetime import datetime
+from datetime import datetime, timezone
+
+from backend.common.activity_window import resolve_range
 
 
 class GoogleCalendarAnalyticsService:
     def __init__(
-        self, logger, redis_client, retry_utils, ldap_service, activity_query_cache
+        self,
+        logger,
+        redis_client,
+        retry_utils,
+        ldap_service,
+        activity_query_cache,
+        database,
+        meeting_weekly_stats_repository,
+        today=lambda: datetime.now(timezone.utc).date(),
     ):
         """
         Initialize the GoogleCalendarAnalyticsService with necessary clients and logger.
@@ -28,12 +38,19 @@ class GoogleCalendarAnalyticsService:
             ldap_service: The LDAP service instance for retrieving LDAP data.
               Missing LDAP data will be backfilled.
             activity_query_cache: ActivityQueryCache shared by the activity read paths.
+            database: Database, for read-only sessions.
+            meeting_weekly_stats_repository: MeetingWeeklyStatsRepository, for
+                meeting time before the activity window.
+            today: Today's UTC date; replaceable in tests.
         """
         self.logger = logger
         self.redis_client = redis_client
         self.retry_utils = retry_utils
         self.ldap_service = ldap_service
         self.activity_query_cache = activity_query_cache
+        self.database = database
+        self.meeting_weekly_stats_repository = meeting_weekly_stats_repository
+        self.today = today
 
         if not logger:
             raise ValueError("Logger not provided.")
@@ -265,6 +282,58 @@ class GoogleCalendarAnalyticsService:
                 combined_result[ldap].extend(events)
 
         return combined_result
+
+    async def meeting_hours_by_ldap(
+        self, ldaps: list[str], start_dt: datetime, end_dt: datetime
+    ) -> dict[str, float]:
+        """Meeting hours per ldap over every calendar in the calendar index.
+
+        A range that starts inside the activity window (see
+        ``backend.common.activity_window``) is counted to the day from the
+        attendance Redis keeps. Any other range reads the weekly totals:
+        every whole week it touches. Until the totals have been written once,
+        those weeks are counted from Redis instead, which still holds them.
+
+        Args:
+            ldaps: Whose meeting hours to add up.
+            start_dt: Start of the range, UTC.
+            end_dt: End of the range, UTC.
+
+        Returns:
+            dict[str, float]: Hours per ldap, rounded to 2 places; 0.0 for
+            those with no meetings.
+        """
+        if not ldaps:
+            return {}
+        calendar_ids = [c["id"] for c in self.get_all_calendars()]
+        covered = resolve_range(start_dt.date(), end_dt.date(), self.today())
+        if covered.exact:
+            return self.get_meeting_hours_for_user(
+                calendar_ids=calendar_ids,
+                ldap_list=ldaps,
+                start_date=start_dt,
+                end_date=end_dt,
+            )
+        async with self.database.session() as session:
+            counted = await self.meeting_weekly_stats_repository.has_rows(session)
+            totals = (
+                await self.meeting_weekly_stats_repository.totals_by_ldap(
+                    session, ldaps, covered.first_week, covered.last_week, calendar_ids
+                )
+                if counted
+                else None
+            )
+        if totals is None:
+            return self.get_meeting_hours_for_user(
+                calendar_ids=calendar_ids,
+                ldap_list=ldaps,
+                start_date=covered.start,
+                end_date=covered.end,
+            )
+        return {
+            ldap: round(totals[ldap].seconds / 3600.0, 2) if ldap in totals else 0.0
+            for ldap in ldaps
+        }
 
     def get_meeting_hours_for_user(
         self,

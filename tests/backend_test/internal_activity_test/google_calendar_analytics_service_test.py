@@ -1,7 +1,8 @@
-from unittest import TestCase, main
-from unittest.mock import Mock
+from contextlib import asynccontextmanager
+from unittest import IsolatedAsyncioTestCase, TestCase, main
+from unittest.mock import AsyncMock, Mock, patch
 import json
-from datetime import datetime
+from datetime import date, datetime, timezone
 from backend.common.exceptions import ActivityDataUnavailableError
 from backend.internal_activity_service.activity_query_cache import (
     ActivityQueryCache,
@@ -9,6 +10,7 @@ from backend.internal_activity_service.activity_query_cache import (
 from backend.internal_activity_service.google_calendar_analytics_service import (
     GoogleCalendarAnalyticsService,
 )
+from backend.repository.meeting_weekly_stats_repository import MeetingTotals
 
 
 class TestGoogleCalendarAnalyticsService(TestCase):
@@ -23,6 +25,8 @@ class TestGoogleCalendarAnalyticsService(TestCase):
             retry_utils=self.mock_retry_utils,
             ldap_service=self.mock_ldap_service,
             activity_query_cache=ActivityQueryCache(logger=Mock()),
+            database=Mock(),
+            meeting_weekly_stats_repository=Mock(),
         )
 
     def test_get_calendar_name_success(self):
@@ -475,6 +479,126 @@ class TestGoogleCalendarAnalyticsService(TestCase):
                 datetime.fromisoformat("2025-07-01"),
                 datetime.fromisoformat("2025-08-02"),
             )
+
+
+# A Friday; the window then starts on Monday 2026-09-14.
+TODAY = date(2026, 12, 4)
+
+
+class TestMeetingHoursByLdap(IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.session = Mock()
+        database = Mock()
+
+        @asynccontextmanager
+        async def session():
+            yield self.session
+
+        database.session = session
+        self.repo = Mock()
+        self.repo.has_rows = AsyncMock(return_value=True)
+        self.repo.totals_by_ldap = AsyncMock(return_value={})
+        self.service = GoogleCalendarAnalyticsService(
+            logger=Mock(),
+            redis_client=Mock(),
+            retry_utils=Mock(),
+            ldap_service=Mock(),
+            activity_query_cache=ActivityQueryCache(logger=Mock()),
+            database=database,
+            meeting_weekly_stats_repository=self.repo,
+            today=lambda: TODAY,
+        )
+        self.calendars = patch.object(
+            self.service,
+            "get_all_calendars",
+            return_value=[
+                {"id": "personal", "name": "Personal Calendars"},
+                {"id": "c_volunteer@group.calendar.google.com", "name": "Volunteer"},
+            ],
+        )
+        self.calendars.start()
+        self.addCleanup(self.calendars.stop)
+
+    async def test_a_range_inside_the_window_is_counted_from_redis(self):
+        start = datetime(2026, 9, 14, tzinfo=timezone.utc)
+        end = datetime(2026, 10, 2, 23, 59, 59, tzinfo=timezone.utc)
+        with patch.object(
+            self.service,
+            "get_meeting_hours_for_user",
+            return_value={"alice": 3.25, "bob": 0.0},
+        ) as from_redis:
+            hours = await self.service.meeting_hours_by_ldap(
+                ["alice", "bob"], start, end
+            )
+
+        self.assertEqual(hours, {"alice": 3.25, "bob": 0.0})
+        from_redis.assert_called_once_with(
+            calendar_ids=["personal", "c_volunteer@group.calendar.google.com"],
+            ldap_list=["alice", "bob"],
+            start_date=start,
+            end_date=end,
+        )
+        self.repo.totals_by_ldap.assert_not_awaited()
+
+    async def test_a_range_before_the_window_reads_every_whole_week_it_touches(self):
+        """Starts the Sunday before the window: whole weeks, from Postgres."""
+        self.repo.totals_by_ldap.return_value = {
+            "alice": MeetingTotals(seconds=11700, meetings=7),
+            "carol": MeetingTotals(seconds=100, meetings=1),
+        }
+        start = datetime(2026, 9, 13, tzinfo=timezone.utc)
+        end = datetime(2026, 10, 1, 23, 59, 59, tzinfo=timezone.utc)
+        with patch.object(self.service, "get_meeting_hours_for_user") as from_redis:
+            hours = await self.service.meeting_hours_by_ldap(
+                ["alice", "bob", "carol"], start, end
+            )
+
+        # 11700 s = 3.25 h; 100 s rounds to 0.03 h; bob has no row.
+        self.assertEqual(hours, {"alice": 3.25, "bob": 0.0, "carol": 0.03})
+        self.repo.totals_by_ldap.assert_awaited_once_with(
+            self.session,
+            ["alice", "bob", "carol"],
+            date(2026, 9, 7),
+            date(2026, 9, 28),
+            ["personal", "c_volunteer@group.calendar.google.com"],
+        )
+        from_redis.assert_not_called()
+
+    async def test_weeks_before_the_window_come_from_redis_until_first_counted(self):
+        """Between deploy and the first recount the table is empty; Redis
+        still holds those weeks, so they are counted there, still whole."""
+        self.repo.has_rows.return_value = False
+        start = datetime(2026, 9, 13, tzinfo=timezone.utc)
+        end = datetime(2026, 10, 1, 23, 59, 59, tzinfo=timezone.utc)
+        with patch.object(
+            self.service, "get_meeting_hours_for_user", return_value={"alice": 1.5}
+        ) as from_redis:
+            hours = await self.service.meeting_hours_by_ldap(["alice"], start, end)
+
+        self.assertEqual(hours, {"alice": 1.5})
+        kwargs = from_redis.call_args.kwargs
+        self.assertEqual(
+            kwargs["start_date"], datetime(2026, 9, 7, tzinfo=timezone.utc)
+        )
+        self.assertEqual(kwargs["end_date"].date(), date(2026, 10, 4))
+        self.assertEqual(
+            kwargs["calendar_ids"],
+            ["personal", "c_volunteer@group.calendar.google.com"],
+        )
+        self.repo.totals_by_ldap.assert_not_awaited()
+
+    async def test_no_ldaps_reads_nothing(self):
+        """An empty list must not turn into every active user on the way down."""
+        with patch.object(self.service, "get_meeting_hours_for_user") as from_redis:
+            hours = await self.service.meeting_hours_by_ldap(
+                [],
+                datetime(2026, 9, 14, tzinfo=timezone.utc),
+                datetime(2026, 9, 20, tzinfo=timezone.utc),
+            )
+
+        self.assertEqual(hours, {})
+        from_redis.assert_not_called()
+        self.repo.totals_by_ldap.assert_not_awaited()
 
 
 if __name__ == "__main__":
