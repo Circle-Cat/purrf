@@ -1,6 +1,5 @@
 import asyncio
 from contextlib import contextmanager
-from datetime import date, datetime
 from http import HTTPStatus
 
 from fastapi import APIRouter, Query
@@ -181,10 +180,10 @@ class HistoricalController:
         async with self.database.session() as session:
             return await self.jira_weekly_counter.recount(session)
 
-    async def _recount_meeting_weeks(self, pulled_from: date) -> dict:
+    async def _recount_meeting_weeks(self) -> dict:
         """Rewrite the weekly meeting totals from what the pull just stored."""
         async with self.database.session() as session:
-            return await self.meeting_weekly_counter.recount(session, pulled_from)
+            return await self.meeting_weekly_counter.recount(session)
 
     async def sync_google_chat_history_messages(self):
         """API endpoint to trigger the fetching of messages for all SPACE type Google chat spaces."""
@@ -300,6 +299,12 @@ class HistoricalController:
         Note:
             Due to Google Admin Reports API limitations, this endpoint only
             supports synchronizing data within the last 180 days.
+
+            Run a pull that reaches back before the activity window away from
+            the daily pull (10:50 UTC). Each pull ends by trimming meetings
+            before the window from Redis, so the daily one can delete what a
+            backfill has just stored before the backfill counts it; what the
+            backfill would have added to those weeks is then lost.
         """
         time_min, time_max = self.date_time_utils.resolve_start_end_timestamps(
             request_body.start_date, request_body.end_date
@@ -311,9 +316,7 @@ class HistoricalController:
                 time_min,
                 time_max,
             )
-            weekly = await self._recount_meeting_weeks(
-                datetime.fromisoformat(time_min).date()
-            )
+            weekly = await self._recount_meeting_weeks()
 
         return api_response(
             success=True,
