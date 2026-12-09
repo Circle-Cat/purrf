@@ -18,12 +18,14 @@ class CodeActivityController:
     """The Code report in Data Search: Gerrit changes and GitHub pull requests
     counted together."""
 
-    def __init__(self, code_activity_service):
+    def __init__(self, code_activity_service, database):
         """
         Args:
             code_activity_service: CodeActivityService.
+            database: Database, for read-only sessions.
         """
         self.code_activity_service = code_activity_service
+        self.database = database
 
         self.router = APIRouter(tags=["code"])
         self.router.add_api_route(
@@ -45,15 +47,18 @@ class CodeActivityController:
 
     async def get_code_stats(self, body: CodeStatsRequest):
         """Counts per ldap over a date range, optionally for some repositories."""
-        stats = await self.code_activity_service.stats(
-            ldaps=body.ldaps,
-            start_date=body.startDate,
-            end_date=body.endDate,
-            repos=body.repos,
-        )
+        async with self.database.session() as session:
+            stats = await self.code_activity_service.stats(
+                session,
+                ldaps=body.ldaps,
+                start_date=body.startDate,
+                end_date=body.endDate,
+                repos=body.repos,
+            )
         return api_response(message="Code activity fetched.", data=stats)
 
     async def get_code_repos(self):
         """Every repository with any counts, for the report's filter."""
-        repos = await self.code_activity_service.list_repos()
+        async with self.database.session() as session:
+            repos = await self.code_activity_service.list_repos(session)
         return api_response(message="Code repositories fetched.", data=repos)

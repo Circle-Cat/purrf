@@ -78,7 +78,6 @@ class TaskAnalyticsService:
         ldap_service,
         retry_utils,
         activity_query_cache,
-        database,
         issue_weekly_stats_repository,
         linear_issues,
         today=lambda: datetime.now(timezone.utc).date(),
@@ -93,7 +92,6 @@ class TaskAnalyticsService:
             ldap_service: A LdapService instance for performing LDAP lookups.
             retry_utils: A RetryUtils for handling retries on transient errors.
             activity_query_cache: ActivityQueryCache shared by the activity read paths.
-            database: Database, for read-only sessions.
             issue_weekly_stats_repository: IssueWeeklyStatsRepository, for
                 finished issues before the activity window.
             linear_issues: LinearIssues, for Linear issues inside the window
@@ -106,7 +104,6 @@ class TaskAnalyticsService:
         self.ldap_service = ldap_service
         self.retry_utils = retry_utils
         self.activity_query_cache = activity_query_cache
-        self.database = database
         self.issue_weekly_stats_repository = issue_weekly_stats_repository
         self.linear_issues = linear_issues
         self.today = today
@@ -153,6 +150,7 @@ class TaskAnalyticsService:
 
     async def get_issues_summary(
         self,
+        session,
         status_list: list[TaskStatus] | None,
         ldaps: list[str] | None,
         project_ids: list[str] | None,
@@ -180,6 +178,8 @@ class TaskAnalyticsService:
         confirmed address of its user, or to its company address.
 
         Args:
+            session : AsyncSession
+                For the weekly totals and the Linear accounts.
             status_list : list[TaskStatus] | None
                 List of Jira issue statuses to include (e.g., DONE, IN_PROGRESS, TODO).
                 If None, defaults to all three.
@@ -275,20 +275,20 @@ class TaskAnalyticsService:
         )
         weekly = None
         linear_accounts = {}
-        if read_weekly or linear_done or linear_open:
-            async with self.database.session() as session:
-                if read_weekly:
-                    weekly = await self.issue_weekly_stats_repository.totals_by_ldap(
-                        session,
-                        ldaps,
-                        covered.first_week,
-                        covered.last_week,
-                        weekly_projects,
-                    )
-                if linear_done or linear_open:
-                    linear_accounts = await self.issue_weekly_stats_repository.linear_accounts_by_ldap(
-                        session, ldaps
-                    )
+        if read_weekly:
+            weekly = await self.issue_weekly_stats_repository.totals_by_ldap(
+                session,
+                ldaps,
+                covered.first_week,
+                covered.last_week,
+                weekly_projects,
+            )
+        if linear_done or linear_open:
+            linear_accounts = (
+                await self.issue_weekly_stats_repository.linear_accounts_by_ldap(
+                    session, ldaps
+                )
+            )
         emails = {email for accounts in linear_accounts.values() for email in accounts}
         linear_lists = {}
         if linear_done:

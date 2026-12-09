@@ -23,9 +23,6 @@ def _range(start: date, end: date):
 class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.session = MagicMock()
-        self.database = MagicMock()
-        self.database.session.return_value.__aenter__.return_value = self.session
-        self.database.session.return_value.__aexit__.return_value = None
         self.repo = MagicMock()
         self.repo.totals_by_ldap = AsyncMock(return_value={})
         self.repo.github_ids_by_ldap = AsyncMock(return_value={})
@@ -41,7 +38,6 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
         )
         self.service = CodeActivityService(
             logger=MagicMock(),
-            database=self.database,
             code_weekly_stats_repository=self.repo,
             redis_client=self.redis,
             ldap_service=self.ldap_service,
@@ -53,7 +49,7 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
         self.repo.totals_by_ldap.return_value = {"alice": CodeTotals(merged=2)}
 
         totals = await self.service.totals_by_ldap(
-            ["alice"], "2026-11-04", "2026-11-28"
+            self.session, ["alice"], "2026-11-04", "2026-11-28"
         )
 
         self.assertEqual(totals, {"alice": CodeTotals(merged=2)})
@@ -76,7 +72,7 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
         self.redis.hgetall.return_value = {"4242": "2"}
 
         stats = await self.service.stats(
-            ["alice", "carol", "nobody"], "2026-11-04", None
+            self.session, ["alice", "carol", "nobody"], "2026-11-04", None
         )
 
         self.assertEqual(
@@ -112,13 +108,19 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
             },
         )
         self.redis.hgetall.assert_called_once_with(OPEN_PULLS_KEY)
+        self.repo.totals_by_ldap.assert_awaited_once()
+        self.assertIs(self.repo.totals_by_ldap.await_args.args[0], self.session)
+        self.repo.github_ids_by_ldap.assert_awaited_once()
+        self.assertIs(self.repo.github_ids_by_ldap.await_args.args[0], self.session)
 
     async def test_open_counts_are_none_for_a_range_ending_before_today(self):
         self.date_time_util.get_start_end_timestamps.return_value = _range(
             date(2026, 10, 1), date(2026, 10, 31)
         )
 
-        stats = await self.service.stats(["alice"], "2026-10-01", "2026-10-31")
+        stats = await self.service.stats(
+            self.session, ["alice"], "2026-10-01", "2026-10-31"
+        )
 
         self.assertIsNone(stats["alice"]["under_review"])
         self.redis.hgetall.assert_not_called()
@@ -150,20 +152,27 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
             "b",
         ]
 
-        stats = await self.service.stats(None, None, None)
+        stats = await self.service.stats(self.session, None, None, None)
 
         self.assertEqual(sorted(stats), ["a", "b"])
 
     async def test_stats_pass_repositories_and_drop_blank_ones(self):
-        await self.service.stats(["alice"], None, None, repos=["purrf", ""])
-        await self.service.stats(["alice"], None, None, repos=[""])
+        await self.service.stats(
+            self.session, ["alice"], None, None, repos=["purrf", ""]
+        )
+        await self.service.stats(self.session, ["alice"], None, None, repos=[""])
 
         first, second = self.repo.totals_by_ldap.await_args_list
         self.assertEqual(first.args[4], ["purrf"])
         self.assertIsNone(second.args[4])
+        self.assertIs(first.args[0], self.session)
+        self.assertIs(second.args[0], self.session)
 
     async def test_list_repos(self):
-        self.assertEqual(await self.service.list_repos(), ["admin", "purrf"])
+        self.assertEqual(
+            await self.service.list_repos(self.session), ["admin", "purrf"]
+        )
+        self.repo.list_repos.assert_awaited_once_with(self.session)
 
 
 class TestCodeActivityServiceInsideTheWindow(unittest.IsolatedAsyncioTestCase):
@@ -171,9 +180,6 @@ class TestCodeActivityServiceInsideTheWindow(unittest.IsolatedAsyncioTestCase):
 
     def setUp(self):
         self.session = MagicMock()
-        self.database = MagicMock()
-        self.database.session.return_value.__aenter__.return_value = self.session
-        self.database.session.return_value.__aexit__.return_value = None
         self.repo = MagicMock()
         self.repo.totals_by_ldap = AsyncMock(return_value={"alice": CodeTotals(9)})
         self.repo.github_ids_by_ldap = AsyncMock(return_value={"alice": 1001})
@@ -190,7 +196,6 @@ class TestCodeActivityServiceInsideTheWindow(unittest.IsolatedAsyncioTestCase):
         self.date_time_util = MagicMock()
         self.service = CodeActivityService(
             logger=MagicMock(),
-            database=self.database,
             code_weekly_stats_repository=self.repo,
             redis_client=self.redis,
             ldap_service=MagicMock(),
@@ -205,20 +210,23 @@ class TestCodeActivityServiceInsideTheWindow(unittest.IsolatedAsyncioTestCase):
         # Wednesday 4 Nov to Tuesday 10 Nov.
         self._ask(date(2026, 11, 4), date(2026, 11, 10))
 
-        stats = await self.service.stats(["alice"], "2026-11-04", "2026-11-10")
+        stats = await self.service.stats(
+            self.session, ["alice"], "2026-11-04", "2026-11-10"
+        )
 
         self.assertEqual(stats["alice"]["merged"], 2)
         self.assertEqual(stats["alice"]["loc_merged"], 12)
         self.assertEqual(stats["alice"]["code_week_start"], "2026-11-04")
         self.assertEqual(stats["alice"]["code_week_end"], "2026-11-10")
         self.repo.totals_by_ldap.assert_not_awaited()
+        self.repo.github_ids_by_ldap.assert_awaited_once_with(self.session, ["alice"])
 
     async def test_totals_inside_the_window_skip_people_without_events(self):
         self._ask(date(2026, 11, 4), date(2026, 11, 10))
         self.repo.github_ids_by_ldap.return_value = {"alice": 1001, "bob": 1002}
 
         totals = await self.service.totals_by_ldap(
-            ["alice", "bob", "carol"], "2026-11-04", "2026-11-10"
+            self.session, ["alice", "bob", "carol"], "2026-11-04", "2026-11-10"
         )
 
         self.assertEqual(totals, {"alice": CodeTotals(merged=2, loc_merged=12)})
@@ -230,7 +238,7 @@ class TestCodeActivityServiceInsideTheWindow(unittest.IsolatedAsyncioTestCase):
         self._ask(date(2026, 11, 4), date(2026, 11, 10))
 
         totals = await self.service.totals_by_ldap(
-            ["alice"], "2026-11-04", "2026-11-10"
+            self.session, ["alice"], "2026-11-04", "2026-11-10"
         )
 
         self.assertEqual(totals, {"alice": CodeTotals(9)})
@@ -243,7 +251,7 @@ class TestCodeActivityServiceInsideTheWindow(unittest.IsolatedAsyncioTestCase):
         self._ask(date(2026, 9, 6), date(2026, 11, 10))
 
         totals = await self.service.totals_by_ldap(
-            ["alice"], "2026-09-06", "2026-11-10"
+            self.session, ["alice"], "2026-09-06", "2026-11-10"
         )
 
         self.assertEqual(totals, {"alice": CodeTotals(9)})

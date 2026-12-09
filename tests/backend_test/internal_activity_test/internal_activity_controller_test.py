@@ -181,6 +181,10 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.task_analytics_service.get_issues_summary.assert_awaited_once()
+        self.assertIs(
+            self.task_analytics_service.get_issues_summary.await_args.args[0],
+            self.mock_session,
+        )
 
     def test_get_task_detail_batch(self):
         """Test TASK_DETAIL_BATCH_ENDPOINT (POST)."""
@@ -306,6 +310,9 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.summary_service.get_summary.assert_awaited_once()
+        self.assertIs(
+            self.summary_service.get_summary.await_args.args[0], self.mock_session
+        )
 
     def test_get_summary_refuses_an_empty_group_list(self):
         """No group means no members to sum; it used to reach the LDAP lookup

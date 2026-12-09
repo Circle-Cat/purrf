@@ -24,7 +24,6 @@ class GoogleCalendarAnalyticsService:
         retry_utils,
         ldap_service,
         activity_query_cache,
-        database,
         meeting_weekly_stats_repository,
         today=lambda: datetime.now(timezone.utc).date(),
     ):
@@ -38,7 +37,6 @@ class GoogleCalendarAnalyticsService:
             ldap_service: The LDAP service instance for retrieving LDAP data.
               Missing LDAP data will be backfilled.
             activity_query_cache: ActivityQueryCache shared by the activity read paths.
-            database: Database, for read-only sessions.
             meeting_weekly_stats_repository: MeetingWeeklyStatsRepository, for
                 meeting time before the activity window.
             today: Today's UTC date; replaceable in tests.
@@ -48,7 +46,6 @@ class GoogleCalendarAnalyticsService:
         self.retry_utils = retry_utils
         self.ldap_service = ldap_service
         self.activity_query_cache = activity_query_cache
-        self.database = database
         self.meeting_weekly_stats_repository = meeting_weekly_stats_repository
         self.today = today
 
@@ -284,7 +281,7 @@ class GoogleCalendarAnalyticsService:
         return combined_result
 
     async def meeting_hours_by_ldap(
-        self, ldaps: list[str], start_dt: datetime, end_dt: datetime
+        self, session, ldaps: list[str], start_dt: datetime, end_dt: datetime
     ) -> dict[str, float]:
         """Meeting hours per ldap over every calendar in the calendar index.
 
@@ -296,6 +293,7 @@ class GoogleCalendarAnalyticsService:
         their first trim.
 
         Args:
+            session: AsyncSession, for the weekly totals.
             ldaps: Whose meeting hours to add up.
             start_dt: Start of the range, UTC.
             end_dt: End of the range, UTC.
@@ -315,15 +313,14 @@ class GoogleCalendarAnalyticsService:
                 start_date=start_dt,
                 end_date=end_dt,
             )
-        async with self.database.session() as session:
-            counted = await self.meeting_weekly_stats_repository.has_rows(session)
-            totals = (
-                await self.meeting_weekly_stats_repository.totals_by_ldap(
-                    session, ldaps, covered.first_week, covered.last_week, calendar_ids
-                )
-                if counted
-                else None
+        counted = await self.meeting_weekly_stats_repository.has_rows(session)
+        totals = (
+            await self.meeting_weekly_stats_repository.totals_by_ldap(
+                session, ldaps, covered.first_week, covered.last_week, calendar_ids
             )
+            if counted
+            else None
+        )
         if totals is None:
             return self.get_meeting_hours_for_user(
                 calendar_ids=calendar_ids,
