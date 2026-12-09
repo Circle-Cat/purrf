@@ -81,6 +81,11 @@ RESUME_BUCKET = "RESUME_BUCKET"
 MENTORSHIP_CALENDAR_ID = "MENTORSHIP_CALENDAR_ID"
 INTERVIEW_CALENDAR_ID = "INTERVIEW_CALENDAR_ID"
 
+# Comma-separated IDs of the shared calendars work activity counts meetings
+# from, beside members' own calendars, which always count. Unset means only
+# members' own calendars count.
+ACTIVITY_CALENDAR_IDS = "ACTIVITY_CALENDAR_IDS"
+
 # Auth0 multi-IdP email OTP / account-link flow.
 # Passwordless app drives the OTP send + verify; the M2M app holds Management
 # API credentials for identity linking and app_metadata writes.

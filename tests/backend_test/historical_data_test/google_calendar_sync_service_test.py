@@ -115,67 +115,142 @@ class TestGoogleCalendarSyncService(TestCase):
         self.assertEqual(calendars[0].calendar_id, "cal_1")
         self.assertEqual(calendars[0].access_role, "reader")
 
-    def test_cache_calendars_skips_bot_owned_calendars(self):
-        """Calendars this bot account owns are its own operational containers.
+    def _service_listing(self, calendar_ids):
+        return GoogleCalendarSyncService(
+            logger=self.mock_logger,
+            redis_client=self.mock_redis_client,
+            google_calendar_client=self.mock_google_calendar_client,
+            google_reports_client=self.mock_google_reports_client,
+            retry_utils=self.mock_retry_utils,
+            google_service=self.mock_google_service,
+            bot_account_email="purrf@circlecat.org",
+            activity_calendar_ids=calendar_ids,
+        )
 
-        All three environments impersonate the same account, so every
-        purrf-created calendar is visible to every environment. Without this
-        filter each environment's analytics would ingest every other
-        environment's meetings. Real team calendars are made by people and
-        shared in as reader/writer, so accessRole is the honest discriminator.
+    def _indexed(self):
+        """The mapping the rebuilt calendar index was written with."""
+        pipeline = self.mock_redis_client.pipeline.return_value
+        pipeline.hset.assert_called_once()
+        return pipeline.hset.call_args.kwargs["mapping"]
 
-        Nothing is lost by skipping them: the meetings are also on the
-        attendees' own calendars, which the per-person sweep already covers,
-        and events are deduplicated by event id.
-        """
+    def test_cache_calendars_indexes_only_listed_calendars(self):
+        """Shared calendars that are not listed stay out of the index and the sync."""
         self.mock_google_calendar_client.calendarList.return_value.list.return_value.execute.return_value = {
             "items": [
                 {
-                    "id": "c_own@group.calendar.google.com",
-                    "summary": "Purrf Mentorship (prod)",
-                    "accessRole": "owner",
-                },
-                {
-                    "id": "c_shared@group.calendar.google.com",
-                    "summary": "Circle Cat Volunteer",
+                    "id": "c_listed@group.calendar.google.com",
+                    "summary": "Volunteer Hours",
                     "accessRole": "reader",
                 },
-            ]
-        }
-
-        result = self.service._cache_calendars()
-
-        self.assertEqual(result, ["c_shared@group.calendar.google.com"])
-        hset_calendar_ids = [
-            call.args[1]
-            for call in self.mock_redis_client.pipeline.return_value.hset.call_args_list
-        ]
-        # The skip must happen before the hset: this hash is the calendar
-        # dimension analytics reads, so a bot calendar cached here would show
-        # up in the UI as an option with no data behind it.
-        self.assertNotIn("c_own@group.calendar.google.com", hset_calendar_ids)
-
-    def test_cache_calendars_logs_each_skipped_bot_calendar(self):
-        """The skip must be visible.
-
-        This rule silently drops a calendar, so if someone ever shares a real
-        team calendar in at owner level it would vanish from analytics with no
-        signal. The log line is that signal.
-        """
-        self.mock_google_calendar_client.calendarList.return_value.list.return_value.execute.return_value = {
-            "items": [
+                {
+                    "id": "c_other@group.calendar.google.com",
+                    "summary": "Newly Shared",
+                    "accessRole": "reader",
+                },
                 {
                     "id": "c_own@group.calendar.google.com",
                     "summary": "Purrf Mentorship (prod)",
                     "accessRole": "owner",
-                }
+                },
             ]
         }
+        service = self._service_listing(["c_listed@group.calendar.google.com"])
 
-        self.service._cache_calendars()
+        result = service._cache_calendars()
 
-        logged = " ".join(str(c) for c in self.mock_logger.info.call_args_list)
-        self.assertIn("c_own@group.calendar.google.com", logged)
+        self.assertEqual(result, ["c_listed@group.calendar.google.com"])
+        self.assertEqual(
+            self._indexed(),
+            {
+                "personal": "Personal Calendars",
+                "c_listed@group.calendar.google.com": "Volunteer Hours",
+            },
+        )
+
+    def test_cache_calendars_replaces_the_whole_index(self):
+        """The index is deleted before it is written, in the same pipeline.
+
+        Fields were only ever added before, so a calendar no longer synced
+        stayed in Data Search as a source.
+        """
+        self.mock_google_calendar_client.calendarList.return_value.list.return_value.execute.return_value = {
+            "items": []
+        }
+        pipeline = self.mock_redis_client.pipeline.return_value
+
+        self._service_listing([])._cache_calendars()
+
+        calls = [c[0] for c in pipeline.method_calls]
+        self.assertLess(calls.index("delete"), calls.index("hset"))
+        pipeline.delete.assert_called_once_with("calendarlist")
+        self.assertEqual(self._indexed(), {"personal": "Personal Calendars"})
+        self.mock_retry_utils.execute_pipeline.assert_called_once_with(pipeline)
+
+    def test_cache_calendars_keeps_a_listed_calendar_the_list_call_missed(self):
+        """A failed calendar list call must not drop a listed calendar from the index.
+
+        A listed calendar never indexed before is left out: there is no name
+        to show for it.
+        """
+        self.mock_google_calendar_client.calendarList.return_value.list.return_value.execute.side_effect = Exception(
+            "Deadline Exceeded"
+        )
+        self.mock_redis_client.hgetall.return_value = {
+            "personal": "Personal Calendars",
+            "c_known@group.calendar.google.com": "Board Meetings",
+            "c_dropped@group.calendar.google.com": "Old Team",
+        }
+        service = self._service_listing([
+            "c_known@group.calendar.google.com",
+            "c_unseen@group.calendar.google.com",
+        ])
+
+        result = service._cache_calendars()
+
+        self.assertEqual(result, ["c_known@group.calendar.google.com"])
+        self.assertEqual(
+            self._indexed(),
+            {
+                "personal": "Personal Calendars",
+                "c_known@group.calendar.google.com": "Board Meetings",
+            },
+        )
+        logged = " ".join(str(c) for c in self.mock_logger.warning.call_args_list)
+        self.assertIn("c_known@group.calendar.google.com", logged)
+        self.assertIn("c_unseen@group.calendar.google.com", logged)
+
+    def test_pull_calendar_history_syncs_listed_and_personal_calendars(self):
+        self.mock_google_service.list_directory_all_people_ldap.return_value = {
+            "id-1": "alice",
+        }
+        self.mock_google_calendar_client.calendarList.return_value.list.return_value.execute.return_value = {
+            "items": [
+                {
+                    "id": "c_listed@group.calendar.google.com",
+                    "summary": "Volunteer Hours",
+                    "accessRole": "reader",
+                },
+                {
+                    "id": "c_other@group.calendar.google.com",
+                    "summary": "Newly Shared",
+                    "accessRole": "writer",
+                },
+            ]
+        }
+        service = self._service_listing(["c_listed@group.calendar.google.com"])
+
+        with (
+            patch.object(
+                service, "_cache_calendar_events", return_value={}
+            ) as mock_cache_events,
+            patch.object(service, "_cache_events_attendees"),
+        ):
+            service.pull_calendar_history(self.time_min_str, self.time_max_str)
+
+        self.assertEqual(
+            mock_cache_events.call_args.args[0],
+            ["c_listed@group.calendar.google.com", "alice@circlecat.org"],
+        )
 
     def test_pull_calendar_history_excludes_the_bot_account_calendar(self):
         """The bot account is listed in the domain directory like a person.

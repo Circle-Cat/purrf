@@ -29,7 +29,7 @@ class GoogleCalendarSyncService:
     for efficient querying, analytics, and downstream processing.
 
     This service integrates multiple Google Workspace APIs and is responsible for:
-      - Discovering and caching accessible calendars.
+      - Caching the listed shared calendars as the calendar index.
       - Fetching calendar events within a given time range.
       - Extracting Google Meet meeting codes from calendar events.
       - Retrieving Google Meet attendance (join/leave) records via Admin Reports API.
@@ -87,6 +87,7 @@ class GoogleCalendarSyncService:
         retry_utils,
         google_service,
         bot_account_email=None,
+        activity_calendar_ids=None,
     ):
         """
         Initializes the GoogleCalendarSyncService with necessary clients and logger.
@@ -103,6 +104,9 @@ class GoogleCalendarSyncService:
                 creates meetings on are counted as an employee's own calendar,
                 and every environment's analytics picks up every other
                 environment's meetings.
+            activity_calendar_ids: The shared calendars whose meetings are
+                synced, beside members' own calendars, which always are.
+                Calendars shared to the account but not listed are ignored.
         """
         self.logger = logger
         self.redis_client = redis_client
@@ -111,6 +115,7 @@ class GoogleCalendarSyncService:
         self.retry_utils = retry_utils
         self.google_service = google_service
         self.bot_account_email = bot_account_email
+        self.activity_calendar_ids = list(activity_calendar_ids or [])
 
     def _is_circlecat_email(self, email: str) -> bool:
         """
@@ -508,58 +513,54 @@ class GoogleCalendarSyncService:
 
     def _cache_calendars(self) -> list[str]:
         """
-        Fetch calendar metadata from the Google Calendar API and cache it in Redis.
+        Rebuild the calendar index in Redis from the listed shared calendars.
 
-        This method:
-        - Retrieves all accessible calendars via the Calendar API.
-        - Filters out personal user calendars, system-generated calendars, and
-                calendars owned by this bot account.
-        - Caches valid calendar metadata into Redis as:
-                calendar_id -> calendar summary
-        - Inserts a static alias entry:
-                "personal" -> "Personal Calendars"
+        The index maps calendar_id -> summary, plus "personal" -> "Personal
+        Calendars", and is what Data Search offers as calendar sources. It is
+        replaced as a whole in one transaction, so a calendar taken off
+        activity_calendar_ids also leaves the index.
+
+        A listed calendar missing from the account's calendar list is logged
+        and keeps the name it already has in the index, so one failed calendar
+        list call does not drop it. A listed calendar never seen before is
+        left out until it is visible.
 
         Returns:
             list[str]:
-                A list of cached calendar IDs, excluding the synthetic "personal" entry.
+                The listed calendar IDs now in the index, excluding "personal".
         """
-        calendars = self._get_calendar_list()
-        filtered_ids = []
-        pipeline = self.redis_client.pipeline()
-        pipeline.hset(GOOGLE_CALENDAR_LIST_INDEX_KEY, "personal", "Personal Calendars")
-
-        for cal in calendars:
-            cid = cal.calendar_id
-            # Skip personal user calendars or system-generated calendars
-            if self._is_circlecat_email(cid) or cid.endswith(
-                "@group.v.calendar.google.com"
-            ):
-                continue
-            # Skip calendars this bot account owns. They are Purrf's own
-            # operational containers -- the per-scenario, per-environment
-            # calendars app-created meetings live on -- not organizational
-            # calendars. Real team calendars are created by people and shared
-            # in as reader/writer. All three environments impersonate the same
-            # account and therefore see all of these, so without this filter
-            # every environment's analytics would ingest every other
-            # environment's meetings.
-            #
-            # Nothing is lost: those meetings are also on the attendees' own
-            # calendars, which the per-person sweep covers, and events are
-            # deduplicated by event id.
-            if cal.access_role == "owner":
-                self.logger.info(
-                    "[GoogleCalendarSyncService] skipping calendar owned by this "
-                    "bot account: id=%s summary=%s",
-                    cid,
-                    cal.summary,
+        visible = {cal.calendar_id: cal.summary for cal in self._get_calendar_list()}
+        missing = [cid for cid in self.activity_calendar_ids if cid not in visible]
+        previous = {}
+        if missing:
+            self.logger.warning(
+                "[GoogleCalendarSyncService] listed calendars not visible to "
+                "this account: %s",
+                missing,
+            )
+            previous = (
+                self.retry_utils.get_retry_on_transient(
+                    self.redis_client.hgetall, GOOGLE_CALENDAR_LIST_INDEX_KEY
                 )
-                continue
-            pipeline.hset(GOOGLE_CALENDAR_LIST_INDEX_KEY, cid, cal.summary)
-            filtered_ids.append(cid)
+                or {}
+            )
 
+        names = {"personal": "Personal Calendars"}
+        calendar_ids = []
+        for cid in self.activity_calendar_ids:
+            if cid in visible:
+                names[cid] = visible[cid]
+            elif cid in previous:
+                names[cid] = previous[cid]
+            else:
+                continue
+            calendar_ids.append(cid)
+
+        pipeline = self.redis_client.pipeline()
+        pipeline.delete(GOOGLE_CALENDAR_LIST_INDEX_KEY)
+        pipeline.hset(GOOGLE_CALENDAR_LIST_INDEX_KEY, mapping=names)
         self.retry_utils.execute_pipeline(pipeline)
-        return filtered_ids
+        return calendar_ids
 
     def _cache_calendar_events(
         self, calendar_ids: list[str], time_min: str, time_max: str
