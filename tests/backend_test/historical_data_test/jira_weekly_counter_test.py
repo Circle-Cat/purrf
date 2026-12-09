@@ -1,6 +1,6 @@
 import unittest
 from datetime import date, timedelta
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from backend.common.constants import (
     JIRA_ISSUE_DETAILS_KEY,
@@ -26,6 +26,10 @@ def done_key(ldap, project):
     )
 
 
+def detail_key(issue_id):
+    return JIRA_ISSUE_DETAILS_KEY.format(issue_id=issue_id)
+
+
 class JiraWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.redis = FakeRedis()
@@ -47,8 +51,13 @@ class JiraWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
             done_key(ldap, project), {issue_id: int(day.strftime("%Y%m%d"))}
         )
         self.redis.hset(
-            JIRA_ISSUE_DETAILS_KEY.format(issue_id=issue_id),
-            mapping={"story_point": points, "ldap": ldap},
+            detail_key(issue_id),
+            mapping={
+                "story_point": points,
+                "ldap": ldap,
+                "project_id": project,
+                "issue_status": "done",
+            },
         )
 
     def written(self):
@@ -132,6 +141,120 @@ class JiraWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
         weeks, rows = self.written()
         self.assertEqual(weeks, WINDOW_WEEKS)
         self.assertEqual(rows, [])
+
+    async def test_later_runs_trim_issues_finished_before_the_window(self):
+        self.finish("alice", "100", "old", WINDOW_START - timedelta(days=1), 3)
+        self.finish("alice", "100", "new", WINDOW_START, 5)
+        self.finish("bob", "200", "older", date(2024, 3, 6), 2)
+        in_progress = JIRA_LDAP_PROJECT_STATUS_INDEX_KEY.format(
+            ldap="bob", project_id="200", status="in_progress"
+        )
+        self.redis.sadd(in_progress, "open")
+        self.redis.hset(
+            detail_key("open"),
+            mapping={"ldap": "bob", "project_id": "200", "issue_status": "in_progress"},
+        )
+
+        report = await self.counter.recount(self.session)
+
+        self.assertEqual(report["trimmed"], 2)
+        self.assertEqual(self.redis.zrange(done_key("alice", "100"), 0, -1), ["new"])
+        self.assertNotIn(done_key("bob", "200"), self.redis.zsets)
+        self.assertEqual(self.redis.hgetall(detail_key("old")), {})
+        self.assertEqual(self.redis.hgetall(detail_key("older")), {})
+        self.assertNotEqual(self.redis.hgetall(detail_key("new")), {})
+        self.assertEqual(self.redis.smembers(in_progress), {"open"})
+        self.assertNotEqual(self.redis.hgetall(detail_key("open")), {})
+
+    async def test_an_entry_without_details_still_goes(self):
+        self.redis.zadd(done_key("alice", "100"), {"bare": 20260901})
+
+        report = await self.counter.recount(self.session)
+
+        self.assertEqual(report["trimmed"], 1)
+        self.assertNotIn(done_key("alice", "100"), self.redis.zsets)
+
+    async def test_the_trim_leaves_the_next_count_unchanged(self):
+        self.finish("alice", "100", "old", WINDOW_START - timedelta(days=1), 3)
+        self.finish("alice", "100", "new", WINDOW_START + timedelta(days=2), 5)
+        await self.counter.recount(self.session)
+        first = self.written()
+
+        await self.counter.recount(self.session)
+
+        self.assertEqual(self.written(), first)
+
+    async def test_the_first_run_trims_nothing(self):
+        self.repo.has_rows.return_value = False
+        self.finish("alice", "100", "old", WINDOW_START - timedelta(days=1), 3)
+
+        report = await self.counter.recount(self.session)
+
+        self.assertEqual(report["trimmed"], 0)
+        self.assertEqual(self.redis.zrange(done_key("alice", "100"), 0, -1), ["old"])
+        self.assertNotEqual(self.redis.hgetall(detail_key("old")), {})
+
+    async def test_details_that_moved_on_stay(self):
+        """A stale entry whose issue was since reopened, reassigned or moved:
+        the entry goes, the details stay with the index that holds them now."""
+        before = WINDOW_START - timedelta(days=1)
+        for issue_id, change in (
+            ("reopened", {"issue_status": "in_progress"}),
+            ("reassigned", {"ldap": "bob"}),
+            ("moved", {"project_id": "200"}),
+        ):
+            self.finish("alice", "100", issue_id, before, 1)
+            self.redis.hset(detail_key(issue_id), mapping=change)
+
+        report = await self.counter.recount(self.session)
+
+        self.assertEqual(report["trimmed"], 3)
+        self.assertNotIn(done_key("alice", "100"), self.redis.zsets)
+        for issue_id in ("reopened", "reassigned", "moved"):
+            self.assertNotEqual(self.redis.hgetall(detail_key(issue_id)), {})
+
+    async def test_trimming_waits_for_the_totals_to_be_written(self):
+        self.finish("alice", "100", "old", WINDOW_START - timedelta(days=1), 3)
+        self.repo.replace_weeks.side_effect = RuntimeError("database down")
+
+        with self.assertRaises(RuntimeError):
+            await self.counter.recount(self.session)
+
+        self.assertEqual(self.redis.zrange(done_key("alice", "100"), 0, -1), ["old"])
+        self.assertNotEqual(self.redis.hgetall(detail_key("old")), {})
+
+    async def test_the_totals_are_committed_before_the_trim(self):
+        self.finish("alice", "100", "old", WINDOW_START - timedelta(days=1), 3)
+        order = []
+        self.session.commit.side_effect = lambda: order.append("commit")
+        trim = self.counter.trim_before
+        self.counter.trim_before = lambda cutoff: order.append(cutoff) or trim(cutoff)
+
+        await self.counter.recount(self.session)
+
+        self.assertEqual(order, ["commit", WINDOW_START])
+
+    async def test_a_trim_cut_short_leaves_the_index_entries_to_find_again(self):
+        self.finish("alice", "100", "old", WINDOW_START - timedelta(days=1), 3)
+
+        with patch.object(self.redis, "delete", side_effect=RuntimeError("cut")):
+            with self.assertRaises(RuntimeError):
+                await self.counter.recount(self.session)
+
+        self.assertEqual(self.redis.zrange(done_key("alice", "100"), 0, -1), ["old"])
+
+    async def test_a_trim_spread_over_many_round_trips_deletes_it_all(self):
+        before = WINDOW_START - timedelta(days=1)
+        for i in range(5):
+            self.finish(f"user{i}", "100", f"old{i}", before, 1)
+
+        with patch("backend.historical_data.jira_weekly_counter._TRIM_BATCH", 2):
+            report = await self.counter.recount(self.session)
+
+        self.assertEqual(report["trimmed"], 5)
+        for i in range(5):
+            self.assertNotIn(done_key(f"user{i}", "100"), self.redis.zsets)
+            self.assertEqual(self.redis.hgetall(detail_key(f"old{i}")), {})
 
 
 if __name__ == "__main__":
