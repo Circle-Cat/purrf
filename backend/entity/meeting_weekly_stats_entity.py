@@ -26,9 +26,9 @@ class MeetingWeeklyStatsEntity(Base):
     ``seconds`` adds up every stretch the person was in the meeting, and
     ``meetings`` counts the meetings they joined.
 
-    The daily calendar sync recomputes and overwrites the recent weeks; older
-    weeks stay as they were last written. ``week_start`` is the Monday of the
-    week (UTC).
+    The daily calendar sync recomputes and overwrites the recent weeks; an
+    older week's row is only ever replaced by one with more time.
+    ``week_start`` is the Monday of the week (UTC).
     """
 
     __tablename__ = "meeting_weekly_stats"
