@@ -86,6 +86,7 @@ from backend.common.environment_constants import (
     JIRA_USER,
     MENTORSHIP_CALENDAR_ID,
     INTERVIEW_CALENDAR_ID,
+    ACTIVITY_CALENDAR_IDS,
     MATCHER_JOB_SUBS,
     NOTIFICATION_PUSHER_SUBS,
     NOTIFICATION_TOPIC,
@@ -607,6 +608,11 @@ class AppDependencyBuilder:
             retry_utils=self.retry_utils,
             google_service=self.google_service,
             bot_account_email=user_email,
+            activity_calendar_ids=[
+                calendar_id.strip()
+                for calendar_id in (os.getenv(ACTIVITY_CALENDAR_IDS) or "").split(",")
+                if calendar_id.strip()
+            ],
         )
         self.google_chat_history_sync_service = GoogleChatHistorySyncService(
             logger=self.logger,
