@@ -104,8 +104,9 @@ const formatTaskBriefsData = (taskBriefs, ldapsAndDisplayNames, statusList) => {
  *   the issue; null for Linear issues, which have none, shown as `-`.
  * @param {string} [props.task.issue_id] - The id asked for; shown when
  *   `issue_key` is missing.
- * @param {string} [props.task.url] - Link to the issue; set for Linear issues.
- *   Only an https link is followed.
+ * @param {string|null} [props.task.url] - Link to the issue on Jira or
+ *   Linear; null for a Jira issue stored without its key. Only an https link
+ *   is followed.
  * @param {string} [props.task.finish_date] - Date string in `YYYYMMDD` format.
  *   If provided, it will be parsed into `YYYY/MM/DD`.
  *   If missing or invalid, a hyphen (`-`) will be displayed instead.
