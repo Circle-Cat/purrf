@@ -4,6 +4,7 @@ from backend.internal_activity_service.activity_query_cache import (
 )
 from backend.common.constants import (
     DATE_FORMAT_YMD_NOSEP,
+    JIRA_BROWSE_URL,
     JIRA_ISSUE_DETAILS_KEY,
     JIRA_PROJECTS_KEY,
     TaskStatus,
@@ -429,8 +430,9 @@ class TaskAnalyticsService:
         Fetch issue details from Redis and return as a list of dicts.
 
         Each dict contains 'issue_id' and all fields from the Redis hash.
-        Missing fields are filled with None. Linear issues, asked for by
-        their identifiers, come back in the same shape (see
+        Missing fields are filled with None. A Jira issue's ``url`` links to
+        it on Jira, None when its key is not stored. Linear issues, asked for
+        by their identifiers, come back in the same shape (see
         _linear_issue_detail) with their ``url`` and ``source`` "linear".
 
         Args:
@@ -494,6 +496,11 @@ class TaskAnalyticsService:
                     field: redis_value.get(field) if redis_value else None
                     for field in all_fields
                 },
+                "url": (
+                    JIRA_BROWSE_URL.format(issue_key=redis_value["issue_key"])
+                    if redis_value and redis_value.get("issue_key")
+                    else None
+                ),
             }
             for issue_id, redis_value in zip(issue_ids, pipeline_results)
         ]

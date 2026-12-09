@@ -309,6 +309,10 @@ JIRA_LDAP_PROJECT_STATUS_INDEX_KEY = (
     "jira:ldap:{ldap}:project:{project_id}:status:{status}"
 )
 
+# Where people open a Jira issue. The backend reaches Jira at JIRA_SERVER, a
+# tailnet address browsers cannot use.
+JIRA_BROWSE_URL = "https://jira.circlecat.org/browse/{issue_key}"
+
 # Jira API configuration
 JIRA_MAX_RESULTS_DEFAULT = 1000
 JIRA_STORY_POINT_FIELD = "customfield_10106"
