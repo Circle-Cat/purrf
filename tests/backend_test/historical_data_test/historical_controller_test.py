@@ -1,6 +1,7 @@
 import asyncio
 import os
 import unittest
+from datetime import date
 from contextlib import asynccontextmanager
 from unittest.mock import MagicMock, AsyncMock, patch
 from fastapi import FastAPI, Request
@@ -61,6 +62,11 @@ class TestHistoricalController(unittest.TestCase):
         self.mock_jira_weekly_counter.recount = AsyncMock(
             return_value=self.weekly_report
         )
+        self.mock_meeting_weekly_counter = MagicMock()
+        self.meeting_report = {"weeks": 12, "rows": 30, "first_run": False}
+        self.mock_meeting_weekly_counter.recount = AsyncMock(
+            return_value=self.meeting_report
+        )
         self.mock_session = MagicMock()
         self.mock_database = MagicMock()
 
@@ -83,6 +89,7 @@ class TestHistoricalController(unittest.TestCase):
             employment_sync_service=self.mock_employment_sync_service,
             activity_query_cache=self.mock_activity_query_cache,
             jira_weekly_counter=self.mock_jira_weekly_counter,
+            meeting_weekly_counter=self.mock_meeting_weekly_counter,
             database=self.mock_database,
         )
 
@@ -233,8 +240,8 @@ class TestHistoricalController(unittest.TestCase):
         """Test Google Calendar pull history endpoint with JSON body."""
         self._set_authenticated_user()
         self.mock_datetime_utils.resolve_start_end_timestamps.return_value = (
-            "ts1",
-            "ts2",
+            "2026-06-13T00:00:00Z",
+            "2026-12-09T00:00:00Z",
         )
 
         payload = {"start_date": "2023-01-01", "end_date": "2023-01-02"}
@@ -244,8 +251,52 @@ class TestHistoricalController(unittest.TestCase):
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.mock_google_calendar_service.pull_calendar_history.assert_called_once_with(
-            "ts1", "ts2"
+            "2026-06-13T00:00:00Z", "2026-12-09T00:00:00Z"
         )
+
+    def test_pull_calendar_history_recounts_the_weeks(self):
+        self._set_authenticated_user()
+        self.mock_datetime_utils.resolve_start_end_timestamps.return_value = (
+            "2026-06-13T00:00:00Z",
+            "2026-12-09T00:00:00Z",
+        )
+        order = []
+        self.mock_google_calendar_service.pull_calendar_history.side_effect = (
+            lambda *_: order.append("pull")
+        )
+        self.mock_meeting_weekly_counter.recount.side_effect = (
+            lambda session, pulled_from: order.append("recount") or self.meeting_report
+        )
+
+        response = self.client.post(
+            GOOGLE_CALENDAR_PULL_HISTORY_ENDPOINT, json={}, headers=self.headers
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(order, ["pull", "recount"])
+        # From the first day pulled, so a backfill's earlier weeks are
+        # written again too.
+        self.mock_meeting_weekly_counter.recount.assert_awaited_once_with(
+            self.mock_session, date(2026, 6, 13)
+        )
+        self.assertEqual(response.json()["data"]["weekly_counts"], self.meeting_report)
+
+    def test_failed_calendar_pull_does_not_recount(self):
+        self._set_authenticated_user()
+        self.mock_datetime_utils.resolve_start_end_timestamps.return_value = (
+            "2026-06-13T00:00:00Z",
+            "2026-12-09T00:00:00Z",
+        )
+        self.mock_google_calendar_service.pull_calendar_history.side_effect = (
+            RuntimeError("Calendar unreachable")
+        )
+
+        with self.assertRaises(RuntimeError):
+            self.client.post(
+                GOOGLE_CALENDAR_PULL_HISTORY_ENDPOINT, json={}, headers=self.headers
+            )
+
+        self.mock_meeting_weekly_counter.recount.assert_not_awaited()
 
     def test_backfill_gerrit_changes_with_list_body(self):
         """Test Gerrit backfill endpoint with list parameter in request body."""
@@ -343,8 +394,8 @@ class TestHistoricalController(unittest.TestCase):
         """pull_calendar_history wraps Google Discovery .execute() and time.sleep; must offload."""
         self._set_authenticated_user()
         self.mock_datetime_utils.resolve_start_end_timestamps.return_value = (
-            "ts1",
-            "ts2",
+            "2026-06-13T00:00:00Z",
+            "2026-12-09T00:00:00Z",
         )
 
         with patch(
@@ -456,8 +507,8 @@ class TestHistoricalController(unittest.TestCase):
         """Freshly synced data must show without waiting out the cache TTL."""
         self._set_authenticated_user()
         self.mock_datetime_utils.resolve_start_end_timestamps.return_value = (
-            "ts1",
-            "ts2",
+            "2026-06-13T00:00:00Z",
+            "2026-12-09T00:00:00Z",
         )
         self.mock_jira_service.process_update_jira_issues.return_value = []
         self.mock_jira_service.backfill_all_jira_issues.return_value = 0
@@ -489,8 +540,8 @@ class TestHistoricalController(unittest.TestCase):
         """A sync failing midway may already have written part of its data."""
         self._set_authenticated_user()
         self.mock_datetime_utils.resolve_start_end_timestamps.return_value = (
-            "ts1",
-            "ts2",
+            "2026-06-13T00:00:00Z",
+            "2026-12-09T00:00:00Z",
         )
         failure = RuntimeError("source unreachable")
         self.mock_ms_member_service.sync_microsoft_members_to_redis.side_effect = (
