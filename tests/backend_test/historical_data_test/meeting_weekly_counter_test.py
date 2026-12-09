@@ -129,7 +129,7 @@ class MeetingWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
                 MeetingWeekCounts("bob", "personal", date(2026, 11, 23), 900, 1),
             ],
         )
-        self.session.commit.assert_awaited_once()
+        self.session.commit.assert_awaited()
 
     async def test_a_rejoined_meeting_counts_once_with_both_spans(self):
         self.meet(
@@ -171,6 +171,14 @@ class MeetingWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
         self.meet(
             "personal",
             "erin",
+            "e4",
+            at(2026, 11, 27, 15),
+            (at(2026, 11, 27, 15), at(2026, 11, 27, 16)),
+        )
+        self.redis.set(GOOGLE_CALENDAR_EVENT_DETAIL_KEY.format(event_id="e4"), "{}")
+        self.meet(
+            "personal",
+            "erin",
             "e2",
             at(2026, 11, 25, 15),
             (at(2026, 11, 25, 15), at(2026, 11, 25, 15, 30)),
@@ -189,6 +197,51 @@ class MeetingWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
         _, rows = self.written()
         self.assertEqual(
             rows, [MeetingWeekCounts("erin", "personal", date(2026, 11, 23), 2700, 1)]
+        )
+
+    async def test_a_meeting_joined_early_counts_in_the_week_it_is_scheduled(self):
+        """The week comes from the scheduled start, not the first join."""
+        self.meet(
+            "personal",
+            "ivan",
+            "i1",
+            at(2026, 11, 30, 0, 0),
+            (at(2026, 11, 29, 23, 55), at(2026, 11, 30, 0, 30)),
+        )
+
+        await self.counter.recount(self.session)
+
+        _, rows = self.written()
+        self.assertEqual(
+            rows, [MeetingWeekCounts("ivan", "personal", date(2026, 11, 30), 2100, 1)]
+        )
+
+    async def test_unreadable_or_open_attendance_records_add_no_time(self):
+        """A record that is not JSON is skipped; one with no leave time adds
+        nothing but still marks the meeting attended, as when read."""
+        self.meet(
+            "personal",
+            "judy",
+            "j1",
+            at(2026, 11, 24, 15),
+            (at(2026, 11, 24, 15), at(2026, 11, 24, 15, 10)),
+        )
+        attendance = GOOGLE_EVENT_ATTENDANCE_KEY.format(event_id="j1", ldap="judy")
+        self.redis.sadd(attendance, "not json")
+        self.redis.sadd(
+            attendance, json.dumps({"join_time": stamp(at(2026, 11, 24, 15, 20))})
+        )
+        self.meet("personal", "judy", "j2", at(2026, 11, 25, 15))
+        self.redis.sadd(
+            GOOGLE_EVENT_ATTENDANCE_KEY.format(event_id="j2", ldap="judy"),
+            json.dumps({"join_time": stamp(at(2026, 11, 25, 15))}),
+        )
+
+        await self.counter.recount(self.session)
+
+        _, rows = self.written()
+        self.assertEqual(
+            rows, [MeetingWeekCounts("judy", "personal", date(2026, 11, 23), 600, 2)]
         )
 
     async def test_skips_calendars_not_in_the_calendar_index(self):
@@ -242,6 +295,57 @@ class MeetingWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             rows, [MeetingWeekCounts("grace", "personal", WINDOW_START, 900, 1)]
         )
+
+    async def test_a_pull_reaching_back_rewrites_its_earlier_weeks(self):
+        """A 180-day backfill can move old meetings to personal; their weeks,
+        before the window, must be written again or they stay short."""
+        self.meet(
+            "personal",
+            "kim",
+            "k1",
+            at(2026, 6, 24, 15),
+            (at(2026, 6, 24, 15), at(2026, 6, 24, 15, 40)),
+        )
+        self.meet(
+            "personal",
+            "kim",
+            "k2",
+            at(2026, 7, 8, 15),
+            (at(2026, 7, 8, 15), at(2026, 7, 8, 15, 25)),
+        )
+
+        result = await self.counter.recount(self.session, date(2026, 7, 9))
+
+        weeks, rows = self.written()
+        # Every week from the pull's first week, 2026-07-06, to this one.
+        self.assertEqual(
+            weeks, {date(2026, 7, 6) + timedelta(weeks=i) for i in range(22)}
+        )
+        self.assertEqual(
+            rows, [MeetingWeekCounts("kim", "personal", date(2026, 7, 6), 1500, 1)]
+        )
+        self.assertEqual(result["weeks"], 22)
+
+    async def test_a_pull_inside_the_window_rewrites_only_the_window(self):
+        await self.counter.recount(self.session, date(2026, 12, 3))
+
+        weeks, _ = self.written()
+        self.assertEqual(weeks, WINDOW_WEEKS)
+
+    async def test_the_read_transaction_ends_before_redis_is_counted(self):
+        """The Redis count can take a while on the first run; the connection
+        must not sit idle in a transaction meanwhile."""
+        order = []
+        self.repo.has_rows.side_effect = lambda session: order.append("has_rows")
+        self.session.commit.side_effect = lambda: order.append("commit")
+        counted = self.counter.count_meetings
+        self.counter.count_meetings = lambda since: order.append("count") or counted(
+            since
+        )
+
+        await self.counter.recount(self.session)
+
+        self.assertEqual(order[:3], ["has_rows", "commit", "count"])
 
     async def test_first_run_counts_every_week(self):
         self.repo.has_rows.return_value = False

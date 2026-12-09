@@ -427,6 +427,10 @@ class TestAppDependencyBuilder(TestCase):
         )
         self.assertIs(builder.jira_weekly_counter.redis_client, mock_redis_client)
         self.assertIs(builder.meeting_weekly_counter.redis_client, mock_redis_client)
+        self.assertIs(
+            builder.meeting_weekly_counter.meeting_weekly_stats_repository,
+            builder.meeting_weekly_stats_repository,
+        )
         mock_ldap_service_cls.assert_called_once_with(
             logger=mock_logger,
             redis_client=mock_redis_client,

@@ -599,10 +599,11 @@ class AppDependencyBuilder:
             issue_weekly_stats_repository=self.issue_weekly_stats_repository,
             date_time_util=self.date_time_util,
         )
+        self.meeting_weekly_stats_repository = MeetingWeeklyStatsRepository()
         self.meeting_weekly_counter = MeetingWeeklyCounter(
             logger=self.logger,
             redis_client=self.redis_client,
-            meeting_weekly_stats_repository=MeetingWeeklyStatsRepository(),
+            meeting_weekly_stats_repository=self.meeting_weekly_stats_repository,
         )
         self.ldap_service = LdapService(
             logger=self.logger,

@@ -3,8 +3,9 @@
 Recent meetings stay in Redis with their attendance; older weeks are read from
 these totals (see ``backend.common.activity_window``). After every calendar
 pull the window's weeks are counted again from Redis and written over, so
-attendance that arrives late still lands in its week. Weeks before the window
-are written once, by the first count, and then left alone.
+attendance that arrives late still lands in its week, and so are the weeks a
+pull reached back to. Other weeks before the window are written once, by the
+first count, and then left alone.
 
 A meeting is counted the way meeting hours are read from Redis: it needs
 attendance records and stored event details, its time is each record's leave
@@ -17,15 +18,15 @@ import asyncio
 import json
 import re
 from collections.abc import Callable
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.common.activity_window import (
     day_start,
+    week_monday,
     week_of,
     window_start,
-    window_weeks,
 )
 from backend.common.constants import (
     GOOGLE_CALENDAR_EVENT_DETAIL_KEY,
@@ -42,14 +43,13 @@ _EVENTS_INDEX = re.compile(
 
 
 def _decodes(value: str | None) -> bool:
-    """Whether stored event details are there and read as JSON."""
+    """Whether stored event details are there and read as non-empty JSON."""
     if not value:
         return False
     try:
-        json.loads(value)
+        return bool(json.loads(value))
     except json.JSONDecodeError:
         return False
-    return True
 
 
 def _attended_seconds(members: set[str]) -> tuple[bool, float]:
@@ -91,21 +91,35 @@ class MeetingWeeklyCounter:
         self.meeting_weekly_stats_repository = meeting_weekly_stats_repository
         self.today = today or (lambda: datetime.now(timezone.utc).date())
 
-    async def recount(self, session: AsyncSession) -> dict:
+    async def recount(
+        self, session: AsyncSession, pulled_from: date | None = None
+    ) -> dict:
         """Write the window's weeks again, or every week on the first run.
 
         Args:
             session (AsyncSession): A session this call commits.
+            pulled_from: The first day the pull covered. A pull reaching back
+                before the window, such as a 180-day backfill, also has its
+                earlier weeks written again.
 
         Returns:
             dict: How many weeks and rows were written, for the job's log.
         """
         today = self.today()
+        first_week = window_start(today)
+        if pulled_from:
+            first_week = min(first_week, week_monday(pulled_from))
         first_run = not await self.meeting_weekly_stats_repository.has_rows(session)
+        # End the read before the Redis count, which can take a while on the
+        # first run, so the connection does not sit idle in a transaction.
+        await session.commit()
         rows = await asyncio.to_thread(
-            self.count_meetings, None if first_run else window_start(today)
+            self.count_meetings, None if first_run else first_week
         )
-        weeks = window_weeks(today)
+        weeks = {
+            first_week + timedelta(weeks=i)
+            for i in range((week_monday(today) - first_week).days // 7 + 1)
+        }
         weeks |= {row.week_start for row in rows}
         await self.meeting_weekly_stats_repository.replace_weeks(session, weeks, rows)
         await session.commit()

@@ -1,5 +1,6 @@
 import asyncio
 from contextlib import contextmanager
+from datetime import date, datetime
 from http import HTTPStatus
 
 from fastapi import APIRouter, Query
@@ -180,10 +181,10 @@ class HistoricalController:
         async with self.database.session() as session:
             return await self.jira_weekly_counter.recount(session)
 
-    async def _recount_meeting_weeks(self) -> dict:
+    async def _recount_meeting_weeks(self, pulled_from: date) -> dict:
         """Rewrite the weekly meeting totals from what the pull just stored."""
         async with self.database.session() as session:
-            return await self.meeting_weekly_counter.recount(session)
+            return await self.meeting_weekly_counter.recount(session, pulled_from)
 
     async def sync_google_chat_history_messages(self):
         """API endpoint to trigger the fetching of messages for all SPACE type Google chat spaces."""
@@ -310,7 +311,9 @@ class HistoricalController:
                 time_min,
                 time_max,
             )
-            weekly = await self._recount_meeting_weeks()
+            weekly = await self._recount_meeting_weeks(
+                datetime.fromisoformat(time_min).date()
+            )
 
         return api_response(
             success=True,
