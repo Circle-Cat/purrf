@@ -678,6 +678,8 @@ class AppDependencyBuilder:
             retry_utils=self.retry_utils,
             ldap_service=self.ldap_service,
             activity_query_cache=self.activity_query_cache,
+            database=self.database,
+            meeting_weekly_stats_repository=self.meeting_weekly_stats_repository,
         )
         self.google_chat_analytics_service = GoogleChatAnalyticsService(
             logger=self.logger,
