@@ -2,9 +2,14 @@ from dataclasses import dataclass
 from datetime import date
 
 from sqlalchemy import delete, exists, func, insert, select
+from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.entity.meeting_weekly_stats_entity import MeetingWeeklyStatsEntity
+
+# Rows per upsert statement: five parameters each, well under the 32767 a
+# statement may carry.
+_UPSERT_ROWS = 1000
 
 
 @dataclass(frozen=True)
@@ -75,6 +80,48 @@ class MeetingWeeklyStatsRepository:
         if new_rows:
             await session.execute(insert(MeetingWeeklyStatsEntity), new_rows)
 
+    async def keep_larger(
+        self, session: AsyncSession, rows: list[MeetingWeekCounts]
+    ) -> None:
+        """Store rows without ever lowering a stored count.
+
+        A row new to its person, calendar and week is inserted. Where one is
+        stored, the row with more time is kept whole, so counting again from
+        fewer meetings than before leaves the row as it was, and time and
+        meetings always come from the same count. Rows with no meeting are
+        not stored.
+
+        Args:
+            session (AsyncSession): The active async database session.
+            rows (list[MeetingWeekCounts]): The counts to store.
+        """
+        values = [
+            {
+                "ldap": row.ldap,
+                "calendar_id": row.calendar_id,
+                "week_start": row.week_start,
+                "seconds": row.seconds,
+                "meetings": row.meetings,
+            }
+            for row in rows
+            if row.meetings
+        ]
+        if not values:
+            return
+        stats = MeetingWeeklyStatsEntity
+        for start in range(0, len(values), _UPSERT_ROWS):
+            statement = upsert(stats).values(values[start : start + _UPSERT_ROWS])
+            await session.execute(
+                statement.on_conflict_do_update(
+                    index_elements=[stats.ldap, stats.calendar_id, stats.week_start],
+                    set_={
+                        "seconds": statement.excluded.seconds,
+                        "meetings": statement.excluded.meetings,
+                    },
+                    where=statement.excluded.seconds > stats.seconds,
+                )
+            )
+
     async def has_rows(self, session: AsyncSession) -> bool:
         """Whether any week has been written yet.
 
@@ -88,6 +135,27 @@ class MeetingWeeklyStatsRepository:
             select(exists().select_from(MeetingWeeklyStatsEntity))
         )
         return bool(result.scalar())
+
+    async def held_weeks(
+        self, session: AsyncSession, before: date
+    ) -> set[tuple[str, str, date]]:
+        """Which person, calendar and week rows are stored before a day.
+
+        Args:
+            session (AsyncSession): The active async database session.
+            before (date): Only weeks starting before this day.
+
+        Returns:
+            set[tuple[str, str, date]]: ``(ldap, calendar_id, week_start)``
+            of every such row, ldap as stored.
+        """
+        stats = MeetingWeeklyStatsEntity
+        result = await session.execute(
+            select(stats.ldap, stats.calendar_id, stats.week_start).where(
+                stats.week_start < before
+            )
+        )
+        return {tuple(row) for row in result.all()}
 
     async def totals_by_ldap(
         self,
