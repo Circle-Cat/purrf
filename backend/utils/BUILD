@@ -138,6 +138,7 @@ py_library(
         "//backend/consumers:google_chat_processor_service",
         "//backend/consumers:pubsub_push_controller",
         "//backend/consumers:pubsub_push_service",
+        "//backend/historical_data:chat_weekly_counter",
         "//backend/historical_data:gerrit_sync_service",
         "//backend/historical_data:google_calendar_sync_service",
         "//backend/historical_data:google_chat_history_sync_service",

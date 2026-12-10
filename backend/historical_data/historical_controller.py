@@ -19,6 +19,7 @@ from backend.common.api_endpoints import (
     GERRIT_BACKFILL_CHANGES_ENDPOINT,
     GERRIT_BACKFILL_PROJECTS_ENDPOINT,
     GOOGLE_CHAT_SYNC_HISTORY_MESSAGES_ENDPOINT,
+    CHAT_WEEKLY_RECOUNT_ENDPOINT,
 )
 
 GERRIT_COLLECTION_DISABLED_MESSAGE = (
@@ -62,6 +63,7 @@ class HistoricalController:
         activity_query_cache,
         jira_weekly_counter,
         meeting_weekly_counter,
+        chat_weekly_counter,
         database,
     ):
         """
@@ -84,6 +86,8 @@ class HistoricalController:
                 sync to rewrite the weekly totals.
             meeting_weekly_counter: MeetingWeeklyCounter, run after each
                 calendar pull to rewrite the weekly meeting totals.
+            chat_weekly_counter: ChatWeeklyCounter, run by the weekly chat
+                recount to write the weekly chat totals.
             database: Database, for the session the weekly totals are
                 written in.
         """
@@ -99,6 +103,7 @@ class HistoricalController:
         self.activity_query_cache = activity_query_cache
         self.jira_weekly_counter = jira_weekly_counter
         self.meeting_weekly_counter = meeting_weekly_counter
+        self.chat_weekly_counter = chat_weekly_counter
         self.database = database
 
         self.router = APIRouter(tags=["history"])
@@ -166,6 +171,13 @@ class HistoricalController:
             ),
             methods=["POST"],
         )
+        self.router.add_api_route(
+            CHAT_WEEKLY_RECOUNT_ENDPOINT,
+            endpoint=authenticate(permissions=[Permission.SYSTEM_SYNC])(
+                self.recount_chat_weeks
+            ),
+            methods=["POST"],
+        )
 
     @contextmanager
     def _clearing_activity_cache(self):
@@ -184,6 +196,22 @@ class HistoricalController:
         """Rewrite the weekly meeting totals from what the pull just stored."""
         async with self.database.session() as session:
             return await self.meeting_weekly_counter.recount(session)
+
+    async def recount_chat_weeks(self):
+        """Write the weekly totals of Google Chat and Teams messages.
+
+        The only writer of those totals: chat syncs and backfills store
+        messages in Redis and leave the totals to this weekly run.
+        """
+        with self._clearing_activity_cache():
+            async with self.database.session() as session:
+                weekly = await self.chat_weekly_counter.recount(session)
+        return api_response(
+            success=True,
+            message="Chat weekly counts rewritten.",
+            data={"weekly_counts": weekly},
+            status_code=HTTPStatus.OK,
+        )
 
     async def sync_google_chat_history_messages(self):
         """API endpoint to trigger the fetching of messages for all SPACE type Google chat spaces."""

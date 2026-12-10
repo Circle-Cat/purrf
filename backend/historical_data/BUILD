@@ -90,6 +90,17 @@ py_library(
 )
 
 py_library(
+    name = "chat_weekly_counter",
+    srcs = ["chat_weekly_counter.py"],
+    deps = [
+        "//backend/common:activity_window",
+        "//backend/common:constants",
+        "//backend/repository:repositories",
+        "@pypi//sqlalchemy",
+    ],
+)
+
+py_library(
     name = "jira_history_sync_service",
     srcs = [
         "jira_history_sync_service.py",

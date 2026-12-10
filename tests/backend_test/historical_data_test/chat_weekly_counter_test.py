@@ -1,0 +1,256 @@
+import unittest
+from datetime import date, datetime, timedelta, timezone
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from backend.common.constants import (
+    CREATED_GOOGLE_CHAT_MESSAGES_INDEX_KEY,
+    DELETED_GOOGLE_CHAT_MESSAGES_INDEX_KEY,
+    MICROSOFT_CHAT_MESSAGES_INDEX_KEY,
+    MICROSOFT_CHAT_TOPICS,
+    MicrosoftChatMessagesChangeType,
+)
+from backend.historical_data import chat_weekly_counter
+from backend.historical_data.chat_weekly_counter import ChatWeeklyCounter
+from backend.repository.chat_weekly_stats_repository import (
+    GOOGLE_CHAT_SOURCE,
+    MICROSOFT_CHAT_SOURCE,
+    NO_SPACE,
+    ChatWeekCounts,
+)
+from tests.backend_test.code_activity_test.fake_redis import FakeRedis
+
+# A Thursday; the window then starts on Monday 2026-09-21.
+TODAY = date(2026, 12, 10)
+THIS_WEEK = date(2026, 12, 7)
+WINDOW_START = date(2026, 9, 21)
+
+
+def at(year, month, day, hour=12, minute=0):
+    return datetime(year, month, day, hour, minute, tzinfo=timezone.utc).timestamp()
+
+
+def mondays(first, last):
+    return {first + timedelta(weeks=i) for i in range((last - first).days // 7 + 1)}
+
+
+class ChatWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.redis = FakeRedis()
+        self.repo = MagicMock()
+        self.repo.replace_weeks = AsyncMock()
+        # Sources already counted once, unless a test says otherwise.
+        self.counted = {GOOGLE_CHAT_SOURCE, MICROSOFT_CHAT_SOURCE}
+        self.repo.has_rows = AsyncMock(
+            side_effect=lambda session, source: source in self.counted
+        )
+        self.session = MagicMock()
+        self.session.commit = AsyncMock()
+        self.counter = ChatWeeklyCounter(
+            logger=MagicMock(),
+            redis_client=self.redis,
+            chat_weekly_stats_repository=self.repo,
+            today=lambda: TODAY,
+        )
+
+    def google(self, ldap, space, *stamps, deleted=False):
+        key = (
+            DELETED_GOOGLE_CHAT_MESSAGES_INDEX_KEY
+            if deleted
+            else CREATED_GOOGLE_CHAT_MESSAGES_INDEX_KEY
+        )
+        self.redis.zadd(
+            key.format(sender_ldap=ldap, space_id=space),
+            {f"{ldap}-{space}-{i}-{deleted}": s for i, s in enumerate(stamps)},
+        )
+
+    def teams(self, ldap, *stamps, deleted=False):
+        status = (
+            MicrosoftChatMessagesChangeType.DELETED
+            if deleted
+            else MicrosoftChatMessagesChangeType.CREATED
+        )
+        self.redis.zadd(
+            MICROSOFT_CHAT_MESSAGES_INDEX_KEY.format(
+                message_status=status.value, sender_ldap=ldap
+            ),
+            {f"{ldap}-{i}-{deleted}": s for i, s in enumerate(stamps)},
+        )
+
+    def written(self, source):
+        """(weeks, rows as a set) of the replace_weeks call for one source."""
+        calls = [
+            c for c in self.repo.replace_weeks.await_args_list if c.args[1] == source
+        ]
+        self.assertEqual(len(calls), 1)
+        _, _, weeks, rows = calls[0].args
+        return weeks, set(rows)
+
+    def test_google_messages_count_per_person_space_and_week(self):
+        self.google(
+            "alice",
+            "AAA",
+            at(2026, 12, 7),
+            at(2026, 12, 9),
+            at(2026, 11, 30),
+        )
+        self.google("alice", "BBB", at(2026, 12, 8))
+        self.google("bob", "AAA", at(2026, 12, 8))
+
+        rows = self.counter.count_messages(GOOGLE_CHAT_SOURCE)
+
+        self.assertEqual(
+            set(rows),
+            {
+                ChatWeekCounts("alice", "AAA", THIS_WEEK, 2),
+                ChatWeekCounts("alice", "AAA", date(2026, 11, 30), 1),
+                ChatWeekCounts("alice", "BBB", THIS_WEEK, 1),
+                ChatWeekCounts("bob", "AAA", THIS_WEEK, 1),
+            },
+        )
+
+    def test_deleted_messages_and_other_keys_are_not_counted(self):
+        self.google("alice", "AAA", at(2026, 12, 8))
+        self.google("alice", "AAA", at(2026, 12, 8), at(2026, 12, 9), deleted=True)
+        self.teams("alice", at(2026, 12, 8))
+        self.teams("alice", at(2026, 12, 8), deleted=True)
+        self.redis.hset(MICROSOFT_CHAT_TOPICS, mapping={"chat-1": "Standup"})
+        self.redis.set("spaces/AAA/messages/m1", "{}")
+
+        google = self.counter.count_messages(GOOGLE_CHAT_SOURCE)
+        teams = self.counter.count_messages(MICROSOFT_CHAT_SOURCE)
+
+        self.assertEqual(google, [ChatWeekCounts("alice", "AAA", THIS_WEEK, 1)])
+        self.assertEqual(teams, [ChatWeekCounts("alice", NO_SPACE, THIS_WEEK, 1)])
+
+    def test_weeks_start_on_monday_utc(self):
+        self.teams(
+            "alice",
+            at(2026, 12, 6, 23, 59),
+            at(2026, 12, 7, 0, 0),
+        )
+
+        rows = self.counter.count_messages(MICROSOFT_CHAT_SOURCE)
+
+        self.assertEqual(
+            set(rows),
+            {
+                ChatWeekCounts("alice", NO_SPACE, date(2026, 11, 30), 1),
+                ChatWeekCounts("alice", NO_SPACE, THIS_WEEK, 1),
+            },
+        )
+
+    def test_ldaps_keep_the_case_of_their_keys(self):
+        """One row per key; a lowered ldap would give two rows one key."""
+        self.teams("Alice", at(2026, 12, 8))
+        self.teams("alice", at(2026, 12, 8), at(2026, 12, 9))
+
+        rows = self.counter.count_messages(MICROSOFT_CHAT_SOURCE)
+
+        self.assertEqual(
+            set(rows),
+            {
+                ChatWeekCounts("Alice", NO_SPACE, THIS_WEEK, 1),
+                ChatWeekCounts("alice", NO_SPACE, THIS_WEEK, 2),
+            },
+        )
+
+    def test_indexes_are_read_in_batches(self):
+        for i in range(5):
+            self.teams(f"user{i}", at(2026, 12, 8))
+
+        with patch.object(chat_weekly_counter, "_READ_BATCH", 2):
+            rows = self.counter.count_messages(MICROSOFT_CHAT_SOURCE)
+
+        self.assertEqual({row.ldap for row in rows}, {f"user{i}" for i in range(5)})
+
+    def test_unknown_source_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.counter.count_messages("slack")
+
+    async def test_first_recount_writes_every_week_up_to_the_oldest_window_week(self):
+        self.counted = {MICROSOFT_CHAT_SOURCE}
+        self.google(
+            "alice",
+            "AAA",
+            at(2025, 3, 5),
+            at(2026, 9, 27, 23, 59),
+            at(2026, 9, 28),
+            at(2026, 12, 8),
+        )
+
+        report = await self.counter.recount(self.session, (GOOGLE_CHAT_SOURCE,))
+
+        weeks, rows = self.written(GOOGLE_CHAT_SOURCE)
+        self.assertEqual(weeks, mondays(date(2025, 3, 3), WINDOW_START))
+        self.assertEqual(
+            rows,
+            {
+                ChatWeekCounts("alice", "AAA", date(2025, 3, 3), 1),
+                ChatWeekCounts("alice", "AAA", WINDOW_START, 1),
+            },
+        )
+        self.assertEqual(
+            report,
+            {GOOGLE_CHAT_SOURCE: {"weeks": len(weeks), "rows": 2, "first_run": True}},
+        )
+        self.session.commit.assert_awaited()
+
+    async def test_later_recounts_write_the_oldest_window_week_only(self):
+        self.google(
+            "alice",
+            "AAA",
+            at(2025, 3, 5),
+            at(2026, 9, 20, 23, 59),
+            at(2026, 9, 21, 0, 0),
+            at(2026, 9, 27, 23, 59),
+            at(2026, 9, 28, 0, 0),
+            at(2026, 12, 8),
+        )
+
+        report = await self.counter.recount(self.session, (GOOGLE_CHAT_SOURCE,))
+
+        weeks, rows = self.written(GOOGLE_CHAT_SOURCE)
+        self.assertEqual(weeks, {WINDOW_START})
+        self.assertEqual(rows, {ChatWeekCounts("alice", "AAA", WINDOW_START, 2)})
+        self.assertEqual(
+            report,
+            {GOOGLE_CHAT_SOURCE: {"weeks": 1, "rows": 1, "first_run": False}},
+        )
+
+    async def test_recount_with_nothing_in_the_week_clears_it(self):
+        self.teams("alice", at(2026, 12, 8))
+
+        await self.counter.recount(self.session, (MICROSOFT_CHAT_SOURCE,))
+
+        weeks, rows = self.written(MICROSOFT_CHAT_SOURCE)
+        self.assertEqual(weeks, {WINDOW_START})
+        self.assertEqual(rows, set())
+
+    async def test_first_run_is_decided_per_source(self):
+        self.counted = {GOOGLE_CHAT_SOURCE}
+        self.google("alice", "AAA", at(2025, 3, 5))
+        self.teams("bob", at(2025, 3, 5))
+
+        await self.counter.recount(self.session)
+
+        google_weeks, google = self.written(GOOGLE_CHAT_SOURCE)
+        teams_weeks, teams = self.written(MICROSOFT_CHAT_SOURCE)
+        self.assertEqual(google_weeks, {WINDOW_START})
+        self.assertEqual(google, set())
+        self.assertEqual(teams_weeks, mondays(date(2025, 3, 3), WINDOW_START))
+        self.assertEqual(teams, {ChatWeekCounts("bob", NO_SPACE, date(2025, 3, 3), 1)})
+
+    async def test_recount_of_one_source_leaves_the_other(self):
+        self.google("alice", "AAA", at(2026, 9, 22))
+        self.teams("bob", at(2026, 9, 22))
+
+        await self.counter.recount(self.session, (GOOGLE_CHAT_SOURCE,))
+
+        self.assertEqual(
+            {c.args[1] for c in self.repo.replace_weeks.await_args_list},
+            {GOOGLE_CHAT_SOURCE},
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
