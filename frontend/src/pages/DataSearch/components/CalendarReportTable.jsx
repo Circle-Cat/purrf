@@ -4,11 +4,16 @@ import Table from "@/components/common/Table";
 import { flattenGoogleCalendarScheduleData } from "@/utils/flattenScheduleData";
 import { activityWindowStart, calendarReportNote } from "@/utils/codeWeeks";
 import { useViewerTimezone } from "@/hooks/useViewerTimezone";
+import { MeetingHoursTable } from "@/pages/DataSearch/components/MeetingHoursTable";
+
+const SECTION_TITLE = "m-0 mb-2 text-sm font-semibold";
 
 /**
  * React component to display a report table of Google Calendar events for given Google Calendar search parameters.
+ * Above the events, the meeting hours per person and calendar over the
+ * whole range.
  * Events are kept for the last 12 weeks only, so when the range starts
- * earlier a line above the table says those before may not be listed.
+ * earlier a line above the table says from when they are listed.
  *
  * @param {Object} props
  * @param {Object} props.googleCalendarReportProps - Props containing search parameters.
@@ -111,14 +116,6 @@ export const CalendarReportTable = ({ googleCalendarReportProps }) => {
     return direction === "asc" ? comparisonResult : -comparisonResult;
   });
 
-  if (loading) {
-    return <div className="loading">Loading schedule data...</div>;
-  }
-
-  if (error) {
-    return <div className="error">{error}</div>;
-  }
-
   const note = startsBeforeWindow && (
     <p
       className="m-0 mb-2 text-xs text-muted-foreground"
@@ -128,25 +125,45 @@ export const CalendarReportTable = ({ googleCalendarReportProps }) => {
     </p>
   );
 
-  if (flatEvents.length === 0) {
-    return (
+  let events;
+  if (loading) {
+    events = <div className="loading">Loading schedule data...</div>;
+  } else if (error) {
+    events = <div className="error">{error}</div>;
+  } else if (flatEvents.length === 0) {
+    events = (
       <>
         {note}
         <div className="no-data">No events found for the given parameters.</div>
       </>
     );
+  } else {
+    events = (
+      <>
+        {note}
+        <Table
+          columns={columns}
+          data={sortedEvents}
+          onSort={handleSort}
+          sortColumn={sortConfig.key}
+          sortDirection={sortConfig.direction}
+        />
+      </>
+    );
   }
 
+  // One shape in every state, so the hours stay mounted while the events
+  // load and fetch once per search.
   return (
     <div className="schedule-container">
-      {note}
-      <Table
-        columns={columns}
-        data={sortedEvents}
-        onSort={handleSort}
-        sortColumn={sortConfig.key}
-        sortDirection={sortConfig.direction}
-      />
+      <section className="mb-6">
+        <h3 className={SECTION_TITLE}>Meeting hours</h3>
+        <MeetingHoursTable
+          searchParams={googleCalendarReportProps.searchParams}
+        />
+      </section>
+      <h3 className={SECTION_TITLE}>Meetings</h3>
+      {events}
     </div>
   );
 };

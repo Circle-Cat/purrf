@@ -4,6 +4,7 @@ import {
   activityWindowStart,
   calendarReportNote,
   chatReportNote,
+  meetingHoursNote,
   codeReportNote,
   codeWeeksRange,
   activityCountsNote,
@@ -122,11 +123,14 @@ describe("activityWindowStart", () => {
 describe("data search notes", () => {
   it("words the Chat and Calendar report lines", () => {
     const range = "Nov 30, 2026 08:00 – Dec 7, 2026 08:00 (Asia/Shanghai)";
+    expect(meetingHoursNote(range)).toBe(
+      `Meeting hours cover ${range}, where some weeks can only be counted whole.`,
+    );
     expect(chatReportNote(range)).toBe(
       `Chat counts cover ${range}, where some weeks can only be counted whole.`,
     );
     expect(calendarReportNote("2026-09-21", "Asia/Shanghai")).toBe(
-      "Events are kept for the last 12 weeks, so those before Sep 21, 2026 08:00 (Asia/Shanghai) may not be listed.",
+      "Events are kept for the last 12 weeks, so only those from Sep 21, 2026 08:00 (Asia/Shanghai) on are listed.",
     );
   });
 });
