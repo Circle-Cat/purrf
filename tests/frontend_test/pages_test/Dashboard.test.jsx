@@ -160,7 +160,7 @@ describe("Dashboard", () => {
     });
   });
 
-  it("marks the merged counts and footnotes the weeks they cover", async () => {
+  it("marks every count and footnotes the days they cover", async () => {
     // The default range, 1 to 15 Feb 2024, reads as Mon 29 Jan to Sun 18 Feb.
     getSummary.mockResolvedValue({
       data: mockSummaryData.map((row) => ({
@@ -174,7 +174,7 @@ describe("Dashboard", () => {
 
     await vi.waitFor(() => {
       expect(screen.getByTestId("code-weeks-note")).toHaveTextContent(
-        "* Merged PRs and Merged LOC cover Jan 29, 2024 08:00 – Feb 19, 2024 08:00 (Asia/Shanghai), where some weeks can only be counted whole.",
+        "* Counts cover Jan 29, 2024 08:00 – Feb 19, 2024 08:00 (Asia/Shanghai), where some weeks can only be counted whole.",
       );
     });
     expect(screen.getByTestId("card-Merged-PRs")).toHaveTextContent(
@@ -183,13 +183,32 @@ describe("Dashboard", () => {
     expect(screen.getByTestId("card-Merged-LOC")).toHaveTextContent(
       "Merged LOC*",
     );
-    expect(screen.getByTestId("card-Meeting-Hours")).not.toHaveTextContent("*");
+    for (const title of [
+      "Tasks (Done)",
+      "Meeting Hours",
+      "Chat Messages Sent",
+    ]) {
+      expect(
+        screen.getByTestId(`card-${title.replace(/\s+/g, "-")}`),
+      ).toHaveTextContent(`${title}*`);
+    }
+    expect(screen.getByTestId("card-Members")).not.toHaveTextContent("*");
     expect(screen.getByTestId("table-header-mergedCls")).toHaveTextContent(
       "Merged PRs*",
     );
     expect(screen.getByTestId("table-header-mergedLoc")).toHaveTextContent(
       "Merged LOC*",
     );
+    for (const [accessor, header] of [
+      ["tasksDone", "Tasks (Done)*"],
+      ["meetingHours", "Meeting Hours*"],
+      ["chatMessagesSent", "Chat Messages Sent*"],
+    ]) {
+      expect(screen.getByTestId(`table-header-${accessor}`)).toHaveTextContent(
+        header,
+      );
+    }
+    expect(screen.getByTestId("table-header-ldap")).toHaveTextContent(/^LDAP$/);
   });
 
   it("says nothing about weeks when the range is whole weeks", async () => {

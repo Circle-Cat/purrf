@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 import {
   codeReportNote,
   codeWeeksRange,
-  mergedCountsNote,
+  activityCountsNote,
   tasksReportNote,
 } from "@/utils/codeWeeks";
 
@@ -82,8 +82,8 @@ describe("codeWeeksRange", () => {
 describe("notes", () => {
   it("words the dashboard footnote and the Code report line", () => {
     const range = "Nov 30, 2026 08:00 – Dec 7, 2026 08:00 (Asia/Shanghai)";
-    expect(mergedCountsNote(range)).toBe(
-      `* Merged PRs and Merged LOC cover ${range}, where some weeks can only be counted whole.`,
+    expect(activityCountsNote(range)).toBe(
+      `* Counts cover ${range}, where some weeks can only be counted whole.`,
     );
     expect(codeReportNote(range)).toBe(
       `Code counts cover ${range}, where some weeks can only be counted whole.`,
