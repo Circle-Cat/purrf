@@ -174,7 +174,7 @@ describe("Dashboard", () => {
 
     await vi.waitFor(() => {
       expect(screen.getByTestId("code-weeks-note")).toHaveTextContent(
-        "* Merged PRs and Merged LOC count whole weeks: Jan 29, 2024 08:00 – Feb 19, 2024 08:00 (Asia/Shanghai).",
+        "* Merged PRs and Merged LOC cover Jan 29, 2024 08:00 – Feb 19, 2024 08:00 (Asia/Shanghai), where some weeks can only be counted whole.",
       );
     });
     expect(screen.getByTestId("card-Merged-PRs")).toHaveTextContent(

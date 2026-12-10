@@ -1,28 +1,30 @@
 import { formatInTz } from "@/utils/dateTime";
 
-/** Marks a code count that covers whole weeks, and starts its footnote. */
+/** Marks a code count that covers other days than picked, and starts its footnote. */
 export const CODE_WEEKS_MARK = "*";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * The whole weeks behind the code counts, when they are not the range picked,
- * in the viewer's zone.
+ * The days behind the code counts, when they are not the range picked, in
+ * the viewer's zone.
  *
- * Code counts are stored per UTC week, so the backend reads a range as every
- * whole week it touches and says which, as `code_week_start` (a Monday) and
- * `code_week_end` (a Sunday). Shown from 00:00 UTC that Monday to 00:00 UTC
- * the Monday after the Sunday, in the viewer's zone and to the hour, only
- * when the weeks are not the days picked.
+ * Weeks before the last 12 are kept only as UTC weekly totals, so the backend
+ * counts them whole and the days after them to the day, and says which days
+ * it covered as `code_week_start` and `code_week_end`. The start is a Monday
+ * when older weeks were read; the end is the day picked, or a Sunday when
+ * the recent days had to be read as whole weeks too. Shown from 00:00 UTC on
+ * the first day to 00:00 UTC the day after the last, in the viewer's zone
+ * and to the hour, only when they are not the days picked.
  *
  * @param {Object} params
  * @param {string} params.startDate - First day picked, "yyyy-MM-dd".
  * @param {string} params.endDate - Last day picked, "yyyy-MM-dd".
- * @param {string|null|undefined} params.weekStart - Monday the counts start on.
- * @param {string|null|undefined} params.weekEnd - Sunday the counts end on.
+ * @param {string|null|undefined} params.weekStart - First day counted.
+ * @param {string|null|undefined} params.weekEnd - Last day counted.
  * @param {string} params.tz - IANA zone to show the times in.
  * @returns {string|null} "Nov 30, 2026 08:00 – Dec 7, 2026 08:00
- *   (Asia/Shanghai)"; null when the weeks are the range picked or are not
+ *   (Asia/Shanghai)"; null when the days are the range picked or are not
  *   known.
  */
 export const codeWeeksRange = ({
@@ -49,17 +51,17 @@ export const codeWeeksRange = ({
  * @returns {string}
  */
 export const mergedCountsNote = (range) =>
-  `${CODE_WEEKS_MARK} Merged PRs and Merged LOC count whole weeks: ${range}.`;
+  `${CODE_WEEKS_MARK} Merged PRs and Merged LOC cover ${range}, where some weeks can only be counted whole.`;
 
 /**
  * The line above the Code report, where every count but the open pull
- * requests covers whole weeks.
+ * requests covers these days.
  *
  * @param {string} range - From {@link codeWeeksRange}.
  * @returns {string}
  */
 export const codeReportNote = (range) =>
-  `Code counts cover whole weeks: ${range}.`;
+  `Code counts cover ${range}, where some weeks can only be counted whole.`;
 
 /**
  * The line above the Tasks report, where the finished counts and their story
