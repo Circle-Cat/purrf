@@ -31,6 +31,7 @@ LINEAR_SYNC_ENDPOINT = "/linear/sync"
 
 GOOGLE_CALENDAR_PULL_HISTORY_ENDPOINT = "/google/calendar/history/pull"
 GOOGLE_CHAT_SYNC_HISTORY_MESSAGES_ENDPOINT = "/google/chat/spaces/messages"
+CHAT_WEEKLY_RECOUNT_ENDPOINT = "/chat/weekly/recount"
 
 GERRIT_BACKFILL_CHANGES_ENDPOINT = "/gerrit/backfill"
 GERRIT_BACKFILL_PROJECTS_ENDPOINT = "/gerrit/projects/backfill"
