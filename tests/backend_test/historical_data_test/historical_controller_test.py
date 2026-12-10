@@ -19,6 +19,7 @@ from backend.common.api_endpoints import (
     GERRIT_BACKFILL_CHANGES_ENDPOINT,
     GERRIT_BACKFILL_PROJECTS_ENDPOINT,
     GOOGLE_CHAT_SYNC_HISTORY_MESSAGES_ENDPOINT,
+    CHAT_WEEKLY_RECOUNT_ENDPOINT,
 )
 from backend.common.permissions import Permission
 from backend.dto.user_context_dto import UserContextDto
@@ -66,6 +67,9 @@ class TestHistoricalController(unittest.TestCase):
         self.mock_meeting_weekly_counter.recount = AsyncMock(
             return_value=self.meeting_report
         )
+        self.mock_chat_weekly_counter = MagicMock()
+        self.chat_report = {"google": {"weeks": 1, "rows": 9, "first_run": False}}
+        self.mock_chat_weekly_counter.recount = AsyncMock(return_value=self.chat_report)
         self.mock_session = MagicMock()
         self.mock_database = MagicMock()
 
@@ -89,6 +93,7 @@ class TestHistoricalController(unittest.TestCase):
             activity_query_cache=self.mock_activity_query_cache,
             jira_weekly_counter=self.mock_jira_weekly_counter,
             meeting_weekly_counter=self.mock_meeting_weekly_counter,
+            chat_weekly_counter=self.mock_chat_weekly_counter,
             database=self.mock_database,
         )
 
@@ -180,6 +185,40 @@ class TestHistoricalController(unittest.TestCase):
         self.mock_ms_chat_service.sync_microsoft_chat_messages_by_chat_id.assert_called_once_with(
             chat_id
         )
+
+    def test_chat_weekly_recount_counts_both_sources(self):
+        self._set_authenticated_user()
+
+        response = self.client.post(CHAT_WEEKLY_RECOUNT_ENDPOINT, headers=self.headers)
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.mock_chat_weekly_counter.recount.assert_awaited_once_with(
+            self.mock_session
+        )
+        self.assertEqual(response.json()["data"]["weekly_counts"], self.chat_report)
+        self.mock_activity_query_cache.clear.assert_called_once()
+
+    def test_chat_syncs_leave_the_weekly_totals_alone(self):
+        self._set_authenticated_user()
+        self.mock_google_chat_service.sync_history_messages.return_value = 42
+
+        for url in (
+            MICROSOFT_BACKFILL_CHAT_MESSAGES_ENDPOINT.format(chatId="c1"),
+            GOOGLE_CHAT_SYNC_HISTORY_MESSAGES_ENDPOINT,
+        ):
+            with self.subTest(url=url):
+                response = self.client.post(url, headers=self.headers)
+                self.assertEqual(response.status_code, HTTPStatus.OK)
+
+        self.mock_chat_weekly_counter.recount.assert_not_awaited()
+
+    def test_chat_weekly_recount_needs_system_sync(self):
+        self._set_authenticated_user(permissions=[Permission.SYSTEM_BACKFILL])
+
+        response = self.client.post(CHAT_WEEKLY_RECOUNT_ENDPOINT, headers=self.headers)
+
+        self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN)
+        self.mock_chat_weekly_counter.recount.assert_not_awaited()
 
     def test_update_jira_issues_with_query_param(self):
         """Test Jira update endpoint with query parameter (CRON_RUNNER role)."""
