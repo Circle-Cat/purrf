@@ -530,30 +530,58 @@ class TestMeetingHoursByLdap(IsolatedAsyncioTestCase):
         )
         self.repo.totals_by_ldap.assert_not_awaited()
 
-    async def test_a_range_before_the_window_reads_every_whole_week_it_touches(self):
-        """Starts the Sunday before the window: whole weeks, from Postgres."""
+    async def test_a_range_across_the_window_adds_weeks_and_days(self):
+        """Starts the Sunday before the window: that week whole from Postgres,
+        the window's days from Redis."""
         self.repo.totals_by_ldap.return_value = {
             "alice": MeetingTotals(seconds=11700, meetings=7),
             "carol": MeetingTotals(seconds=100, meetings=1),
         }
         start = datetime(2026, 9, 13, tzinfo=timezone.utc)
         end = datetime(2026, 10, 1, 23, 59, 59, tzinfo=timezone.utc)
-        with patch.object(self.service, "get_meeting_hours_for_user") as from_redis:
+        with patch.object(
+            self.service, "get_meeting_hours_for_user", return_value={"alice": 1.0}
+        ) as from_redis:
             hours = await self.service.meeting_hours_by_ldap(
                 self.session, ["alice", "bob", "carol"], start, end
             )
 
-        # 11700 s = 3.25 h; 100 s rounds to 0.03 h; bob has no row.
-        self.assertEqual(hours, {"alice": 3.25, "bob": 0.0, "carol": 0.03})
+        # 11700 s = 3.25 h, plus 1 h from Redis; 100 s rounds to 0.03 h.
+        self.assertEqual(hours, {"alice": 4.25, "bob": 0.0, "carol": 0.03})
         self.repo.totals_by_ldap.assert_awaited_once_with(
             self.session,
             ["alice", "bob", "carol"],
             date(2026, 9, 7),
-            date(2026, 9, 28),
+            date(2026, 9, 7),
+            ["personal", "c_volunteer@group.calendar.google.com"],
+        )
+        kwargs = from_redis.call_args.kwargs
+        self.assertEqual(
+            kwargs["start_date"], datetime(2026, 9, 14, tzinfo=timezone.utc)
+        )
+        self.assertEqual(kwargs["end_date"].date(), date(2026, 10, 1))
+        self.repo.has_rows.assert_awaited_once_with(self.session)
+
+    async def test_a_range_before_the_window_reads_only_whole_weeks(self):
+        self.repo.totals_by_ldap.return_value = {
+            "alice": MeetingTotals(seconds=3600, meetings=2)
+        }
+        start = datetime(2026, 8, 5, tzinfo=timezone.utc)
+        end = datetime(2026, 8, 20, 23, 59, 59, tzinfo=timezone.utc)
+        with patch.object(self.service, "get_meeting_hours_for_user") as from_redis:
+            hours = await self.service.meeting_hours_by_ldap(
+                self.session, ["alice"], start, end
+            )
+
+        self.assertEqual(hours, {"alice": 1.0})
+        self.repo.totals_by_ldap.assert_awaited_once_with(
+            self.session,
+            ["alice"],
+            date(2026, 8, 3),
+            date(2026, 8, 17),
             ["personal", "c_volunteer@group.calendar.google.com"],
         )
         from_redis.assert_not_called()
-        self.repo.has_rows.assert_awaited_once_with(self.session)
 
     async def test_weeks_before_the_window_come_from_redis_until_first_counted(self):
         """Between deploy and the first recount the table is empty; Redis
@@ -562,21 +590,25 @@ class TestMeetingHoursByLdap(IsolatedAsyncioTestCase):
         start = datetime(2026, 9, 13, tzinfo=timezone.utc)
         end = datetime(2026, 10, 1, 23, 59, 59, tzinfo=timezone.utc)
         with patch.object(
-            self.service, "get_meeting_hours_for_user", return_value={"alice": 1.5}
+            self.service,
+            "get_meeting_hours_for_user",
+            side_effect=[{"alice": 1.5}, {"alice": 0.5}],
         ) as from_redis:
             hours = await self.service.meeting_hours_by_ldap(
                 self.session, ["alice"], start, end
             )
 
-        self.assertEqual(hours, {"alice": 1.5})
+        self.assertEqual(hours, {"alice": 2.0})
         self.repo.has_rows.assert_awaited_once_with(self.session)
-        kwargs = from_redis.call_args.kwargs
+        older, recent = (c.kwargs for c in from_redis.call_args_list)
+        self.assertEqual(older["start_date"], datetime(2026, 9, 7, tzinfo=timezone.utc))
+        self.assertEqual(older["end_date"].date(), date(2026, 9, 13))
         self.assertEqual(
-            kwargs["start_date"], datetime(2026, 9, 7, tzinfo=timezone.utc)
+            recent["start_date"], datetime(2026, 9, 14, tzinfo=timezone.utc)
         )
-        self.assertEqual(kwargs["end_date"].date(), date(2026, 10, 4))
+        self.assertEqual(recent["end_date"].date(), date(2026, 10, 1))
         self.assertEqual(
-            kwargs["calendar_ids"],
+            older["calendar_ids"],
             ["personal", "c_volunteer@group.calendar.google.com"],
         )
         self.repo.totals_by_ldap.assert_not_awaited()
