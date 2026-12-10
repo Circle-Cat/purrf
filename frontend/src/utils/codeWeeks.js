@@ -1,6 +1,6 @@
 import { formatInTz } from "@/utils/dateTime";
 
-/** Marks a code count that covers other days than picked, and starts its footnote. */
+/** Marks a count that covers other days than picked, and starts its footnote. */
 export const CODE_WEEKS_MARK = "*";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -45,13 +45,17 @@ export const codeWeeksRange = ({
 };
 
 /**
- * The footnote under Merged PRs and Merged LOC on the dashboards.
+ * The footnote under the activity counts on the dashboards. Tasks, code,
+ * meetings and chat all split a range the same way, so the days the code
+ * counts cover are the days every count covers. The one exception: when the
+ * GitHub event sets are stale, code reads the window's days as whole weeks
+ * too, and the footnote then names code's wider days.
  *
  * @param {string} range - From {@link codeWeeksRange}.
  * @returns {string}
  */
-export const mergedCountsNote = (range) =>
-  `${CODE_WEEKS_MARK} Merged PRs and Merged LOC cover ${range}, where some weeks can only be counted whole.`;
+export const activityCountsNote = (range) =>
+  `${CODE_WEEKS_MARK} Counts cover ${range}, where some weeks can only be counted whole.`;
 
 /**
  * The line above the Code report, where every count but the open pull
