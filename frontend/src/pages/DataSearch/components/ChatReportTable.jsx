@@ -62,6 +62,9 @@ export const ChatReportTable = ({ chatReportProps }) => {
   ];
 
   useEffect(() => {
+    // False once a newer search replaces this one, whose answers then arrive
+    // too late to show.
+    let alive = true;
     /**
      * Fetch chat data from backend for all configured providers,
      * flatten it, and set it to state for table display.
@@ -73,11 +76,13 @@ export const ChatReportTable = ({ chatReportProps }) => {
       setError(null);
       setCovered(null);
       // Every provider splits the range the same way, so any one's days do.
-      const noteCovered = (response) =>
-        setCovered({
+      let days = null;
+      const noteCovered = (response) => {
+        days = {
           start: response.data.start_date?.slice(0, 10),
           end: response.data.end_date?.slice(0, 10),
-        });
+        };
+      };
 
       try {
         const promises = chatReportProps.searchParams.chatProviderList.map(
@@ -125,15 +130,21 @@ export const ChatReportTable = ({ chatReportProps }) => {
           providerNames,
           "Chat count API:",
         );
+        if (!alive) return;
         setFlatEvents(successfulData);
+        setCovered(days);
       } catch (err) {
+        if (!alive) return;
         setError("An unexpected error occurred while fetching data.");
         console.error("Unexpected error:", err);
       } finally {
-        setLoading(false);
+        if (alive) setLoading(false);
       }
     };
     fetchChatData();
+    return () => {
+      alive = false;
+    };
   }, [chatReportProps]);
 
   /**

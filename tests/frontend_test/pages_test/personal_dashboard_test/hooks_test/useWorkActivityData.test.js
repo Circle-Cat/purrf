@@ -7,9 +7,44 @@ vi.mock("@/api/dashboardApi", () => ({
   getMySummary: vi.fn(),
 }));
 
+/** A promise with its resolve handle, to answer requests out of order. */
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+};
+
 describe("useWorkActivityData Hook", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("keeps the newer search's answer when an older one arrives last", async () => {
+    const older = deferred();
+    const newer = deferred();
+    getMySummary
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(newer.promise);
+    const { result } = renderHook(() =>
+      useWorkActivityData({ enabled: false }),
+    );
+
+    act(() => {
+      result.current.fetchPersonalSummary("2026-01-01", "2026-01-31");
+      result.current.fetchPersonalSummary("2026-02-01", "2026-02-28");
+    });
+    await act(async () => {
+      newer.resolve({ data: { taskDone: 2 } });
+    });
+    await act(async () => {
+      older.resolve({ data: { taskDone: 1 } });
+    });
+
+    expect(result.current.summary.startDate).toBe("2026-02-01");
+    expect(result.current.summary.summary.tasksDone).toBe(2);
+    expect(result.current.isPersonalSummaryLoading).toBe(false);
   });
 
   it("should NOT fetch data when enabled is false", async () => {

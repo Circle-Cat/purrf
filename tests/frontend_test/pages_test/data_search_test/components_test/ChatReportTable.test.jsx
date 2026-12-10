@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ChatReportTable } from "@/pages/DataSearch/components/ChatReportTable";
 import {
@@ -52,6 +52,15 @@ vi.mock("@/components/common/Table", () => ({
     </div>
   )),
 }));
+
+/** A promise with its resolve handle, to answer requests out of order. */
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+};
 
 describe("ChatReportTable", () => {
   let expectedCombinedData;
@@ -147,6 +156,51 @@ describe("ChatReportTable", () => {
     render(<ChatReportTable {...mockProps} />);
 
     await screen.findByTestId("mock-table");
+    expect(screen.queryByTestId("chat-weeks-note")).not.toBeInTheDocument();
+  });
+
+  it("keeps the newer search's answer when an older one arrives last", async () => {
+    const older = deferred();
+    const newer = deferred();
+    getMicrosoftChatMessagesCount
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(newer.promise);
+    flattenMicrosoftChatData.mockImplementation(({ data }) =>
+      Object.keys(data).map((ldap) => ({ ldap })),
+    );
+    const props = (startDate) => ({
+      chatReportProps: {
+        ...mockProps.chatReportProps,
+        searchParams: {
+          ...mockProps.chatReportProps.searchParams,
+          startDate,
+          chatProviderList: [{ provider: ChatProvider.Microsoft }],
+        },
+      },
+    });
+
+    const { rerender } = render(<ChatReportTable {...props("2025-01-01")} />);
+    rerender(<ChatReportTable {...props("2025-01-02")} />);
+    await act(async () => {
+      newer.resolve({
+        data: {
+          start_date: "2025-01-02T00:00:00+00:00",
+          end_date: "2025-01-31T23:59:59+00:00",
+          result: { newer: 2 },
+        },
+      });
+    });
+    await act(async () => {
+      older.resolve({
+        data: {
+          start_date: "2024-12-30T00:00:00+00:00",
+          end_date: "2025-01-31T23:59:59+00:00",
+          result: { older: 1 },
+        },
+      });
+    });
+
+    expect(screen.getByTestId("table-data")).toHaveTextContent('["newer"]');
     expect(screen.queryByTestId("chat-weeks-note")).not.toBeInTheDocument();
   });
 

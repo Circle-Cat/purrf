@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { CalendarReportTable } from "@/pages/DataSearch/components/CalendarReportTable";
@@ -64,6 +64,15 @@ const mockDatePrototypes = (dateMap, timeMap) => {
 const restoreDatePrototypes = () => {
   toLocaleDateStringSpy?.mockRestore();
   toLocaleTimeStringSpy?.mockRestore();
+};
+
+/** A promise with its resolve handle, to answer requests out of order. */
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
 };
 
 describe("CalendarReportTable", () => {
@@ -198,6 +207,38 @@ describe("CalendarReportTable", () => {
     await screen.findByText("No events found for the given parameters.");
     expect(
       screen.queryByTestId("calendar-window-note"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the newer search's answer when an older one arrives last", async () => {
+    const older = deferred();
+    const newer = deferred();
+    getGoogleCalendarEvents
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(newer.promise);
+    const props = (endDate) => ({
+      googleCalendarReportProps: {
+        searchParams: {
+          ...defaultProps.googleCalendarReportProps.searchParams,
+          endDate,
+        },
+      },
+    });
+
+    const { rerender } = render(
+      <CalendarReportTable {...props("2025-09-29")} />,
+    );
+    rerender(<CalendarReportTable {...props("2025-09-30")} />);
+    await act(async () => {
+      newer.resolve({ data: mockCalendarEventsData });
+    });
+    await act(async () => {
+      older.resolve({ data: {} });
+    });
+
+    expect(screen.getByTestId("mock-table")).toBeInTheDocument();
+    expect(
+      screen.queryByText("No events found for the given parameters."),
     ).not.toBeInTheDocument();
   });
 

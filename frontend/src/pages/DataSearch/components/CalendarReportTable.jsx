@@ -39,6 +39,9 @@ export const CalendarReportTable = ({ googleCalendarReportProps }) => {
   ];
 
   useEffect(() => {
+    // False once a newer search replaces this one, whose answer then arrives
+    // too late to show.
+    let alive = true;
     /**
      * Fetches Google Calendar events from backend and flattens them for table display.
      */
@@ -52,16 +55,21 @@ export const CalendarReportTable = ({ googleCalendarReportProps }) => {
           calendarIds: googleCalendarReportProps.searchParams.calendarIds,
           ldaps: googleCalendarReportProps.searchParams.ldaps,
         });
+        if (!alive) return;
         const flattened = flattenGoogleCalendarScheduleData(eventDetails);
         setFlatEvents(flattened);
       } catch (err) {
+        if (!alive) return;
         setError("Failed to fetch data. Please check the provided parameters.");
         console.error(err);
       } finally {
-        setLoading(false);
+        if (alive) setLoading(false);
       }
     };
     fetchScheduleData();
+    return () => {
+      alive = false;
+    };
   }, [googleCalendarReportProps.searchParams]);
 
   /**

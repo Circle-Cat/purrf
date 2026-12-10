@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { getMySummary } from "@/api/dashboardApi";
 import { formatLocalYmd } from "@/utils/dateTime";
 
@@ -55,11 +55,18 @@ export const useWorkActivityData = ({ enabled = true } = {}) => {
   const [isPersonalSummaryLoading, setIsPersonalSummaryLoading] =
     useState(false);
 
+  // Counts the searches made, so an answer to an older one can be told apart.
+  const latestRequest = useRef(0);
+
   const fetchPersonalSummary = useCallback(async (startDate, endDate) => {
+    const request = ++latestRequest.current;
+    const isLatest = () => request === latestRequest.current;
     try {
       setIsPersonalSummaryLoading(true);
 
       const res = await getMySummary({ startDate, endDate });
+      // A newer search was made meanwhile; its answer is the one to show.
+      if (!isLatest()) return;
       const data = res?.data;
 
       setSummary({
@@ -76,9 +83,9 @@ export const useWorkActivityData = ({ enabled = true } = {}) => {
         },
       });
     } catch (err) {
-      console.error("Failed to fetch summary", err);
+      if (isLatest()) console.error("Failed to fetch summary", err);
     } finally {
-      setIsPersonalSummaryLoading(false);
+      if (isLatest()) setIsPersonalSummaryLoading(false);
     }
   }, []);
 
