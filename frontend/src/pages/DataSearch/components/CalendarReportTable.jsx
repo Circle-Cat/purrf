@@ -2,9 +2,13 @@ import { useState, useEffect } from "react";
 import { getGoogleCalendarEvents } from "@/api/dataSearchApi";
 import Table from "@/components/common/Table";
 import { flattenGoogleCalendarScheduleData } from "@/utils/flattenScheduleData";
+import { activityWindowStart, calendarReportNote } from "@/utils/codeWeeks";
+import { useViewerTimezone } from "@/hooks/useViewerTimezone";
 
 /**
  * React component to display a report table of Google Calendar events for given Google Calendar search parameters.
+ * Events are kept for the last 12 weeks only, so when the range starts
+ * earlier a line above the table says those before may not be listed.
  *
  * @param {Object} props
  * @param {Object} props.googleCalendarReportProps - Props containing search parameters.
@@ -18,6 +22,10 @@ import { flattenGoogleCalendarScheduleData } from "@/utils/flattenScheduleData";
 export const CalendarReportTable = ({ googleCalendarReportProps }) => {
   const [flatEvents, setFlatEvents] = useState([]);
   const [loading, setLoading] = useState(true);
+  const viewerTimezone = useViewerTimezone();
+  const windowStart = activityWindowStart();
+  const startsBeforeWindow =
+    googleCalendarReportProps.searchParams.startDate < windowStart;
   const [error, setError] = useState(null);
   const [sortConfig, setSortConfig] = useState({ key: null, direction: "asc" });
 
@@ -103,14 +111,27 @@ export const CalendarReportTable = ({ googleCalendarReportProps }) => {
     return <div className="error">{error}</div>;
   }
 
+  const note = startsBeforeWindow && (
+    <p
+      className="m-0 mb-2 text-xs text-muted-foreground"
+      data-testid="calendar-window-note"
+    >
+      {calendarReportNote(windowStart, viewerTimezone)}
+    </p>
+  );
+
   if (flatEvents.length === 0) {
     return (
-      <div className="no-data">No events found for the given parameters.</div>
+      <>
+        {note}
+        <div className="no-data">No events found for the given parameters.</div>
+      </>
     );
   }
 
   return (
     <div className="schedule-container">
+      {note}
       <Table
         columns={columns}
         data={sortedEvents}

@@ -4,9 +4,14 @@ import userEvent from "@testing-library/user-event";
 
 import { CalendarReportTable } from "@/pages/DataSearch/components/CalendarReportTable";
 import { getGoogleCalendarEvents } from "@/api/dataSearchApi";
+import { activityWindowStart } from "@/utils/codeWeeks";
 
 vi.mock("@/api/dataSearchApi", () => ({
   getGoogleCalendarEvents: vi.fn(),
+}));
+
+vi.mock("@/hooks/useViewerTimezone", () => ({
+  useViewerTimezone: () => "Asia/Shanghai",
 }));
 
 vi.mock("@/components/common/Table", () => ({
@@ -164,6 +169,36 @@ describe("CalendarReportTable", () => {
 
   afterEach(() => {
     restoreDatePrototypes();
+  });
+
+  it("says older events may not be listed when the range starts before the window", async () => {
+    getGoogleCalendarEvents.mockResolvedValue({ data: {} });
+
+    render(<CalendarReportTable {...defaultProps} />);
+
+    const note = await screen.findByTestId("calendar-window-note");
+    expect(note).toHaveTextContent(
+      /^Events are kept for the last 12 weeks, so those before .* 08:00 \(Asia\/Shanghai\) may not be listed\.$/,
+    );
+  });
+
+  it("says nothing when the range starts inside the kept weeks", async () => {
+    getGoogleCalendarEvents.mockResolvedValue({ data: {} });
+    const props = {
+      googleCalendarReportProps: {
+        searchParams: {
+          ...defaultProps.googleCalendarReportProps.searchParams,
+          startDate: activityWindowStart(),
+        },
+      },
+    };
+
+    render(<CalendarReportTable {...props} />);
+
+    await screen.findByText("No events found for the given parameters.");
+    expect(
+      screen.queryByTestId("calendar-window-note"),
+    ).not.toBeInTheDocument();
   });
 
   it("should display loading state initially", () => {
