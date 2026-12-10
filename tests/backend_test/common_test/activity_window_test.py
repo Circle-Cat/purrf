@@ -4,7 +4,6 @@ from datetime import date, datetime, timedelta, timezone
 from backend.common.activity_window import (
     split_at_window,
     ActivityRange,
-    resolve_range,
     week_of,
     whole_weeks,
     window_start,
@@ -49,15 +48,14 @@ class TestActivityWindow(unittest.TestCase):
         self.assertEqual(max(weeks), date(2026, 11, 30))
         self.assertTrue(all(w.weekday() == 0 for w in weeks))
 
-    def test_range_starting_inside_the_window_is_exact(self):
-        r = resolve_range(WINDOW_START, date(2026, 10, 1), TODAY)
+    def test_a_range_runs_from_its_first_midnight_to_its_last_moment(self):
+        r = ActivityRange(WINDOW_START, date(2026, 10, 1), True)
 
-        self.assertEqual(r, ActivityRange(WINDOW_START, date(2026, 10, 1), True))
         self.assertEqual(r.start, datetime(2026, 9, 14, tzinfo=UTC))
         self.assertEqual(r.end, datetime(2026, 10, 1, 23, 59, 59, 999999, tzinfo=UTC))
 
-    def test_range_starting_before_the_window_is_whole_weeks(self):
-        r = resolve_range(date(2026, 9, 13), date(2026, 10, 1), TODAY)
+    def test_whole_weeks_run_monday_to_sunday(self):
+        r = whole_weeks(date(2026, 9, 13), date(2026, 10, 1))
 
         self.assertEqual(r, ActivityRange(date(2026, 9, 7), date(2026, 10, 4), False))
         self.assertEqual(r.first_week, date(2026, 9, 7))
