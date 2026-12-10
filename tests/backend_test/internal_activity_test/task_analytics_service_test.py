@@ -649,8 +649,11 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         self.assertEqual(result["time_range"]["start_dt"], "2023-01-01T00:00:00+00:00")
         self.mock_weekly_repo.totals_by_ldap.assert_not_awaited()
 
-    async def test_range_before_the_window_reads_whole_weeks_from_the_totals(self):
-        # Wednesday 2022-10-05 is before the window; Tuesday 2023-01-31 ends it.
+    async def test_range_across_the_window_adds_the_totals_and_the_windows_days(
+        self,
+    ):
+        # Wednesday 2022-10-05 is before the window (from Monday 2022-11-14);
+        # Tuesday 2023-01-31 ends it.
         self.mock_date_time_util.get_start_end_timestamps.return_value = (
             datetime(2022, 10, 5, tzinfo=timezone.utc),
             datetime(2023, 1, 31, 23, 59, 59, tzinfo=timezone.utc),
@@ -658,7 +661,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         first_pipeline = MagicMock()
         story_point_pipeline = MagicMock()
         self.mock_redis.pipeline.side_effect = [first_pipeline, story_point_pipeline]
-        # Redis still lists one issue; the totals know of more.
+        # Redis lists the window's days; the totals the weeks before.
         first_pipeline.execute.return_value = [["done-1"], ["done-9"]]
         story_point_pipeline.execute.return_value = ["2", "8"]
         self.mock_weekly_repo.totals_by_ldap.return_value = {
@@ -678,21 +681,59 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
             self.mock_session,
             ["user1", "user2"],
             date(2022, 10, 3),
-            date(2023, 1, 30),
+            date(2022, 11, 7),
             ["proj1"],
         )
         self.assertEqual(result["user1"]["done"], ["done-1"])
-        self.assertEqual(result["user1"]["done_count"], 7)
-        self.assertEqual(result["user1"]["done_story_points_total"], 13.5)
-        self.assertEqual(result["user2"]["done_count"], 0)
-        self.assertEqual(result["user2"]["done_story_points_total"], 0.0)
+        self.assertEqual(result["user1"]["done_count"], 8)
+        self.assertEqual(result["user1"]["done_story_points_total"], 15.5)
+        self.assertEqual(result["user2"]["done"], ["done-9"])
+        self.assertEqual(result["user2"]["done_count"], 1)
+        self.assertEqual(result["user2"]["done_story_points_total"], 8.0)
         self.assertTrue(result["time_range"]["whole_weeks"])
         self.assertEqual(result["time_range"]["start_dt"], "2022-10-03T00:00:00+00:00")
         self.assertTrue(
-            result["time_range"]["end_dt"].startswith("2023-02-05T23:59:59")
+            result["time_range"]["end_dt"].startswith("2023-01-31T23:59:59")
         )
         self.mock_date_time_util.format_datetime_to_int.assert_any_call(
-            datetime(2022, 10, 3, tzinfo=timezone.utc)
+            datetime(2022, 11, 14, tzinfo=timezone.utc)
+        )
+
+    async def test_range_before_the_window_lists_no_finished_issues(self):
+        self.mock_date_time_util.get_start_end_timestamps.return_value = (
+            datetime(2022, 10, 5, tzinfo=timezone.utc),
+            datetime(2022, 10, 20, 23, 59, 59, tzinfo=timezone.utc),
+        )
+        first_pipeline = MagicMock()
+        self.mock_redis.pipeline.side_effect = [first_pipeline]
+        first_pipeline.execute.return_value = [["open-1"]]
+        self.mock_weekly_repo.totals_by_ldap.return_value = {
+            "user1": IssueTotals(done=4, done_points=3.0)
+        }
+
+        result = await self.jira_service.get_issues_summary(
+            self.mock_session,
+            status_list=[TaskStatus.DONE, TaskStatus.IN_PROGRESS],
+            ldaps=["user1"],
+            project_ids=["proj1"],
+            start_date="2022-10-05",
+            end_date="2022-10-20",
+        )
+
+        self.mock_weekly_repo.totals_by_ldap.assert_awaited_once_with(
+            self.mock_session,
+            ["user1"],
+            date(2022, 10, 3),
+            date(2022, 10, 17),
+            ["proj1"],
+        )
+        first_pipeline.zrange.assert_not_called()
+        self.assertEqual(result["user1"]["done"], [])
+        self.assertEqual(result["user1"]["in_progress"], ["open-1"])
+        self.assertEqual(result["user1"]["done_count"], 4)
+        self.assertEqual(result["user1"]["done_story_points_total"], 3.0)
+        self.assertTrue(
+            result["time_range"]["end_dt"].startswith("2022-10-23T23:59:59")
         )
 
     @patch(
@@ -720,7 +761,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         )
 
         self.mock_weekly_repo.totals_by_ldap.assert_awaited_once_with(
-            self.mock_session, ["user1"], date(2022, 10, 3), date(2023, 1, 30), None
+            self.mock_session, ["user1"], date(2022, 10, 3), date(2022, 11, 7), None
         )
 
     async def test_range_before_the_window_without_done_skips_the_totals(self):
@@ -1035,9 +1076,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         "backend.internal_activity_service.task_analytics_service.TaskAnalyticsService.get_all_jira_projects",
         return_value={"proj1": "Project 1"},
     )
-    async def test_whole_weeks_count_from_the_totals_but_list_linear_still_held(
-        self, _
-    ):
+    async def test_linear_issues_are_listed_for_the_windows_days(self, _):
         self.mock_date_time_util.get_start_end_timestamps.return_value = (
             datetime(2022, 10, 5, tzinfo=timezone.utc),
             datetime(2023, 1, 31, tzinfo=timezone.utc),
@@ -1052,7 +1091,6 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         self.mock_weekly_repo.linear_accounts_by_ldap.return_value = {
             "user1": {"user1@circlecat.org"}
         }
-        # Redis holds only the window's part of the weeks.
         self.mock_linear.done_issues.return_value = {"user1@circlecat.org": ["CIR-1"]}
 
         result = await self.jira_service.get_issues_summary(
@@ -1064,11 +1102,11 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
             end_date="2023-01-31",
         )
 
-        self.assertEqual(result["user1"]["done_count"], 9)
+        self.assertEqual(result["user1"]["done_count"], 10)
         self.assertEqual(result["user1"]["done"], ["CIR-1"])
         _, start, end, _ = self.mock_linear.done_issues.call_args.args
-        self.assertEqual(start, datetime(2022, 10, 3, tzinfo=timezone.utc))
-        self.assertTrue(end.isoformat().startswith("2023-02-05T23:59:59"))
+        self.assertEqual(start, datetime(2022, 11, 14, tzinfo=timezone.utc))
+        self.assertTrue(end.isoformat().startswith("2023-01-31T23:59:59"))
 
 
 if __name__ == "__main__":
