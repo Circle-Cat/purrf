@@ -108,3 +108,56 @@ def whole_weeks(first_day: date, last_day: date) -> ActivityRange:
         week_monday(last_day) + timedelta(days=6),
         exact=False,
     )
+
+
+@dataclass(frozen=True)
+class SplitRange:
+    """A range read partly from weekly totals and partly from event records.
+
+    For sources whose records reach Redis as they happen, so that the window's
+    days are always read from Redis and the totals only stand in for the
+    weeks before the window.
+
+    Attributes:
+        covered: The days the count covers. It starts on a Monday when any of
+            it is read from the totals, and ends on a Sunday when all of it is.
+        weeks: Mondays of the first and last week read from the totals, or
+            None when the range starts inside the window.
+        recent: The days read from event records, or None when the range ends
+            before the window.
+    """
+
+    covered: ActivityRange
+    weeks: tuple[date, date] | None
+    recent: ActivityRange | None
+
+
+def split_at_window(first_day: date, last_day: date, today: date) -> SplitRange:
+    """Split the days asked for into the weeks before the window and the days
+    inside it.
+
+    Args:
+        first_day: First day asked for.
+        last_day: Last day asked for.
+        today: Today's UTC date.
+
+    Returns:
+        SplitRange: Inside the window, the days themselves from records.
+        Ending before it, every whole week the days touch from the totals.
+        Across its start, whole weeks from the totals up to the week before
+        the window, then the window's days up to ``last_day`` from records.
+    """
+    cutoff = window_start(today)
+    if first_day >= cutoff:
+        days = ActivityRange(first_day, last_day, exact=True)
+        return SplitRange(covered=days, weeks=None, recent=days)
+    if last_day < cutoff:
+        whole = whole_weeks(first_day, last_day)
+        return SplitRange(
+            covered=whole, weeks=(whole.first_week, whole.last_week), recent=None
+        )
+    return SplitRange(
+        covered=ActivityRange(week_monday(first_day), last_day, exact=False),
+        weeks=(week_monday(first_day), cutoff - timedelta(weeks=1)),
+        recent=ActivityRange(cutoff, last_day, exact=True),
+    )

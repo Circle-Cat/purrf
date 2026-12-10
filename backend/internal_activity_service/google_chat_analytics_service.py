@@ -1,9 +1,12 @@
-from datetime import datetime
+from collections.abc import Callable
+from datetime import date, datetime, timezone
 
+from backend.common.activity_window import ActivityRange, split_at_window
 from backend.internal_activity_service.activity_query_cache import (
     GOOGLE_CHAT_COUNT_QUERY,
 )
 from backend.common.constants import CREATED_GOOGLE_CHAT_MESSAGES_INDEX_KEY
+from backend.repository.chat_weekly_stats_repository import GOOGLE_CHAT_SOURCE
 from backend.internal_activity_service.pipeline_results import (
     checked_pipeline_results,
 )
@@ -19,6 +22,8 @@ class GoogleChatAnalyticsService:
         google_service,
         ldap_service,
         activity_query_cache,
+        chat_weekly_stats_repository,
+        today: Callable[[], date] | None = None,
     ):
         """
         Initialize the GoogleChatAnalyticsService with necessary clients and logger.
@@ -31,6 +36,9 @@ class GoogleChatAnalyticsService:
             google_service: A GoogleService instance for interacting with Google APIs (e.g., Google Chat).
             ldap_service: An LdapService instance for interacting with LDAP (e.g., retrieving user information).
             activity_query_cache: ActivityQueryCache shared by the activity read paths.
+            chat_weekly_stats_repository: ChatWeeklyStatsRepository, for the
+                weeks before the activity window.
+            today: Returns today's UTC date; for tests.
         """
         self.logger = logger
         self.redis_client = redis_client
@@ -39,6 +47,8 @@ class GoogleChatAnalyticsService:
         self.google_service = google_service
         self.ldap_service = ldap_service
         self.activity_query_cache = activity_query_cache
+        self.chat_weekly_stats_repository = chat_weekly_stats_repository
+        self.today = today or (lambda: datetime.now(timezone.utc).date())
 
     def get_chat_spaces_by_type(self, space_type):
         """
@@ -58,22 +68,27 @@ class GoogleChatAnalyticsService:
         space_dict = self.google_service.get_chat_spaces(space_type=space_type)
         return space_dict
 
-    def count_messages(
+    async def count_messages(
         self,
+        session,
         space_ids: list[str] | None = None,
         sender_ldaps: list[str] | None = None,
         start_date: str | None = None,
         end_date: str | None = None,
     ) -> dict[str, dict[str, int]]:
         """
-        Count the number of messages in Redis sorted sets for each sender/space
-        pair within a specified date range.
+        Count each sender's messages in each space over a date range.
 
-        Each Redis key is formatted as CREATED_GOOGLE_CHAT_MESSAGES_INDEX_KEY, representing a
-        sorted set where each element corresponds to a message with a UNIX
-        timestamp as its score.
+        A range that starts inside the activity window (see
+        ``backend.common.activity_window``) is counted to the day from the
+        sorted sets in Redis (CREATED_GOOGLE_CHAT_MESSAGES_INDEX_KEY, one
+        message per member, scored by its UNIX send time). For a range that
+        starts before it, the weeks before the window are read whole from the
+        weekly totals and the window's days, if the range reaches them, from
+        Redis.
 
         Args:
+            session: AsyncSession, for the weekly totals.
             space_ids (list[str] | None): List of space IDs whose messages
                 should be counted. If None, all available space IDs will be
                 retrieved using `google_service.get_chat_spaces()`. Entries with only whitespace
@@ -88,8 +103,9 @@ class GoogleChatAnalyticsService:
 
         Returns:
             dict[str, Any]: Dictionary containing:
-                - "start_date" (str): ISO-formatted start date of the range.
-                - "end_date" (str): ISO-formatted end date of the range.
+                - "start_date" (str): ISO-formatted start of the days counted;
+                a Monday when weeks before the window were read.
+                - "end_date" (str): ISO-formatted end of the days counted.
                 - "result" (dict[str, dict[str, int]]): Nested dictionary mapping
                 each sender LDAP to a dictionary that maps each space ID
                 to the number of messages sent within the specified date range.
@@ -112,23 +128,51 @@ class GoogleChatAnalyticsService:
             }
         """
 
-        space_ids = [s.strip() for s in space_ids or [] if s.strip()]
-        sender_ldaps = [s.strip() for s in sender_ldaps or [] if s.strip()]
+        # Each once: the Redis counts are added to the result.
+        space_ids = list(dict.fromkeys(s.strip() for s in space_ids or [] if s.strip()))
+        sender_ldaps = list(
+            dict.fromkeys(s.strip() for s in sender_ldaps or [] if s.strip())
+        )
         start_dt, end_dt = self.date_time_util.get_start_end_timestamps(
             start_date, end_date
         )
+        split = split_at_window(start_dt.date(), end_dt.date(), self.today())
+        if split.weeks is None:
+            covered_start, covered_end = start_dt, end_dt
+            older = None
+        else:
+            covered_start, covered_end = split.covered.start, split.covered.end
+            if not sender_ldaps:
+                sender_ldaps = self._default_senders()
+            # Every stored space; the spaces asked for are picked out once
+            # they are known.
+            older = await self.chat_weekly_stats_repository.counts_by_ldap(
+                session, GOOGLE_CHAT_SOURCE, sender_ldaps, *split.weeks
+            )
         cache = self.activity_query_cache
         return cache.get_or_compute(
             GOOGLE_CHAT_COUNT_QUERY,
             (
                 cache.unordered(space_ids),
                 cache.unordered(sender_ldaps),
-                start_dt.isoformat(),
-                end_dt.isoformat(),
+                covered_start.isoformat(),
+                covered_end.isoformat(),
             ),
-            end_dt,
-            lambda: self._count_messages(space_ids, sender_ldaps, start_dt, end_dt),
+            covered_end,
+            lambda: self._count_messages(
+                space_ids,
+                sender_ldaps,
+                covered_start,
+                covered_end,
+                split.recent,
+                older,
+            ),
         )
+
+    def _default_senders(self) -> list[str]:
+        """Every active intern and employee, the senders counted by default."""
+        self.logger.info("[API] Fetching active interns LDAP as default sender list...")
+        return self.ldap_service.get_all_active_interns_and_employees_ldaps()
 
     def _count_messages(
         self,
@@ -136,47 +180,57 @@ class GoogleChatAnalyticsService:
         sender_ldaps: list[str],
         start_dt: datetime,
         end_dt: datetime,
+        recent: ActivityRange | None = None,
+        older: dict[str, dict[str, int]] | None = None,
     ) -> dict:
-        """Uncached body of count_messages, over an already resolved range."""
+        """Uncached body of count_messages.
+
+        With ``older`` (weekly totals per sender and space) the count is those
+        totals plus, when ``recent`` is set, its days from Redis; without it,
+        the days from ``start_dt`` to ``end_dt`` from Redis.
+        """
         if not space_ids:
             self.logger.info("[API] Fetching all space IDs via get_chat_spaces()...")
             space_dict = self.google_service.get_chat_spaces(space_type="SPACE")
             space_ids = list(space_dict.keys())
 
         if not sender_ldaps:
-            self.logger.info(
-                "[API] Fetching active interns LDAP as default sender list..."
+            sender_ldaps = self._default_senders()
+
+        if older is None:
+            redis_range = (start_dt, end_dt)
+        else:
+            redis_range = (recent.start, recent.end) if recent else None
+
+        result: dict[str, dict[str, int]] = {
+            sender_ldap: {
+                space_id: (older or {}).get(sender_ldap, {}).get(space_id, 0)
+                for space_id in space_ids
+            }
+            for sender_ldap in sender_ldaps
+        }
+        if redis_range is not None:
+            low, high = redis_range
+            pipeline = self.redis_client.pipeline()
+            query_keys: list[tuple[str, str]] = []
+
+            for space_id in space_ids:
+                for sender_ldap in sender_ldaps:
+                    redis_key = CREATED_GOOGLE_CHAT_MESSAGES_INDEX_KEY.format(
+                        space_id=space_id, sender_ldap=sender_ldap
+                    )
+                    pipeline.zcount(redis_key, low.timestamp(), high.timestamp())
+                    query_keys.append((space_id, sender_ldap))
+
+            pipeline_results = checked_pipeline_results(
+                self.retry_utils.execute_pipeline(pipeline),
+                len(query_keys),
             )
-            sender_ldaps = (
-                self.ldap_service.get_all_active_interns_and_employees_ldaps()
+            self.logger.debug(
+                f"[API] Redis pipeline executed, received {len(pipeline_results)} results."
             )
-
-        pipeline = self.redis_client.pipeline()
-        query_keys: list[tuple[str, str]] = []
-
-        for space_id in space_ids:
-            for sender_ldap in sender_ldaps:
-                redis_key = CREATED_GOOGLE_CHAT_MESSAGES_INDEX_KEY.format(
-                    space_id=space_id, sender_ldap=sender_ldap
-                )
-                pipeline.zcount(redis_key, start_dt.timestamp(), end_dt.timestamp())
-                query_keys.append((space_id, sender_ldap))
-
-        pipeline_results = checked_pipeline_results(
-            self.retry_utils.execute_pipeline(pipeline),
-            len(query_keys),
-        )
-        self.logger.debug(
-            f"[API] Redis pipeline executed, received {len(pipeline_results)} results."
-        )
-
-        result: dict[str, dict[str, int]] = {}
-        for i, (space_id, sender_ldap) in enumerate(query_keys):
-            count = pipeline_results[i]
-            if sender_ldap not in result:
-                result[sender_ldap] = {}
-
-            result[sender_ldap][space_id] = count
+            for (space_id, sender_ldap), count in zip(query_keys, pipeline_results):
+                result[sender_ldap][space_id] += count
         self.logger.info(
             f"[API] Finished processing chat message counts. Returning result with {len(result)} sender entries."
         )
