@@ -20,9 +20,15 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         self.mock_ldap_service = Mock()
         self.mock_ldap_service.get_directory_ldaps.return_value = None
         self.mock_ms_chat_service = Mock()
+        self.mock_ms_chat_service.count_microsoft_chat_messages_in_date_range = (
+            AsyncMock(return_value={"result": {}})
+        )
         self.mock_calendar_service = Mock()
         self.mock_calendar_service.meeting_hours_by_ldap = AsyncMock(return_value={})
         self.mock_google_chat_service = Mock()
+        self.mock_google_chat_service.count_messages = AsyncMock(
+            return_value={"result": {}}
+        )
         self.mock_jira_service = Mock()
         self.mock_jira_service.get_issues_summary = AsyncMock(return_value={})
         self.mock_code_service = Mock()
@@ -46,6 +52,9 @@ class TestSummaryService(IsolatedAsyncioTestCase):
             user_emails_repository=Mock(),
             activity_query_cache=ActivityQueryCache(logger=Mock()),
         )
+        # Counts the cached computations, for the tests of the cache.
+        self.compute = Mock(wraps=self.service._compute_summary_data)
+        self.service._compute_summary_data = self.compute
 
     async def test_get_summary_single_user(self):
         ldap_user = "alice"
@@ -99,13 +108,15 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         ]
         self.assertEqual(result, expected)
 
-        self.mock_ms_chat_service.count_microsoft_chat_messages_in_date_range.assert_called_once_with(
+        self.mock_ms_chat_service.count_microsoft_chat_messages_in_date_range.assert_awaited_once_with(
+            self.session,
             ldap_list=[ldap_user],
             start_date="2025-09-01",
             end_date="2025-09-30",
         )
 
-        self.mock_google_chat_service.count_messages.assert_called_once_with(
+        self.mock_google_chat_service.count_messages.assert_awaited_once_with(
+            self.session,
             sender_ldaps=[ldap_user],
             start_date="2025-09-01",
             end_date="2025-09-30",
@@ -270,7 +281,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(second[0]["chat_count"], 1)
-        self.mock_ms_chat_service.count_microsoft_chat_messages_in_date_range.assert_called_once()
+        self.compute.assert_called_once()
 
     async def test_search_summary_data_keeps_rows_in_the_order_asked(self):
         self._stub_empty_analytics()
@@ -299,10 +310,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
             self.session, ["alice"], "2025-09-01", "2025-10-31"
         )
 
-        self.assertEqual(
-            self.mock_ms_chat_service.count_microsoft_chat_messages_in_date_range.call_count,
-            2,
-        )
+        self.assertEqual(self.compute.call_count, 2)
 
     async def test_my_summary_is_cached_by_ldap_not_by_user(self):
         self._stub_empty_analytics()
@@ -319,7 +327,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
 
         self.assertEqual(first.ldap, "alice")
         self.assertEqual(second.chat_count, 1)
-        self.mock_ms_chat_service.count_microsoft_chat_messages_in_date_range.assert_called_once()
+        self.compute.assert_called_once()
 
 
 def _email(address, confirmed=True):
