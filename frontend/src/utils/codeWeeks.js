@@ -77,3 +77,50 @@ export const codeReportNote = (range) =>
  */
 export const tasksReportNote = (range) =>
   `Done counts and story points cover ${range}, where some weeks can only be counted whole and their issues are not listed.`;
+
+/**
+ * The line above the Chat report, where the message counts cover these days.
+ *
+ * @param {string} range - From {@link codeWeeksRange}.
+ * @returns {string}
+ */
+export const chatReportNote = (range) =>
+  `Chat counts cover ${range}, where some weeks can only be counted whole.`;
+
+/** Weeks of activity kept in full: this week and the 11 before it. */
+const WINDOW_WEEKS = 12;
+
+/**
+ * The first day whose events are still kept, as the backend's
+ * `window_start`: the UTC Monday `WINDOW_WEEKS` weeks back, counting this
+ * week as one.
+ *
+ * @param {Date} [now] - The moment to count back from.
+ * @returns {string} "yyyy-MM-dd".
+ */
+export const activityWindowStart = (now = new Date()) => {
+  const today = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+  );
+  const sinceMonday = (new Date(today).getUTCDay() + 6) % 7;
+  const start = today - (sinceMonday + (WINDOW_WEEKS - 1) * 7) * DAY_MS;
+  return new Date(start).toISOString().slice(0, 10);
+};
+
+/**
+ * The line above the Calendar report when the range picked starts before
+ * the window. Events before it are trimmed by the weekly recount, so they
+ * may already be gone, or not yet.
+ *
+ * @param {string} windowStart - From {@link activityWindowStart}.
+ * @param {string} tz - IANA zone to show the time in.
+ * @returns {string}
+ */
+export const calendarReportNote = (windowStart, tz) =>
+  `Events are kept for the last 12 weeks, so those before ${formatInTz(
+    `${windowStart}T00:00:00Z`,
+    tz,
+    "MMM d, yyyy HH:mm",
+  )} (${tz}) may not be listed.`;
