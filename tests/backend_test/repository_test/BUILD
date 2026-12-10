@@ -446,6 +446,18 @@ py_test(
 )
 
 py_test(
+    name = "chat_weekly_stats_repository_test",
+    srcs = ["chat_weekly_stats_repository_test.py"],
+    env_inherit = ["DATABASE_URL"],
+    deps = [
+        ":base_repository_test_lib",
+        "//backend/entity:entities",
+        "//backend/repository:repositories",
+        "@pypi//sqlalchemy",
+    ],
+)
+
+py_test(
     name = "meeting_weekly_stats_repository_test",
     srcs = ["meeting_weekly_stats_repository_test.py"],
     env_inherit = ["DATABASE_URL"],
