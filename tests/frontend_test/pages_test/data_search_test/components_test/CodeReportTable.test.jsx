@@ -70,7 +70,7 @@ describe("CodeReportTable", () => {
     expect(getCodeStats).not.toHaveBeenCalled();
   });
 
-  it("says which whole weeks the counts cover when the range is not whole weeks", async () => {
+  it("says which days the counts cover when they are not the range picked", async () => {
     getCodeStats.mockResolvedValueOnce({
       data: {
         alice: {
@@ -94,7 +94,7 @@ describe("CodeReportTable", () => {
     );
 
     expect(await screen.findByTestId("code-weeks-note")).toHaveTextContent(
-      "Code counts cover whole weeks: Nov 30, 2026 08:00 – Dec 7, 2026 08:00 (Asia/Shanghai).",
+      "Code counts cover Nov 30, 2026 08:00 – Dec 7, 2026 08:00 (Asia/Shanghai), where some weeks can only be counted whole.",
     );
   });
 

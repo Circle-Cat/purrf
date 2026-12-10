@@ -112,7 +112,7 @@ const Dashboard = () => {
   const [queryError, setQueryError] = useState("");
 
   const [summaryData, setSummaryData] = useState(EMPTY_SUMMARY);
-  // The range last searched and the whole weeks its merged counts cover.
+  // The range last searched and the days its merged counts cover.
   const [codeWeekInfo, setCodeWeekInfo] = useState(null);
   const viewerTimezone = useViewerTimezone();
   const codeWeeks =
