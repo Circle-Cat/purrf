@@ -138,6 +138,9 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
     def test_count_microsoft_chat_messages(self):
         """Test MICROSOFT_CHAT_COUNT_ENDPOINT (POST)."""
         self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
+        self.microsoft_chat_analytics_service.count_microsoft_chat_messages_in_date_range = AsyncMock(
+            return_value={"result": {}}
+        )
         payload = {"ldaps": ["a"], "startDate": "2023-01-01"}
         response = self.client.post(
             MICROSOFT_CHAT_COUNT_ENDPOINT,
@@ -146,7 +149,9 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.microsoft_chat_analytics_service.count_microsoft_chat_messages_in_date_range.assert_called_once()
+        self.microsoft_chat_analytics_service.count_microsoft_chat_messages_in_date_range.assert_awaited_once_with(
+            self.mock_session, ldap_list=["a"], start_date="2023-01-01", end_date=None
+        )
 
     def test_all_microsoft_chat_topics(self):
         """Test MICROSOFT_CHAT_TOPICS_ENDPOINT (GET)."""
@@ -269,6 +274,9 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
     def test_get_google_chat_messages_count(self):
         """Test GOOGLE_CHAT_COUNT_ENDPOINT (POST)."""
         self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
+        self.google_chat_analytics_service.count_messages = AsyncMock(
+            return_value={"result": {}}
+        )
         payload = {"spaceIds": ["s1"]}
         response = self.client.post(
             GOOGLE_CHAT_COUNT_ENDPOINT,
@@ -277,7 +285,13 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.google_chat_analytics_service.count_messages.assert_called_once()
+        self.google_chat_analytics_service.count_messages.assert_awaited_once_with(
+            self.mock_session,
+            space_ids=["s1"],
+            sender_ldaps=None,
+            start_date=None,
+            end_date=None,
+        )
 
     def test_get_chat_spaces_route(self):
         """Test GOOGLE_CHAT_SPACES_ENDPOINT (GET)."""

@@ -50,9 +50,9 @@ class SummaryService:
     ) -> list:
         """Private method to fetch summary data for given LDAPs.
 
-        Code, finished task and meeting counts can come from Postgres, which is
-        read asynchronously, so they are read before the cached computation
-        rather than inside it. Each row also carries the days the code counts
+        Code, finished task, meeting and chat counts can come from Postgres,
+        which is read asynchronously, so they are read before the cached
+        computation rather than inside it. Each row also carries the days the code counts
         cover, ``code_week_start`` and ``code_week_end``: the range itself when
         it is counted to the day, otherwise every whole week it touches.
         """
@@ -81,6 +81,22 @@ class SummaryService:
                 session, ldaps, start_dt, end_dt
             )
         )
+        ms_chat_data = (
+            await self.microsoft_chat_analytics_service.count_microsoft_chat_messages_in_date_range(
+                session,
+                ldap_list=ldaps,
+                start_date=start_date,
+                end_date=end_date,
+            )
+        ).get("result", {})
+        google_chat_data = (
+            await self.google_chat_analytics_service.count_messages(
+                session,
+                sender_ldaps=ldaps,
+                start_date=start_date,
+                end_date=end_date,
+            )
+        ).get("result", {})
         rows = self.activity_query_cache.get_or_compute(
             SUMMARY_QUERY,
             # One row per ldap, in the order given.
@@ -91,7 +107,12 @@ class SummaryService:
             ),
             end_dt,
             lambda: self._compute_summary_data(
-                ldaps, start_date, end_date, code_totals, task_summary, meeting_hours
+                ldaps,
+                code_totals,
+                task_summary,
+                meeting_hours,
+                ms_chat_data,
+                google_chat_data,
             ),
         )
         return [
@@ -106,24 +127,13 @@ class SummaryService:
     def _compute_summary_data(
         self,
         ldaps: list[str],
-        start_date,
-        end_date,
         code_totals,
         task_summary,
         meeting_hours_data,
+        ms_chat_data,
+        google_chat_data,
     ) -> list:
         """Uncached body of _search_summary_data."""
-        ms_chat_data = self.microsoft_chat_analytics_service.count_microsoft_chat_messages_in_date_range(
-            ldap_list=ldaps,
-            start_date=start_date,
-            end_date=end_date,
-        ).get("result", {})
-
-        google_chat_data = self.google_chat_analytics_service.count_messages(
-            sender_ldaps=ldaps,
-            start_date=start_date,
-            end_date=end_date,
-        ).get("result", {})
 
         summary_data = []
         for ldap_user in ldaps:

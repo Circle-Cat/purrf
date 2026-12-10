@@ -449,6 +449,7 @@ class TestAppDependencyBuilder(TestCase):
             ldap_service=mock_ldap_service_cls.return_value,
             retry_utils=mock_retry_utils_instance,
             activity_query_cache=activity_query_cache,
+            chat_weekly_stats_repository=builder.chat_weekly_stats_repository,
         )
         mock_microsoft_meeting_chat_topic_cache_service_cls.assert_called_once_with(
             logger=mock_logger,
@@ -491,6 +492,7 @@ class TestAppDependencyBuilder(TestCase):
             google_service=mock_google_service.return_value,
             ldap_service=mock_ldap_service_cls.return_value,
             activity_query_cache=activity_query_cache,
+            chat_weekly_stats_repository=builder.chat_weekly_stats_repository,
         )
         mock_summary_service_cls.assert_called_once_with(
             ldap_service=mock_ldap_service_cls.return_value,
@@ -857,6 +859,7 @@ class TestAppDependencyBuilder(TestCase):
             google_service=mock_google_service.return_value,
             ldap_service=mock_ldap_service_cls.return_value,
             activity_query_cache=activity_query_cache,
+            chat_weekly_stats_repository=builder.chat_weekly_stats_repository,
         )
 
         mock_internal_activity_controller_cls.assert_called_once_with(
