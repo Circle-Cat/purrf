@@ -61,7 +61,7 @@ describe("WorkActivityDataCard", () => {
     expect(screen.getByText("Merged PRs*")).toBeInTheDocument();
     expect(screen.getByText("Merged LOC*")).toBeInTheDocument();
     expect(screen.getByTestId("code-weeks-note")).toHaveTextContent(
-      "* Merged PRs and Merged LOC count whole weeks: Dec 29, 2025 08:00 – Feb 2, 2026 08:00 (Asia/Shanghai).",
+      "* Merged PRs and Merged LOC cover Dec 29, 2025 08:00 – Feb 2, 2026 08:00 (Asia/Shanghai), where some weeks can only be counted whole.",
     );
   });
 

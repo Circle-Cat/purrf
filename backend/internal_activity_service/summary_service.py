@@ -53,8 +53,8 @@ class SummaryService:
         Code, finished task, meeting and chat counts can come from Postgres,
         which is read asynchronously, so they are read before the cached
         computation rather than inside it. Each row also carries the days the code counts
-        cover, ``code_week_start`` and ``code_week_end``: the range itself when
-        it is counted to the day, otherwise every whole week it touches.
+        cover, ``code_week_start`` and ``code_week_end``: see
+        CodeActivityService.covered_days.
         """
         if not ldaps:
             return []
