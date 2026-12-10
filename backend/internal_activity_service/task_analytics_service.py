@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from itertools import product
 from collections import defaultdict
 
-from backend.common.activity_window import resolve_range
+from backend.common.activity_window import split_at_window
 from backend.common.linear_client import (
     NO_PROJECT,
     STARTED_STATES,
@@ -162,20 +162,18 @@ class TaskAnalyticsService:
         within a specified date range. Optionally calculates the total story points for DONE issues.
 
         Finished issues follow the activity window (see
-        ``backend.common.activity_window``). A range starting inside it is
-        counted to the day. Any other range covers every whole week it
-        touches, and its count and story points come from the weekly totals;
-        its issue list is whatever Redis still holds for those weeks, so it can
-        be shorter than the count. In-progress and to-do issues are always the
-        current ones, whatever the range.
+        ``backend.common.activity_window``). Weeks before it are read whole
+        from the weekly totals, counts and story points only; the window's
+        days are counted and listed to the day from Redis; a range across the
+        window start adds the two. The issue list therefore holds only the
+        window's days. In-progress and to-do issues are always the current
+        ones, whatever the range.
 
         Linear issues are listed and counted with Jira's, by their
         identifiers. Projects asked for may be Jira's or Linear's (NO_PROJECT
-        for Linear issues in none), and each source lists only its own.
-        Linear's finished issues are listed from Redis, which holds the
-        window only; whole weeks take the count from the weekly totals,
-        which hold both. An ldap's Linear issues are those assigned to any
-        confirmed address of its user, or to its company address.
+        for Linear issues in none), and each source lists only its own. The
+        weekly totals hold both. An ldap's Linear issues are those assigned
+        to any confirmed address of its user, or to its company address.
 
         Args:
             session : AsyncSession
@@ -199,7 +197,8 @@ class TaskAnalyticsService:
                 Dictionary containing:
                 - "time_range": the days finished issues were counted over,
                   'start_dt' and 'end_dt' in ISO format, and 'whole_weeks',
-                  True when the range was widened to whole weeks.
+                  True when weeks before the window were read whole, so the
+                  start moved back to a Monday.
                 - For each ldap:
                     - A list of issue IDs for each requested status: Jira's
                       ids, then Linear's identifiers.
@@ -231,7 +230,8 @@ class TaskAnalyticsService:
         start_dt, end_dt = self.date_time_util.get_start_end_timestamps(
             start_date, end_date
         )
-        covered = resolve_range(start_dt.date(), end_dt.date(), self.today())
+        split = split_at_window(start_dt.date(), end_dt.date(), self.today())
+        covered, recent = split.covered, split.recent
         status_list = status_list or [
             TaskStatus.DONE,
             TaskStatus.IN_PROGRESS,
@@ -248,26 +248,37 @@ class TaskAnalyticsService:
             linear_projects = [p for p in weekly_projects if is_linear_project(p)]
             project_ids = [p for p in weekly_projects if not is_linear_project(p)]
 
+        done = TaskStatus.DONE in status_list
+        # Redis lists finished issues for the window's days only.
+        redis_statuses = [
+            status
+            for status in status_list
+            if status != TaskStatus.DONE or recent is not None
+        ]
+        redis_days = recent or covered
         cache = self.activity_query_cache
         summary = cache.get_or_compute(
             JIRA_ISSUES_SUMMARY_QUERY,
             (
-                cache.unordered([status.value for status in status_list]),
+                cache.unordered([status.value for status in redis_statuses]),
                 cache.unordered(ldaps),
                 # Issues are listed project by project, so order shows.
                 cache.ordered(project_ids),
-                covered.start.isoformat(),
-                covered.end.isoformat(),
+                redis_days.start.isoformat(),
+                redis_days.end.isoformat(),
             ),
-            covered.end,
+            redis_days.end,
             lambda: self._get_issues_summary(
-                status_list, ldaps, project_ids, covered.start, covered.end
+                redis_statuses, ldaps, project_ids, redis_days.start, redis_days.end
             ),
         )
-        summary["time_range"]["whole_weeks"] = not covered.exact
+        summary["time_range"] = {
+            "start_dt": covered.start.isoformat(),
+            "end_dt": covered.end.isoformat(),
+            "whole_weeks": not covered.exact,
+        }
 
-        done = TaskStatus.DONE in status_list
-        read_weekly = done and not covered.exact
+        read_weekly = done and split.weeks is not None
         counts_linear = linear_projects is None or bool(linear_projects)
         linear_done = done and counts_linear
         linear_open = counts_linear and (
@@ -277,11 +288,7 @@ class TaskAnalyticsService:
         linear_accounts = {}
         if read_weekly:
             weekly = await self.issue_weekly_stats_repository.totals_by_ldap(
-                session,
-                ldaps,
-                covered.first_week,
-                covered.last_week,
-                weekly_projects,
+                session, ldaps, *split.weeks, weekly_projects
             )
         if linear_done or linear_open:
             linear_accounts = (
@@ -291,9 +298,9 @@ class TaskAnalyticsService:
             )
         emails = {email for accounts in linear_accounts.values() for email in accounts}
         linear_lists = {}
-        if linear_done:
+        if linear_done and recent is not None:
             linear_lists[TaskStatus.DONE] = self.linear_issues.done_issues(
-                emails, covered.start, covered.end, linear_projects
+                emails, recent.start, recent.end, linear_projects
             )
         if linear_open:
             in_progress, todo = self.linear_issues.open_issues(emails, linear_projects)
@@ -308,12 +315,11 @@ class TaskAnalyticsService:
             for status, by_email in linear_lists.items():
                 for email in sorted(linear_accounts.get(ldap, ())):
                     row[status.value].extend(by_email.get(email, ()))
-            if weekly is None:
-                row["done_count"] = len(row[TaskStatus.DONE.value])
-            else:
+            row["done_count"] = len(row[TaskStatus.DONE.value])
+            if weekly is not None:
                 totals = weekly.get(ldap, IssueTotals())
-                row["done_count"] = totals.done
-                row["done_story_points_total"] = totals.done_points
+                row["done_count"] += totals.done
+                row["done_story_points_total"] += totals.done_points
             row["in_progress_count"] = len(row[TaskStatus.IN_PROGRESS.value])
             row["todo_count"] = len(row[TaskStatus.TODO.value])
         return summary

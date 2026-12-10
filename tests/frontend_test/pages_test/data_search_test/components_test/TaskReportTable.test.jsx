@@ -309,7 +309,7 @@ describe("TaskReportTable", () => {
     expect(within(doneRow).getByText("9")).toBeInTheDocument();
     expect(within(doneRow).getByText("(1 listed)")).toBeInTheDocument();
     expect(screen.getByTestId("tasks-weeks-note")).toHaveTextContent(
-      "Done counts and story points cover whole weeks: Sep 1, 2025 08:00 – Sep 15, 2025 08:00 (Asia/Shanghai).",
+      "Done counts and story points cover Sep 1, 2025 08:00 – Sep 15, 2025 08:00 (Asia/Shanghai), where some weeks can only be counted whole and their issues are not listed.",
     );
   });
 

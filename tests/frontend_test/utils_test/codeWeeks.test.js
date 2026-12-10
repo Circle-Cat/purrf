@@ -89,7 +89,7 @@ describe("notes", () => {
       `Code counts cover ${range}, where some weeks can only be counted whole.`,
     );
     expect(tasksReportNote(range)).toBe(
-      `Done counts and story points cover whole weeks: ${range}.`,
+      `Done counts and story points cover ${range}, where some weeks can only be counted whole and their issues are not listed.`,
     );
   });
 });
