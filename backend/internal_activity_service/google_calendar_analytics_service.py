@@ -11,9 +11,9 @@ from backend.internal_activity_service.pipeline_results import (
     checked_pipeline_results,
 )
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from backend.common.activity_window import resolve_range
+from backend.common.activity_window import day_end, day_start, split_at_window
 
 
 class GoogleCalendarAnalyticsService:
@@ -285,12 +285,12 @@ class GoogleCalendarAnalyticsService:
     ) -> dict[str, float]:
         """Meeting hours per ldap over every calendar in the calendar index.
 
-        A range that starts inside the activity window (see
-        ``backend.common.activity_window``) is counted to the day from the
-        attendance Redis keeps. Any other range reads the weekly totals:
-        every whole week it touches. Until the totals have been written once,
-        those weeks are counted from Redis instead, which holds them until
-        their first trim.
+        Weeks before the activity window (see
+        ``backend.common.activity_window``) are read whole from the weekly
+        totals; the window's days are counted to the day from the attendance
+        Redis keeps; a range across the window start adds the two. Until the
+        totals have been written once, the weeks before the window are counted
+        from Redis instead, which holds them until their first trim.
 
         Args:
             session: AsyncSession, for the weekly totals.
@@ -305,33 +305,43 @@ class GoogleCalendarAnalyticsService:
         if not ldaps:
             return {}
         calendar_ids = [c["id"] for c in self.get_all_calendars()]
-        covered = resolve_range(start_dt.date(), end_dt.date(), self.today())
-        if covered.exact:
+        split = split_at_window(start_dt.date(), end_dt.date(), self.today())
+        if split.weeks is None:
             return self.get_meeting_hours_for_user(
                 calendar_ids=calendar_ids,
                 ldap_list=ldaps,
                 start_date=start_dt,
                 end_date=end_dt,
             )
+        hours = {ldap: 0.0 for ldap in ldaps}
+        first_week, last_week = split.weeks
         counted = await self.meeting_weekly_stats_repository.has_rows(session)
-        totals = (
-            await self.meeting_weekly_stats_repository.totals_by_ldap(
-                session, ldaps, covered.first_week, covered.last_week, calendar_ids
+        if counted:
+            totals = await self.meeting_weekly_stats_repository.totals_by_ldap(
+                session, ldaps, first_week, last_week, calendar_ids
             )
-            if counted
-            else None
-        )
-        if totals is None:
-            return self.get_meeting_hours_for_user(
+            for ldap in ldaps:
+                if ldap in totals:
+                    hours[ldap] += totals[ldap].seconds / 3600.0
+        else:
+            older = self.get_meeting_hours_for_user(
                 calendar_ids=calendar_ids,
                 ldap_list=ldaps,
-                start_date=covered.start,
-                end_date=covered.end,
+                start_date=day_start(first_week),
+                end_date=day_end(last_week + timedelta(days=6)),
             )
-        return {
-            ldap: round(totals[ldap].seconds / 3600.0, 2) if ldap in totals else 0.0
-            for ldap in ldaps
-        }
+            for ldap in ldaps:
+                hours[ldap] += older.get(ldap, 0.0)
+        if split.recent is not None:
+            recent = self.get_meeting_hours_for_user(
+                calendar_ids=calendar_ids,
+                ldap_list=ldaps,
+                start_date=split.recent.start,
+                end_date=split.recent.end,
+            )
+            for ldap in ldaps:
+                hours[ldap] += recent.get(ldap, 0.0)
+        return {ldap: round(value, 2) for ldap, value in hours.items()}
 
     def get_meeting_hours_for_user(
         self,
