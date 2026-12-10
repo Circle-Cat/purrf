@@ -1,12 +1,13 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from backend.code_activity.github_events import GitHubEvents
 from backend.code_activity.github_sync_service import OPEN_PULLS_KEY
 from backend.common.activity_window import (
     ActivityRange,
+    SplitRange,
     day_end,
-    resolve_range,
-    whole_weeks,
+    split_at_window,
+    week_monday,
 )
 from backend.repository.code_weekly_stats_repository import CodeTotals
 
@@ -14,12 +15,13 @@ from backend.repository.code_weekly_stats_repository import CodeTotals
 class CodeActivityService:
     """Code activity per person, Gerrit and GitHub added together.
 
-    A range that starts inside the activity window (see
-    ``backend.common.activity_window``) is counted to the day from the GitHub
-    event sets the sync keeps. Gerrit stopped before the window, so it has
-    nothing there. Any other range, or any range the sets cannot count (not
-    built yet, or left stale by a long sync outage), reads the weekly rows:
-    every whole week it touches.
+    Weeks before the activity window (see ``backend.common.activity_window``)
+    are read whole from the weekly rows; the window's days are counted to the
+    day from the GitHub event sets the sync keeps, and a range across the
+    window start adds the two. Gerrit stopped before the window, so it has
+    nothing in the sets. When the sets cannot count the window's days (not
+    built yet, or left stale by a long sync outage), those days are read as
+    whole weeks from the weekly rows too.
     """
 
     def __init__(
@@ -49,25 +51,34 @@ class CodeActivityService:
         self.date_time_util = date_time_util
         self.today = today
 
-    def _range(self, start_date: str | None, end_date: str | None) -> ActivityRange:
-        """The days code counts for a range will cover, and how."""
+    def _range(self, start_date: str | None, end_date: str | None) -> SplitRange:
+        """Which weeks code counts for a range read whole and which days to the day."""
         start, end = self.date_time_util.get_start_end_timestamps(start_date, end_date)
-        covered = resolve_range(start.date(), end.date(), self.today())
+        split = split_at_window(start.date(), end.date(), self.today())
+        recent = split.recent
         # The end of today stands in for now: a check that passes for it
         # passes for any moment today.
-        if covered.exact and not self.events.covers(
-            covered.start, day_end(self.today())
-        ):
-            return whole_weeks(covered.first_day, covered.last_day)
-        return covered
+        if recent is None or self.events.covers(recent.start, day_end(self.today())):
+            return split
+        first_week = split.weeks[0] if split.weeks else recent.first_week
+        last_week = week_monday(recent.last_day)
+        return SplitRange(
+            covered=ActivityRange(
+                first_week, last_week + timedelta(days=6), exact=False
+            ),
+            weeks=(first_week, last_week),
+            recent=None,
+        )
 
     def covered_days(
         self, start_date: str | None, end_date: str | None
     ) -> tuple[date, date]:
         """The days code counts for a range really cover.
 
-        The range itself when it is counted to the day; otherwise every whole
-        week it touches, which can be wider than the range asked for.
+        The range itself when it is counted to the day. Weeks read whole
+        start on a Monday, so a range starting before the window starts on
+        that week's Monday; it ends on the day asked for unless the window's
+        days were read as whole weeks too, when it ends on a Sunday.
 
         Args:
             start_date: First day, "YYYY-MM-DD"; None for the default range.
@@ -76,32 +87,34 @@ class CodeActivityService:
         Returns:
             tuple[date, date]: The first and last day counted.
         """
-        covered = self._range(start_date, end_date)
+        covered = self._range(start_date, end_date).covered
         return covered.first_day, covered.last_day
 
     async def _totals(
         self,
         session,
         ldaps: list[str],
-        covered: ActivityRange,
+        split: SplitRange,
         repos: list[str] | None = None,
     ) -> dict[str, CodeTotals]:
-        """Counts per ldap over the covered days, from wherever they are kept."""
-        if not covered.exact:
-            return await self.code_weekly_stats_repository.totals_by_ldap(
-                session, ldaps, covered.first_week, covered.last_week, repos
+        """Counts per ldap: the weekly rows' weeks plus the event sets' days."""
+        totals: dict[str, CodeTotals] = {}
+        if split.weeks is not None:
+            totals = await self.code_weekly_stats_repository.totals_by_ldap(
+                session, ldaps, *split.weeks, repos
             )
+        if split.recent is None:
+            return totals
         github_ids = await self.code_weekly_stats_repository.github_ids_by_ldap(
             session, ldaps
         )
         by_id = self.events.totals(
-            github_ids.values(), covered.start, covered.end, repos
+            github_ids.values(), split.recent.start, split.recent.end, repos
         )
-        return {
-            ldap: by_id[github_id]
-            for ldap, github_id in github_ids.items()
-            if github_id in by_id
-        }
+        for ldap, github_id in github_ids.items():
+            if github_id in by_id:
+                totals[ldap] = _added(totals.get(ldap), by_id[github_id])
+        return totals
 
     async def totals_by_ldap(
         self,
@@ -121,8 +134,7 @@ class CodeActivityService:
         Returns:
             dict[str, CodeTotals]: Per ldap with any counts.
         """
-        covered = self._range(start_date, end_date)
-        return await self._totals(session, ldaps, covered)
+        return await self._totals(session, ldaps, self._range(start_date, end_date))
 
     async def stats(
         self,
@@ -158,9 +170,10 @@ class CodeActivityService:
         if not ldaps:
             return {}
         _, end = self.date_time_util.get_start_end_timestamps(start_date, end_date)
-        covered = self._range(start_date, end_date)
+        split = self._range(start_date, end_date)
+        covered = split.covered
         repos = [r for r in (repos or []) if r] or None
-        totals = await self._totals(session, ldaps, covered, repos)
+        totals = await self._totals(session, ldaps, split, repos)
         open_counts = (
             await self._open_counts(session, ldaps)
             if end.date() == self.today()
@@ -201,3 +214,15 @@ class CodeActivityService:
             ldap: int(by_id.get(str(github_id), 0))
             for ldap, github_id in github_ids.items()
         }
+
+
+def _added(first: CodeTotals | None, second: CodeTotals) -> CodeTotals:
+    """Two sets of counts added together."""
+    if first is None:
+        return second
+    return CodeTotals(
+        merged=first.merged + second.merged,
+        loc_merged=first.loc_merged + second.loc_merged,
+        reviewed=first.reviewed + second.reviewed,
+        closed=first.closed + second.closed,
+    )

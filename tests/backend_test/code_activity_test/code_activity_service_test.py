@@ -246,8 +246,44 @@ class TestCodeActivityServiceInsideTheWindow(unittest.IsolatedAsyncioTestCase):
             self.session, ["alice"], date(2026, 11, 2), date(2026, 11, 9), None
         )
 
-    async def test_a_range_starting_before_the_window_reads_whole_weeks(self):
+    async def test_a_range_across_the_window_start_adds_weeks_and_days(self):
         # Sunday 6 Sep is the day before the window.
+        self._ask(date(2026, 9, 6), date(2026, 11, 10))
+
+        totals = await self.service.totals_by_ldap(
+            self.session, ["alice"], "2026-09-06", "2026-11-10"
+        )
+
+        # The week of Aug 31 from the rows, Sep 7 to Nov 10 from the sets.
+        self.assertEqual(totals, {"alice": CodeTotals(merged=11, loc_merged=12)})
+        self.repo.totals_by_ldap.assert_awaited_once_with(
+            self.session, ["alice"], date(2026, 8, 31), date(2026, 8, 31), None
+        )
+        self.assertEqual(
+            self.service.covered_days("2026-09-06", "2026-11-10"),
+            (date(2026, 8, 31), date(2026, 11, 10)),
+        )
+
+    async def test_a_range_before_the_window_reads_only_whole_weeks(self):
+        self._ask(date(2026, 8, 5), date(2026, 9, 2))
+
+        totals = await self.service.totals_by_ldap(
+            self.session, ["alice"], "2026-08-05", "2026-09-02"
+        )
+
+        self.assertEqual(totals, {"alice": CodeTotals(9)})
+        self.repo.totals_by_ldap.assert_awaited_once_with(
+            self.session, ["alice"], date(2026, 8, 3), date(2026, 8, 31), None
+        )
+        self.repo.github_ids_by_ldap.assert_not_awaited()
+        self.assertEqual(
+            self.service.covered_days("2026-08-05", "2026-09-02"),
+            (date(2026, 8, 3), date(2026, 9, 6)),
+        )
+
+    async def test_stale_sets_read_a_range_across_the_window_as_whole_weeks(self):
+        self.service.today = lambda: date(2026, 12, 6)
+        # The window then starts on Sep 14.
         self._ask(date(2026, 9, 6), date(2026, 11, 10))
 
         totals = await self.service.totals_by_ldap(
@@ -258,6 +294,7 @@ class TestCodeActivityServiceInsideTheWindow(unittest.IsolatedAsyncioTestCase):
         self.repo.totals_by_ldap.assert_awaited_once_with(
             self.session, ["alice"], date(2026, 8, 31), date(2026, 11, 9), None
         )
+        self.repo.github_ids_by_ldap.assert_not_awaited()
         self.assertEqual(
             self.service.covered_days("2026-09-06", "2026-11-10"),
             (date(2026, 8, 31), date(2026, 11, 15)),

@@ -43,6 +43,18 @@ describe("codeWeeksRange", () => {
     ).toBe("Nov 30, 2026 08:00 – Dec 14, 2026 08:00 (Asia/Shanghai)");
   });
 
+  it("names the days when only the start moves back to a Monday", () => {
+    expect(
+      codeWeeksRange({
+        startDate: "2026-09-02",
+        endDate: "2026-12-10",
+        weekStart: "2026-08-31",
+        weekEnd: "2026-12-10",
+        tz: "UTC",
+      }),
+    ).toBe("Aug 31, 2026 00:00 – Dec 11, 2026 00:00 (UTC)");
+  });
+
   it("is null when the range is already whole weeks", () => {
     expect(
       codeWeeksRange({
@@ -71,10 +83,10 @@ describe("notes", () => {
   it("words the dashboard footnote and the Code report line", () => {
     const range = "Nov 30, 2026 08:00 – Dec 7, 2026 08:00 (Asia/Shanghai)";
     expect(mergedCountsNote(range)).toBe(
-      `* Merged PRs and Merged LOC count whole weeks: ${range}.`,
+      `* Merged PRs and Merged LOC cover ${range}, where some weeks can only be counted whole.`,
     );
     expect(codeReportNote(range)).toBe(
-      `Code counts cover whole weeks: ${range}.`,
+      `Code counts cover ${range}, where some weeks can only be counted whole.`,
     );
     expect(tasksReportNote(range)).toBe(
       `Done counts and story points cover whole weeks: ${range}.`,
