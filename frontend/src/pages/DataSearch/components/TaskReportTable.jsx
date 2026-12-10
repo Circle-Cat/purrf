@@ -276,7 +276,8 @@ const UserTable = ({ user }) => (
  *
  * Fetches task briefs based on the provided `taskReportProps` and renders a
  * table showing each user's Jira and Linear issues by status. When the
- * finished counts cover whole weeks, a line above the table says which; a
+ * finished counts cover other days than picked, a line above the table says
+ * which; a
  * count larger than its list says how many are listed.
  *
  * @param {Object} props
