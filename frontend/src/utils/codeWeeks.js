@@ -65,10 +65,11 @@ export const codeReportNote = (range) =>
 
 /**
  * The line above the Tasks report, where the finished counts and their story
- * points cover whole weeks; open issues are counted as they are now.
+ * points cover these days; open issues are counted as they are now. Weeks
+ * before the last 12 are counted whole and their issues are not listed.
  *
  * @param {string} range - From {@link codeWeeksRange}.
  * @returns {string}
  */
 export const tasksReportNote = (range) =>
-  `Done counts and story points cover whole weeks: ${range}.`;
+  `Done counts and story points cover ${range}, where some weeks can only be counted whole and their issues are not listed.`;
