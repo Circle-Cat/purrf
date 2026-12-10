@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { formatLocalYmd } from "@/utils/dateTime";
 import { Group } from "@/constants/Groups";
 import DateRangePicker from "@/components/common/DateRangePicker";
@@ -114,6 +114,8 @@ const Dashboard = () => {
   const [summaryData, setSummaryData] = useState(EMPTY_SUMMARY);
   // The range last searched and the days its counts cover.
   const [codeWeekInfo, setCodeWeekInfo] = useState(null);
+  // Counts the searches made, so an answer to an older one can be told apart.
+  const latestRequest = useRef(0);
   const viewerTimezone = useViewerTimezone();
   const codeWeeks =
     codeWeekInfo && codeWeeksRange({ ...codeWeekInfo, tz: viewerTimezone });
@@ -198,6 +200,7 @@ const Dashboard = () => {
     groups,
     includeTerminated,
   }) => {
+    const request = ++latestRequest.current;
     try {
       // The summary has one row per member of the selected groups, members
       // with no activity included, so its length is the member count.
@@ -207,6 +210,8 @@ const Dashboard = () => {
         groups: groups,
         includeTerminated: includeTerminated,
       });
+      // A newer search was made meanwhile; its answer is the one to show.
+      if (request !== latestRequest.current) return;
 
       const accumulatedSummary = summaryResult.reduce(
         (acc, member) => {
@@ -258,6 +263,7 @@ const Dashboard = () => {
       });
       setQueryError("");
     } catch (err) {
+      if (request !== latestRequest.current) return;
       setTableData([]);
       setSummaryData(EMPTY_SUMMARY);
       setCodeWeekInfo(null);

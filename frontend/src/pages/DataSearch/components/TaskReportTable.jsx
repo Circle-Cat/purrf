@@ -317,24 +317,35 @@ const TaskReportTable = ({ taskReportProps }) => {
   const viewerTimezone = useViewerTimezone();
 
   useEffect(() => {
-    if (taskReportProps.searchParams) {
-      const fetchTaskSummaryData = async () => {
-        setIsLoading(true);
-        try {
-          const { data: summary } = await getTaskBrief(
-            taskReportProps.searchParams,
-          );
-          setTaskSummaryData(summary);
-        } catch (err) {
-          console.error("Failed to fetch task summary data:", err);
-          setTaskSummaryData(null);
-        } finally {
-          setIsLoading(false);
-        }
-      };
-
-      fetchTaskSummaryData();
+    if (!taskReportProps.searchParams) {
+      // A search still waiting is dropped, so it will not end the loading.
+      setIsLoading(false);
+      return;
     }
+    // False once a newer search replaces this one, whose answer then arrives
+    // too late to show.
+    let alive = true;
+    const fetchTaskSummaryData = async () => {
+      setIsLoading(true);
+      try {
+        const { data: summary } = await getTaskBrief(
+          taskReportProps.searchParams,
+        );
+        if (!alive) return;
+        setTaskSummaryData(summary);
+      } catch (err) {
+        if (!alive) return;
+        console.error("Failed to fetch task summary data:", err);
+        setTaskSummaryData(null);
+      } finally {
+        if (alive) setIsLoading(false);
+      }
+    };
+
+    fetchTaskSummaryData();
+    return () => {
+      alive = false;
+    };
   }, [taskReportProps.searchParams]);
 
   if (isLoading) {
