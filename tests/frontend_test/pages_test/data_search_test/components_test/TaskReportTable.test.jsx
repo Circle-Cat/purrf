@@ -1,4 +1,5 @@
 import {
+  act,
   render,
   screen,
   fireEvent,
@@ -83,6 +84,15 @@ const mockDetailedTasks = [
   },
 ];
 
+/** A promise with its resolve handle, to answer requests out of order. */
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+};
+
 describe("TaskReportTable", () => {
   beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -99,6 +109,31 @@ describe("TaskReportTable", () => {
   afterEach(() => {
     vi.clearAllMocks();
     console.error.mockRestore();
+  });
+
+  it("keeps the newer search's answer when an older one arrives last", async () => {
+    const older = deferred();
+    const newer = deferred();
+    getTaskBrief
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(newer.promise);
+    const props = (endDate) => ({
+      ...mockTaskReportProps,
+      searchParams: { ...mockTaskReportProps.searchParams, endDate },
+    });
+
+    const { rerender } = render(
+      <TaskReportTable taskReportProps={props("2025-09-09")} />,
+    );
+    rerender(<TaskReportTable taskReportProps={props("2025-09-10")} />);
+    await act(async () => {
+      newer.resolve({ data: mockSummaryData });
+    });
+    await act(async () => {
+      older.resolve({ data: {} });
+    });
+
+    expect(await screen.findByText("user2")).toBeInTheDocument();
   });
 
   it('should render "N/A" when taskReportProps.searchParams is null', () => {

@@ -1,4 +1,10 @@
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+  fireEvent,
+  cleanup,
+} from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { useState } from "react";
 import "@testing-library/jest-dom/vitest";
@@ -114,6 +120,15 @@ const mockSummaryData = [
     chat_count: 50,
   },
 ];
+
+/** A promise with its resolve handle, to answer requests out of order. */
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+};
 
 describe("Dashboard", () => {
   beforeEach(() => {
@@ -295,6 +310,45 @@ describe("Dashboard", () => {
         "Could not load the activity summary.",
       ),
     );
+  });
+
+  it("keeps the newer search's answer when an older one arrives last", async () => {
+    const older = deferred();
+    const newer = deferred();
+    getSummary
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(newer.promise);
+
+    render(<Dashboard />);
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    await act(async () => {
+      newer.resolve({ data: mockSummaryData });
+    });
+    await act(async () => {
+      older.resolve({ data: [mockSummaryData[0]] });
+    });
+
+    expect(screen.getByTestId("card-Members")).toHaveTextContent("3");
+    expect(screen.getByTestId("card-Tasks-(Done)")).toHaveTextContent("15");
+  });
+
+  it("ignores an older search's failure that arrives last", async () => {
+    const older = deferred();
+    getSummary
+      .mockReturnValueOnce(older.promise)
+      .mockResolvedValueOnce({ data: mockSummaryData });
+
+    render(<Dashboard />);
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("card-Members")).toHaveTextContent("3"),
+    );
+    await act(async () => {
+      older.resolve(Promise.reject(refusal("Something went wrong.")));
+    });
+
+    expect(screen.getByTestId("card-Members")).toHaveTextContent("3");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("clears the failure once a query succeeds", async () => {
