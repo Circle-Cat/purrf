@@ -209,13 +209,15 @@ class InternalActivityController:
         )
 
     async def get_google_chat_messages_count(self, body: GoogleChatCountRequest):
-        """Count chat messages in Redis within a specified date range."""
-        result = self.google_chat_analytics_service.count_messages(
-            space_ids=body.spaceIds,
-            sender_ldaps=body.ldaps,
-            start_date=body.startDate,
-            end_date=body.endDate,
-        )
+        """Count Google Chat messages per sender and space over a date range."""
+        async with self.database.session() as session:
+            result = await self.google_chat_analytics_service.count_messages(
+                session,
+                space_ids=body.spaceIds,
+                sender_ldaps=body.ldaps,
+                start_date=body.startDate,
+                end_date=body.endDate,
+            )
         return api_response(
             success=True,
             message="Successfully.",
@@ -285,12 +287,14 @@ class InternalActivityController:
         )
 
     async def count_microsoft_chat_messages(self, body: MicrosoftChatCountRequest):
-        """Count Microsoft chat messages in Redis by sender."""
-        response = self.microsoft_chat_analytics_service.count_microsoft_chat_messages_in_date_range(
-            ldap_list=body.ldaps,
-            start_date=body.startDate,
-            end_date=body.endDate,
-        )
+        """Count Microsoft chat messages by sender over a date range."""
+        async with self.database.session() as session:
+            response = await self.microsoft_chat_analytics_service.count_microsoft_chat_messages_in_date_range(
+                session,
+                ldap_list=body.ldaps,
+                start_date=body.startDate,
+                end_date=body.endDate,
+            )
         return api_response(
             success=True,
             message="Successfully.",

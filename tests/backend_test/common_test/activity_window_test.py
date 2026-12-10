@@ -2,6 +2,7 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 
 from backend.common.activity_window import (
+    split_at_window,
     ActivityRange,
     resolve_range,
     week_of,
@@ -66,6 +67,54 @@ class TestActivityWindow(unittest.TestCase):
         self.assertEqual(
             whole_weeks(date(2026, 6, 1), date(2026, 6, 14)),
             ActivityRange(date(2026, 6, 1), date(2026, 6, 14), False),
+        )
+
+
+class TestSplitAtWindow(unittest.TestCase):
+    def test_inside_the_window_is_read_to_the_day(self):
+        split = split_at_window(date(2026, 9, 16), date(2026, 10, 2), TODAY)
+
+        self.assertIsNone(split.weeks)
+        self.assertEqual(
+            split.recent,
+            ActivityRange(date(2026, 9, 16), date(2026, 10, 2), exact=True),
+        )
+        self.assertEqual(split.covered, split.recent)
+
+    def test_window_start_itself_is_inside(self):
+        split = split_at_window(WINDOW_START, TODAY, TODAY)
+
+        self.assertIsNone(split.weeks)
+
+    def test_before_the_window_reads_whole_weeks(self):
+        # Wednesday to Thursday, both before the window.
+        split = split_at_window(date(2026, 6, 3), date(2026, 7, 2), TODAY)
+
+        self.assertEqual(split.weeks, (date(2026, 6, 1), date(2026, 6, 29)))
+        self.assertIsNone(split.recent)
+        self.assertEqual(
+            split.covered,
+            ActivityRange(date(2026, 6, 1), date(2026, 7, 5), exact=False),
+        )
+
+    def test_ending_the_day_before_the_window_reads_no_window_day(self):
+        split = split_at_window(
+            date(2026, 8, 1), WINDOW_START - timedelta(days=1), TODAY
+        )
+
+        self.assertEqual(split.weeks, (date(2026, 7, 27), date(2026, 9, 7)))
+        self.assertIsNone(split.recent)
+
+    def test_across_the_window_start_splits_at_it(self):
+        split = split_at_window(date(2026, 6, 3), date(2026, 11, 20), TODAY)
+
+        self.assertEqual(split.weeks, (date(2026, 6, 1), date(2026, 9, 7)))
+        self.assertEqual(
+            split.recent, ActivityRange(WINDOW_START, date(2026, 11, 20), exact=True)
+        )
+        self.assertEqual(
+            split.covered,
+            ActivityRange(date(2026, 6, 1), date(2026, 11, 20), exact=False),
         )
 
 

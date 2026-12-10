@@ -661,6 +661,7 @@ class AppDependencyBuilder:
             ldap_service=self.ldap_service,
             retry_utils=self.retry_utils,
             activity_query_cache=self.activity_query_cache,
+            chat_weekly_stats_repository=self.chat_weekly_stats_repository,
         )
         self.microsoft_meeting_chat_topic_cache_service = (
             MicrosoftMeetingChatTopicCacheService(
@@ -696,6 +697,7 @@ class AppDependencyBuilder:
             google_service=self.google_service,
             ldap_service=self.ldap_service,
             activity_query_cache=self.activity_query_cache,
+            chat_weekly_stats_repository=self.chat_weekly_stats_repository,
         )
         self.code_weekly_stats_repository = CodeWeeklyStatsRepository()
         self.code_activity_service = CodeActivityService(
