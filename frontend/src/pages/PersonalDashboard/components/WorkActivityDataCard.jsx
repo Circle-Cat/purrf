@@ -5,7 +5,7 @@ import DateRangePicker from "@/components/common/DateRangePicker";
 import {
   CODE_WEEKS_MARK,
   codeWeeksRange,
-  mergedCountsNote,
+  activityCountsNote,
 } from "@/utils/codeWeeks";
 import { useViewerTimezone } from "@/hooks/useViewerTimezone";
 import {
@@ -66,7 +66,7 @@ export function WorkActivityDataCard({ initialData, onSearch, isLoading }) {
     () => [
       {
         key: "tasksDone",
-        label: "Tasks (Done)",
+        label: `Tasks (Done)${codeMark}`,
         icon: CheckCircle2,
         value: initialData?.summary?.tasksDone ?? 0,
       },
@@ -84,13 +84,13 @@ export function WorkActivityDataCard({ initialData, onSearch, isLoading }) {
       },
       {
         key: "meetingHours",
-        label: "Meeting Hours",
+        label: `Meeting Hours${codeMark}`,
         icon: Clock,
         value: initialData?.summary?.meetingHours ?? 0,
       },
       {
         key: "chatMessages",
-        label: "Chat Messages Sent",
+        label: `Chat Messages Sent${codeMark}`,
         icon: MessageSquare,
         value: initialData?.summary?.chatMessages ?? 0,
       },
@@ -150,7 +150,7 @@ export function WorkActivityDataCard({ initialData, onSearch, isLoading }) {
                 className="col-span-full m-0 text-xs text-gray-500"
                 data-testid="code-weeks-note"
               >
-                {mergedCountsNote(codeWeeks)}
+                {activityCountsNote(codeWeeks)}
               </p>
             )}
           </div>

@@ -5,7 +5,7 @@ import DateRangePicker from "@/components/common/DateRangePicker";
 import {
   CODE_WEEKS_MARK,
   codeWeeksRange,
-  mergedCountsNote,
+  activityCountsNote,
 } from "@/utils/codeWeeks";
 import { useViewerTimezone } from "@/hooks/useViewerTimezone";
 import Table from "@/components/common/Table";
@@ -112,7 +112,7 @@ const Dashboard = () => {
   const [queryError, setQueryError] = useState("");
 
   const [summaryData, setSummaryData] = useState(EMPTY_SUMMARY);
-  // The range last searched and the days its merged counts cover.
+  // The range last searched and the days its counts cover.
   const [codeWeekInfo, setCodeWeekInfo] = useState(null);
   const viewerTimezone = useViewerTimezone();
   const codeWeeks =
@@ -130,7 +130,7 @@ const Dashboard = () => {
   const tableColumns = [
     { header: "LDAP", accessor: "ldap", sortable: true },
     {
-      header: "Tasks (Done)",
+      header: `Tasks (Done)${codeMark}`,
       accessor: "tasksDone",
       sortable: true,
     },
@@ -144,9 +144,13 @@ const Dashboard = () => {
       accessor: "mergedLoc",
       sortable: true,
     },
-    { header: "Meeting Hours", accessor: "meetingHours", sortable: true },
     {
-      header: "Chat Messages Sent",
+      header: `Meeting Hours${codeMark}`,
+      accessor: "meetingHours",
+      sortable: true,
+    },
+    {
+      header: `Chat Messages Sent${codeMark}`,
       accessor: "chatMessagesSent",
       sortable: true,
     },
@@ -356,6 +360,7 @@ const Dashboard = () => {
           {
             title: "Tasks (Done)",
             value: summaryData.totalCompletedTickets,
+            mark: codeMark,
           },
           {
             title: "Merged PRs",
@@ -367,8 +372,16 @@ const Dashboard = () => {
             value: summaryData.totalMergedLoc,
             mark: codeMark,
           },
-          { title: "Meeting Hours", value: summaryData.totalMeetingHours },
-          { title: "Chat Messages Sent", value: summaryData.totalMessagesSent },
+          {
+            title: "Meeting Hours",
+            value: summaryData.totalMeetingHours,
+            mark: codeMark,
+          },
+          {
+            title: "Chat Messages Sent",
+            value: summaryData.totalMessagesSent,
+            mark: codeMark,
+          },
         ].map((item, index) => (
           <Card
             key={index}
@@ -394,7 +407,7 @@ const Dashboard = () => {
           className="m-0 mb-3 text-xs text-muted-foreground"
           data-testid="code-weeks-note"
         >
-          {mergedCountsNote(codeWeeks)}
+          {activityCountsNote(codeWeeks)}
         </p>
       )}
 
