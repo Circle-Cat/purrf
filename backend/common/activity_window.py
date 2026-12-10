@@ -1,10 +1,13 @@
-"""Which days a work-activity count covers, by how far back it starts.
+"""Which days a work-activity count covers, by where the range falls.
 
 Activity is counted two ways. The last ``WINDOW_WEEKS`` weeks keep a record of
-every event, so a range inside them is counted to the day. Older activity is
-kept only as weekly totals, so a range that starts before the window is read
-as every whole week it touches. Weeks run from Monday 00:00 UTC, and the
-window starts on a Monday too: this week and the 11 before it.
+every event, so their days are counted to the day. Older activity is kept
+only as weekly totals, so weeks before the window are read whole. A range
+across the window start adds the two (see ``split_at_window``). A source
+whose records cannot count the window's days may read them as whole weeks
+too (code does, when its GitHub event sets are stale). Weeks run
+from Monday 00:00 UTC, and the window starts on a Monday too: this week and
+the 11 before it.
 """
 
 from dataclasses import dataclass
@@ -55,8 +58,7 @@ class ActivityRange:
         first_day: First day counted.
         last_day: Last day counted.
         exact: True when counted to the day, from event records; False when
-            read as whole weeks, ``first_day`` a Monday and ``last_day`` a
-            Sunday.
+            any of it is read as whole weeks, ``first_day`` then a Monday.
     """
 
     first_day: date
@@ -82,23 +84,6 @@ class ActivityRange:
     def last_week(self) -> date:
         """Monday of the last week the range touches."""
         return week_monday(self.last_day)
-
-
-def resolve_range(first_day: date, last_day: date, today: date) -> ActivityRange:
-    """The days a count for the days asked for will cover.
-
-    Args:
-        first_day: First day asked for.
-        last_day: Last day asked for.
-        today: Today's UTC date.
-
-    Returns:
-        ActivityRange: The days themselves, counted to the day, when the first
-        is inside the window; otherwise every whole week they touch.
-    """
-    if first_day >= window_start(today):
-        return ActivityRange(first_day, last_day, exact=True)
-    return whole_weeks(first_day, last_day)
 
 
 def whole_weeks(first_day: date, last_day: date) -> ActivityRange:
