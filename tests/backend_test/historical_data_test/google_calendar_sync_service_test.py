@@ -327,6 +327,46 @@ class TestGoogleCalendarSyncService(TestCase):
             "2026-12-11T23:59:59.999999Z",
         )
 
+    def _daily_range_after(self, last_pulled_day):
+        self.service.now = lambda: datetime(2026, 12, 11, 10, 50, tzinfo=timezone.utc)
+        self.mock_redis_client.get.return_value = last_pulled_day
+        return self.service.daily_range()
+
+    def test_daily_range_without_a_record_is_yesterday(self):
+        self.assertEqual(
+            self._daily_range_after(None),
+            ("2026-12-10T00:00:00Z", "2026-12-11T00:00:00Z"),
+        )
+        self.mock_redis_client.get.assert_called_once_with(
+            "google:calendar:sync:last_pulled_day"
+        )
+
+    def test_daily_range_catches_up_the_days_a_failed_run_missed(self):
+        # The runs of 12-09 and 12-10 failed after 12-07 was pulled.
+        self.assertEqual(
+            self._daily_range_after("2026-12-07"),
+            ("2026-12-08T00:00:00Z", "2026-12-11T00:00:00Z"),
+        )
+
+    def test_daily_range_pulls_yesterday_again_on_a_second_run(self):
+        self.assertEqual(
+            self._daily_range_after("2026-12-10"),
+            ("2026-12-10T00:00:00Z", "2026-12-11T00:00:00Z"),
+        )
+
+    def test_daily_range_starts_no_earlier_than_reports_keeps(self):
+        self.assertEqual(
+            self._daily_range_after("2026-01-05"),
+            ("2026-06-14T00:00:00Z", "2026-12-11T00:00:00Z"),
+        )
+
+    def test_record_daily_pull_keeps_the_day_before_the_range_end(self):
+        self.service.record_daily_pull("2026-12-11T00:00:00Z")
+
+        self.mock_redis_client.set.assert_called_once_with(
+            "google:calendar:sync:last_pulled_day", "2026-12-10"
+        )
+
     def test_get_calendar_list_api_error_handling(self):
         """Verify that an empty list is returned and no crash occurs when the Calendar List API fails."""
         self.mock_google_calendar_client.calendarList.return_value.list.return_value.execute.side_effect = Exception(
