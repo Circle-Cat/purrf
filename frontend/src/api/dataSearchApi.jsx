@@ -38,6 +38,27 @@ export async function getGoogleCalendarEvents({
   return await request.post(`/calendar/events`, body);
 }
 
+/**
+ * Meeting hours per person and calendar, and the days they cover.
+ *
+ * @returns {Promise} `data` is `{start_date, end_date, result}`, result
+ *   mapping ldap to calendar ID to hours.
+ */
+export async function getGoogleCalendarHours({
+  startDate,
+  endDate,
+  calendarIds,
+  ldaps,
+}) {
+  const body = {
+    startDate,
+    endDate,
+    calendarIds,
+    ldaps,
+  };
+  return await request.post(`/calendar/hours`, body);
+}
+
 export async function getGoogleChatMessagesCount({
   startDate,
   endDate,

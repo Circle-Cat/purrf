@@ -6,6 +6,20 @@ import { CalendarReportTable } from "@/pages/DataSearch/components/CalendarRepor
 import { getGoogleCalendarEvents } from "@/api/dataSearchApi";
 import { activityWindowStart } from "@/utils/codeWeeks";
 
+const meetingHoursMounts = vi.hoisted(() => []);
+
+vi.mock("@/pages/DataSearch/components/MeetingHoursTable", async () => {
+  const { useEffect } = await import("react");
+  return {
+    MeetingHoursTable: ({ searchParams }) => {
+      useEffect(() => {
+        meetingHoursMounts.push(searchParams);
+      }, []);
+      return <div data-testid="meeting-hours" />;
+    },
+  };
+});
+
 vi.mock("@/api/dataSearchApi", () => ({
   getGoogleCalendarEvents: vi.fn(),
 }));
@@ -180,14 +194,14 @@ describe("CalendarReportTable", () => {
     restoreDatePrototypes();
   });
 
-  it("says older events may not be listed when the range starts before the window", async () => {
+  it("says from when events are listed when the range starts before the window", async () => {
     getGoogleCalendarEvents.mockResolvedValue({ data: {} });
 
     render(<CalendarReportTable {...defaultProps} />);
 
     const note = await screen.findByTestId("calendar-window-note");
     expect(note).toHaveTextContent(
-      /^Events are kept for the last 12 weeks, so those before .* 08:00 \(Asia\/Shanghai\) may not be listed\.$/,
+      /^Events are kept for the last 12 weeks, so only those from .* 08:00 \(Asia\/Shanghai\) on are listed\.$/,
     );
   });
 
@@ -240,6 +254,33 @@ describe("CalendarReportTable", () => {
     expect(
       screen.queryByText("No events found for the given parameters."),
     ).not.toBeInTheDocument();
+  });
+
+  it("puts the meeting hours above the meetings", async () => {
+    getGoogleCalendarEvents.mockResolvedValue({ data: mockCalendarEventsData });
+
+    render(<CalendarReportTable {...defaultProps} />);
+
+    await screen.findByTestId("mock-table");
+    const hours = screen.getByTestId("meeting-hours");
+    const meetings = screen.getByText("Meetings");
+    expect(screen.getByText("Meeting hours")).toBeInTheDocument();
+    expect(
+      hours.compareDocumentPosition(meetings) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("keeps the meeting hours mounted while the meetings load", async () => {
+    meetingHoursMounts.length = 0;
+    getGoogleCalendarEvents.mockResolvedValue({ data: mockCalendarEventsData });
+
+    render(<CalendarReportTable {...defaultProps} />);
+
+    await screen.findByTestId("mock-table");
+    expect(meetingHoursMounts).toEqual([
+      defaultProps.googleCalendarReportProps.searchParams,
+    ]);
   });
 
   it("should display loading state initially", () => {
