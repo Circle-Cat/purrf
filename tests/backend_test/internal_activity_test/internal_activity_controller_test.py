@@ -16,6 +16,7 @@ from backend.common.api_endpoints import (
     TASK_DETAIL_BATCH_ENDPOINT,
     GOOGLE_CALENDAR_LIST_ENDPOINT,
     GOOGLE_CALENDAR_EVENTS_ENDPOINT,
+    GOOGLE_CALENDAR_HOURS_ENDPOINT,
     GOOGLE_CHAT_COUNT_ENDPOINT,
     GOOGLE_CHAT_SPACES_ENDPOINT,
     SUMMARY_ENDPOINT,
@@ -268,6 +269,58 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             None,
             None,
         )
+
+    def test_get_meeting_hours_api(self):
+        self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
+        start, end = object(), object()
+        self.date_time_util.get_start_end_timestamps.return_value = (start, end)
+        hours = {
+            "start_date": "2026-08-03T00:00:00+00:00",
+            "end_date": "2026-12-10T23:59:59+00:00",
+            "result": {"user1": {"cal1": 1.5}},
+        }
+        self.google_calendar_analytics_service.meeting_hours_by_calendar = AsyncMock(
+            return_value=hours
+        )
+
+        response = self.client.post(
+            GOOGLE_CALENDAR_HOURS_ENDPOINT,
+            json={
+                "calendarIds": ["cal1"],
+                "ldaps": ["user1"],
+                "startDate": "2026-08-05",
+                "endDate": "2026-12-10",
+            },
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(response.json()["data"], hours)
+        self.google_calendar_analytics_service.meeting_hours_by_calendar.assert_awaited_once_with(
+            self.mock_session, ["cal1"], ["user1"], start, end
+        )
+
+    def test_get_meeting_hours_api_needs_calendars(self):
+        self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
+
+        response = self.client.post(
+            GOOGLE_CALENDAR_HOURS_ENDPOINT,
+            json={"calendarIds": [], "startDate": "2026-08-05"},
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.BAD_REQUEST)
+
+    def test_get_meeting_hours_api_needs_the_read_permission(self):
+        self._set_auth([])
+
+        response = self.client.post(
+            GOOGLE_CALENDAR_HOURS_ENDPOINT,
+            json={"calendarIds": ["cal1"]},
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN)
 
     # Google Chat API tests
 

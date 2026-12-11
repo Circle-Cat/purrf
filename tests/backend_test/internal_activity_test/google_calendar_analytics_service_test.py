@@ -8,6 +8,7 @@ from backend.internal_activity_service.activity_query_cache import (
 )
 from backend.internal_activity_service.google_calendar_analytics_service import (
     GoogleCalendarAnalyticsService,
+    round_to_total,
 )
 from backend.repository.meeting_weekly_stats_repository import MeetingTotals
 
@@ -514,7 +515,7 @@ class TestMeetingHoursByLdap(IsolatedAsyncioTestCase):
         end = datetime(2026, 10, 2, 23, 59, 59, tzinfo=timezone.utc)
         with patch.object(
             self.service,
-            "get_meeting_hours_for_user",
+            "_attended_hours",
             return_value={"alice": 3.25, "bob": 0.0},
         ) as from_redis:
             hours = await self.service.meeting_hours_by_ldap(
@@ -540,7 +541,7 @@ class TestMeetingHoursByLdap(IsolatedAsyncioTestCase):
         start = datetime(2026, 9, 13, tzinfo=timezone.utc)
         end = datetime(2026, 10, 1, 23, 59, 59, tzinfo=timezone.utc)
         with patch.object(
-            self.service, "get_meeting_hours_for_user", return_value={"alice": 1.0}
+            self.service, "_attended_hours", return_value={"alice": 1.0}
         ) as from_redis:
             hours = await self.service.meeting_hours_by_ldap(
                 self.session, ["alice", "bob", "carol"], start, end
@@ -568,7 +569,7 @@ class TestMeetingHoursByLdap(IsolatedAsyncioTestCase):
         }
         start = datetime(2026, 8, 5, tzinfo=timezone.utc)
         end = datetime(2026, 8, 20, 23, 59, 59, tzinfo=timezone.utc)
-        with patch.object(self.service, "get_meeting_hours_for_user") as from_redis:
+        with patch.object(self.service, "_attended_hours") as from_redis:
             hours = await self.service.meeting_hours_by_ldap(
                 self.session, ["alice"], start, end
             )
@@ -591,7 +592,7 @@ class TestMeetingHoursByLdap(IsolatedAsyncioTestCase):
         end = datetime(2026, 10, 1, 23, 59, 59, tzinfo=timezone.utc)
         with patch.object(
             self.service,
-            "get_meeting_hours_for_user",
+            "_attended_hours",
             side_effect=[{"alice": 1.5}, {"alice": 0.5}],
         ) as from_redis:
             hours = await self.service.meeting_hours_by_ldap(
@@ -638,9 +639,117 @@ class TestMeetingHoursByLdap(IsolatedAsyncioTestCase):
             ["personal"], None, start, end
         )
 
+    async def test_only_the_calendars_asked_for_are_counted(self):
+        self.repo.totals_by_ldap.return_value = {
+            "alice": MeetingTotals(seconds=3600, meetings=2)
+        }
+        start = datetime(2026, 9, 13, tzinfo=timezone.utc)
+        end = datetime(2026, 10, 1, 23, 59, 59, tzinfo=timezone.utc)
+        with patch.object(
+            self.service, "_attended_hours", return_value={"alice": 0.5}
+        ) as from_redis:
+            hours = await self.service.meeting_hours_by_ldap(
+                self.session, ["alice"], start, end, calendar_ids=["personal"]
+            )
+
+        self.assertEqual(hours, {"alice": 1.5})
+        self.assertEqual(self.repo.totals_by_ldap.call_args.args[-1], ["personal"])
+        self.assertEqual(from_redis.call_args.kwargs["calendar_ids"], ["personal"])
+
+    async def test_hours_by_calendar_count_each_calendar_and_name_the_days(self):
+        start = datetime(2026, 9, 13, tzinfo=timezone.utc)
+        end = datetime(2026, 10, 1, 23, 59, 59, tzinfo=timezone.utc)
+        by_calendar = {
+            "personal": {"alice": 2.0, "bob": 0.0},
+            "shared": {"alice": 1.25},
+        }
+
+        async def hours(session, ldaps, start_dt, end_dt, calendar_ids):
+            (calendar_id,) = calendar_ids
+            return by_calendar[calendar_id]
+
+        with patch.object(self.service, "_hours_by_ldap", side_effect=hours):
+            result = await self.service.meeting_hours_by_calendar(
+                self.session, ["personal", "shared"], ["alice", "bob"], start, end
+            )
+
+        self.assertEqual(
+            result["result"],
+            {
+                "alice": {"personal": 2.0, "shared": 1.25},
+                "bob": {"personal": 0.0, "shared": 0.0},
+            },
+        )
+        # Starts the Sunday before the window, so the counts start that Monday.
+        self.assertEqual(result["start_date"], "2026-09-07T00:00:00+00:00")
+        self.assertTrue(result["end_date"].startswith("2026-10-01T23:59:59"))
+
+    async def test_hours_by_calendar_inside_the_window_cover_the_range_asked(self):
+        start = datetime(2026, 9, 16, tzinfo=timezone.utc)
+        end = datetime(2026, 10, 1, 23, 59, 59, tzinfo=timezone.utc)
+        with patch.object(self.service, "_hours_by_ldap", AsyncMock(return_value={})):
+            result = await self.service.meeting_hours_by_calendar(
+                self.session, ["personal"], ["alice"], start, end
+            )
+
+        self.assertEqual(result["start_date"], start.isoformat())
+        self.assertEqual(result["end_date"], end.isoformat())
+        self.assertEqual(result["result"], {"alice": {"personal": 0.0}})
+
+    async def test_hours_by_calendar_default_to_every_active_member(self):
+        self.service.ldap_service.get_all_active_interns_and_employees_ldaps.return_value = [
+            "alice"
+        ]
+        with patch.object(
+            self.service,
+            "_hours_by_ldap",
+            AsyncMock(return_value={"alice": 1.0}),
+        ) as counted:
+            result = await self.service.meeting_hours_by_calendar(
+                self.session,
+                ["personal"],
+                None,
+                datetime(2026, 9, 16, tzinfo=timezone.utc),
+                datetime(2026, 9, 20, tzinfo=timezone.utc),
+            )
+
+        self.assertEqual(result["result"], {"alice": {"personal": 1.0}})
+        self.assertEqual(counted.call_args.args[1], ["alice"])
+
+    async def test_hours_from_redis_and_weekly_totals_are_rounded_once(self):
+        # 15 s each side is 0.0042 h, which alone would round to 0.
+        self.repo.totals_by_ldap.return_value = {
+            "alice": MeetingTotals(seconds=15, meetings=1)
+        }
+        start = datetime(2026, 9, 13, tzinfo=timezone.utc)
+        end = datetime(2026, 10, 1, 23, 59, 59, tzinfo=timezone.utc)
+        with patch.object(
+            self.service, "_attended_hours", return_value={"alice": 15 / 3600}
+        ):
+            hours = await self.service.meeting_hours_by_ldap(
+                self.session, ["alice"], start, end
+            )
+
+        self.assertEqual(hours, {"alice": 0.01})
+
+    async def test_hours_by_calendar_add_up_to_the_hours_over_all_of_them(self):
+        """Three calendars of 20 minutes each are an hour, not 0.99 h."""
+        start = datetime(2026, 9, 16, tzinfo=timezone.utc)
+        end = datetime(2026, 10, 1, 23, 59, 59, tzinfo=timezone.utc)
+        with patch.object(
+            self.service, "_hours_by_ldap", AsyncMock(return_value={"alice": 1 / 3})
+        ):
+            result = await self.service.meeting_hours_by_calendar(
+                self.session, ["a", "b", "c"], ["alice"], start, end
+            )
+
+        by_calendar = result["result"]["alice"]
+        self.assertEqual(round(sum(by_calendar.values()), 2), 1.0)
+        self.assertEqual(sorted(by_calendar.values()), [0.33, 0.33, 0.34])
+
     async def test_no_ldaps_reads_nothing(self):
         """An empty list must not turn into every active user on the way down."""
-        with patch.object(self.service, "get_meeting_hours_for_user") as from_redis:
+        with patch.object(self.service, "_attended_hours") as from_redis:
             hours = await self.service.meeting_hours_by_ldap(
                 self.session,
                 [],
@@ -651,6 +760,23 @@ class TestMeetingHoursByLdap(IsolatedAsyncioTestCase):
         self.assertEqual(hours, {})
         from_redis.assert_not_called()
         self.repo.totals_by_ldap.assert_not_awaited()
+
+
+class TestRoundToTotal(TestCase):
+    def test_the_hundredths_dropped_go_to_the_parts_that_lost_most(self):
+        self.assertEqual(
+            round_to_total({"a": 0.334, "b": 0.333, "c": 0.336}),
+            {"a": 0.33, "b": 0.33, "c": 0.34},
+        )
+
+    def test_parts_already_adding_up_are_rounded_as_usual(self):
+        self.assertEqual(
+            round_to_total({"a": 2.0, "b": 1.254, "c": 0.0}),
+            {"a": 2.0, "b": 1.25, "c": 0.0},
+        )
+
+    def test_no_parts(self):
+        self.assertEqual(round_to_total({}), {})
 
 
 if __name__ == "__main__":

@@ -51,6 +51,7 @@ TASK_DETAIL_BATCH_ENDPOINT = "/tasks/detail/batch"
 
 GOOGLE_CALENDAR_LIST_ENDPOINT = "/calendar/calendars"
 GOOGLE_CALENDAR_EVENTS_ENDPOINT = "/calendar/events"
+GOOGLE_CALENDAR_HOURS_ENDPOINT = "/calendar/hours"
 
 CODE_STATS_ENDPOINT = "/code/stats"
 CODE_REPOS_ENDPOINT = "/code/repos"
