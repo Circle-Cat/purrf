@@ -217,6 +217,64 @@ class ChatWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
             {GOOGLE_CHAT_SOURCE: {"weeks": 1, "rows": 1, "first_run": False}},
         )
 
+    async def test_recount_writes_the_weeks_a_missed_count_left_out(self):
+        # The last count ran in the week of 11-23, when 09-07 was the oldest
+        # window week; nobody counted in the two weeks since.
+        self.redis.set("chat:weekly:google:last_counted_week", "2026-09-07")
+        self.google(
+            "alice",
+            "AAA",
+            at(2026, 9, 13),
+            at(2026, 9, 15),
+            at(2026, 9, 22),
+            at(2026, 9, 23),
+        )
+
+        report = await self.counter.recount(self.session, (GOOGLE_CHAT_SOURCE,))
+
+        weeks, rows = self.written(GOOGLE_CHAT_SOURCE)
+        self.assertEqual(weeks, {date(2026, 9, 14), WINDOW_START})
+        self.assertEqual(
+            rows,
+            {
+                ChatWeekCounts("alice", "AAA", date(2026, 9, 14), 1),
+                ChatWeekCounts("alice", "AAA", WINDOW_START, 2),
+            },
+        )
+        self.assertEqual(report[GOOGLE_CHAT_SOURCE]["weeks"], 2)
+
+    async def test_second_recount_in_a_week_writes_the_oldest_week_again(self):
+        self.redis.set(
+            "chat:weekly:microsoft:last_counted_week", WINDOW_START.isoformat()
+        )
+        self.teams("alice", at(2026, 9, 15), at(2026, 9, 22))
+
+        await self.counter.recount(self.session, (MICROSOFT_CHAT_SOURCE,))
+
+        weeks, rows = self.written(MICROSOFT_CHAT_SOURCE)
+        self.assertEqual(weeks, {WINDOW_START})
+        self.assertEqual(rows, {ChatWeekCounts("alice", NO_SPACE, WINDOW_START, 1)})
+
+    async def test_recount_records_the_oldest_week_per_source(self):
+        self.counted = {MICROSOFT_CHAT_SOURCE}
+
+        await self.counter.recount(self.session)
+
+        self.assertEqual(
+            self.redis.get("chat:weekly:google:last_counted_week"), "2026-09-21"
+        )
+        self.assertEqual(
+            self.redis.get("chat:weekly:microsoft:last_counted_week"), "2026-09-21"
+        )
+
+    async def test_failed_write_records_nothing(self):
+        self.repo.replace_weeks.side_effect = RuntimeError("database unreachable")
+
+        with self.assertRaises(RuntimeError):
+            await self.counter.recount(self.session, (GOOGLE_CHAT_SOURCE,))
+
+        self.assertIsNone(self.redis.get("chat:weekly:google:last_counted_week"))
+
     async def test_recount_with_nothing_in_the_week_clears_it(self):
         self.teams("alice", at(2026, 12, 8))
 
