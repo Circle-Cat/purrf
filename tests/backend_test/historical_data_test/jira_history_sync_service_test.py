@@ -702,6 +702,9 @@ class TestJiraHistorySyncService(TestCase):
         unassigned_issue_raw["fields"]["assignee"] = None
         unassigned_issue = MagicMock()
         unassigned_issue.raw = unassigned_issue_raw
+        self.mock_jira_search_service.fetch_issue_by_issue_id.return_value = MagicMock(
+            raw={"fields": {"assignee": None}}
+        )
 
         self.mock_jira_search_service.fetch_issues_updated_within_hours_paginated.return_value = [
             [unassigned_issue]
@@ -759,6 +762,7 @@ class TestJiraHistorySyncService(TestCase):
         result = self.service.process_update_jira_issues(hours=1)
 
         self.assertEqual(result, 1)
+        self.mock_jira_search_service.fetch_issue_by_issue_id.assert_not_called()
 
         updated_pipeline_mock.srem.assert_any_call(
             JIRA_LDAP_PROJECT_STATUS_INDEX_KEY.format(
@@ -781,6 +785,40 @@ class TestJiraHistorySyncService(TestCase):
             call(updated_pipeline_mock),
         ]
         self.mock_retry_utils.execute_pipeline.assert_has_calls(expected_calls)
+
+    def test_process_update_jira_issues_keeps_a_deactivated_assignees_issue(self):
+        """Search gives no assignee for a deactivated account; the issue API
+        still does, so the issue is stored again under them, not deleted."""
+        searched = MagicMock()
+        searched.raw = {
+            **self.mock_issue_1_raw_data,
+            "fields": {**self.mock_issue_1_raw_data["fields"], "assignee": None},
+        }
+        self.mock_jira_search_service.fetch_issues_updated_within_hours_paginated.return_value = [
+            [searched]
+        ]
+        self.mock_jira_search_service.fetch_issue_by_issue_id.return_value = MagicMock(
+            raw={"fields": {"assignee": {"name": self.mock_issue_1_assignee_name}}}
+        )
+        search_pipeline_mock = MagicMock()
+        search_pipeline_mock.execute.return_value = [self.expected_detail_info_done]
+        updated_pipeline_mock = MagicMock()
+        self.mock_redis_client.pipeline.side_effect = [
+            search_pipeline_mock,
+            updated_pipeline_mock,
+        ]
+
+        result = self.service.process_update_jira_issues(hours=1)
+
+        self.assertEqual(result, 1)
+        updated_pipeline_mock.delete.assert_not_called()
+        updated_pipeline_mock.hset.assert_called_once_with(
+            JIRA_ISSUE_DETAILS_KEY.format(issue_id=self.mock_issue_1_id),
+            mapping=self.expected_detail_info_done,
+        )
+        self.mock_jira_search_service.fetch_issue_by_issue_id.assert_called_once_with(
+            self.mock_issue_1_id
+        )
 
 
 if __name__ == "__main__":
