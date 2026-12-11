@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from datetime import date, datetime, timezone
 
-from backend.common.activity_window import ActivityRange, split_at_window
+from backend.common.activity_window import ActivityRange, split_moments
 from backend.internal_activity_service.activity_query_cache import (
     GOOGLE_CHAT_COUNT_QUERY,
 )
@@ -75,6 +75,7 @@ class GoogleChatAnalyticsService:
         sender_ldaps: list[str] | None = None,
         start_date: str | None = None,
         end_date: str | None = None,
+        zone: str | None = None,
     ) -> dict[str, dict[str, int]]:
         """
         Count each sender's messages in each space over a date range.
@@ -100,6 +101,8 @@ class GoogleChatAnalyticsService:
                 format.
             end_date (str | None): End date of the range, in "YYYY-MM-DD"
                 format.
+            zone (str | None): Time zone the days are taken in, such as
+                "Asia/Shanghai"; None for UTC.
 
         Returns:
             dict[str, Any]: Dictionary containing:
@@ -134,14 +137,12 @@ class GoogleChatAnalyticsService:
             dict.fromkeys(s.strip() for s in sender_ldaps or [] if s.strip())
         )
         start_dt, end_dt = self.date_time_util.get_start_end_timestamps(
-            start_date, end_date
+            start_date, end_date, zone
         )
-        split = split_at_window(start_dt.date(), end_dt.date(), self.today())
-        if split.weeks is None:
-            covered_start, covered_end = start_dt, end_dt
-            older = None
-        else:
-            covered_start, covered_end = split.covered.start, split.covered.end
+        split = split_moments(start_dt, end_dt, self.today())
+        covered_start, covered_end = split.covered.start, split.covered.end
+        older = None
+        if split.weeks is not None:
             if not sender_ldaps:
                 sender_ldaps = self._default_senders()
             # Every stored space; the spaces asked for are picked out once

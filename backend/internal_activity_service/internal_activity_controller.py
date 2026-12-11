@@ -32,10 +32,13 @@ from backend.common.api_endpoints import (
 )
 
 
+# timeZone, an IANA name such as "Asia/Shanghai", is the zone the dates are
+# taken in; UTC when left out.
 class MicrosoftChatCountRequest(BaseModel):
     ldaps: list[str] | None = None
     startDate: str | None = None
     endDate: str | None = None
+    timeZone: str | None = None
 
 
 class GoogleCalendarEventsRequest(BaseModel):
@@ -43,6 +46,7 @@ class GoogleCalendarEventsRequest(BaseModel):
     ldaps: list[str] | None = None
     startDate: str | None = None
     endDate: str | None = None
+    timeZone: str | None = None
 
 
 class TaskBriefRequest(BaseModel):
@@ -51,6 +55,7 @@ class TaskBriefRequest(BaseModel):
     projectIds: list[str] | None = None
     startDate: str | None = None
     endDate: str | None = None
+    timeZone: str | None = None
 
 
 class TaskDetailBatchRequest(BaseModel):
@@ -62,11 +67,13 @@ class GoogleChatCountRequest(BaseModel):
     spaceIds: list[str] | None = None
     startDate: str | None = None
     endDate: str | None = None
+    timeZone: str | None = None
 
 
 class SummaryRequest(BaseModel):
     startDate: str | None = None
     endDate: str | None = None
+    timeZone: str | None = None
     groups: list[str] = Field(min_length=1)
     includeTerminated: bool | None = False
 
@@ -225,6 +232,7 @@ class InternalActivityController:
                 sender_ldaps=body.ldaps,
                 start_date=body.startDate,
                 end_date=body.endDate,
+                zone=body.timeZone,
             )
         return api_response(
             success=True,
@@ -255,6 +263,7 @@ class InternalActivityController:
                 project_ids=body.projectIds,
                 start_date=body.startDate,
                 end_date=body.endDate,
+                zone=body.timeZone,
             )
         return api_response(
             success=True,
@@ -302,6 +311,7 @@ class InternalActivityController:
                 ldap_list=body.ldaps,
                 start_date=body.startDate,
                 end_date=body.endDate,
+                zone=body.timeZone,
             )
         return api_response(
             success=True,
@@ -340,7 +350,7 @@ class InternalActivityController:
                 status_code=HTTPStatus.BAD_REQUEST,
             )
         start_dt, end_dt = self.date_time_util.get_start_end_timestamps(
-            body.startDate, body.endDate
+            body.startDate, body.endDate, body.timeZone
         )
         async with self.database.session() as session:
             result = (
@@ -365,7 +375,7 @@ class InternalActivityController:
             )
 
         start_dt, end_dt = self.date_time_util.get_start_end_timestamps(
-            body.startDate, body.endDate
+            body.startDate, body.endDate, body.timeZone
         )
 
         ldaps = body.ldaps or []
@@ -392,6 +402,7 @@ class InternalActivityController:
                 body.endDate,
                 body.groups,
                 body.includeTerminated,
+                body.timeZone,
             )
         return api_response(
             success=True,
@@ -428,6 +439,7 @@ class InternalActivityController:
                     user=current_user,
                     start_date=body.start_date,
                     end_date=body.end_date,
+                    zone=body.time_zone,
                 )
             return api_response(
                 success=True,

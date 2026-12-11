@@ -72,7 +72,7 @@ class TestMicrosoftChatAnalyticsService(IsolatedAsyncioTestCase):
         )
 
         self.mock_date_time_util.get_start_end_timestamps.assert_called_once_with(
-            self.start_date_str, self.end_date_str
+            self.start_date_str, self.end_date_str, None
         )
         self.mock_ldap_service.get_all_active_interns_and_employees_ldaps.assert_not_called()
         self.mock_redis_client.pipeline.assert_called_once()

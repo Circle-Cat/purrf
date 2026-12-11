@@ -46,7 +46,7 @@ class SummaryService:
         self.activity_query_cache = activity_query_cache
 
     async def _search_summary_data(
-        self, session, ldaps: list[str], start_date, end_date
+        self, session, ldaps: list[str], start_date, end_date, zone=None
     ) -> list:
         """Private method to fetch summary data for given LDAPs.
 
@@ -60,13 +60,13 @@ class SummaryService:
             return []
 
         start_dt, end_dt = self.date_time_util.get_start_end_timestamps(
-            start_date, end_date
+            start_date, end_date, zone
         )
         code_totals = await self.code_activity_service.totals_by_ldap(
-            session, ldaps, start_date, end_date
+            session, ldaps, start_date, end_date, zone
         )
         week_start, week_end = self.code_activity_service.covered_days(
-            start_date, end_date
+            start_date, end_date, zone
         )
         task_summary = await self.task_analytics_service.get_issues_summary(
             session,
@@ -75,6 +75,7 @@ class SummaryService:
             project_ids=None,
             start_date=start_date,
             end_date=end_date,
+            zone=zone,
         )
         meeting_hours = (
             await self.google_calendar_analytics_service.meeting_hours_by_ldap(
@@ -87,6 +88,7 @@ class SummaryService:
                 ldap_list=ldaps,
                 start_date=start_date,
                 end_date=end_date,
+                zone=zone,
             )
         ).get("result", {})
         google_chat_data = (
@@ -95,6 +97,7 @@ class SummaryService:
                 sender_ldaps=ldaps,
                 start_date=start_date,
                 end_date=end_date,
+                zone=zone,
             )
         ).get("result", {})
         rows = self.activity_query_cache.get_or_compute(
@@ -191,7 +194,7 @@ class SummaryService:
         )
 
     async def get_summary(
-        self, session, start_date, end_date, groups_list, include_terminated
+        self, session, start_date, end_date, groups_list, include_terminated, zone=None
     ):
         """
         Get summary data for a list of groups, optionally including terminated users.
@@ -218,11 +221,16 @@ class SummaryService:
 
         # Call private method to aggregate summary data
         return await self._search_summary_data(
-            session, user_ldaps, start_date, end_date
+            session, user_ldaps, start_date, end_date, zone
         )
 
     async def get_my_summary(
-        self, session, user: UserContextDto, start_date=None, end_date=None
+        self,
+        session,
+        user: UserContextDto,
+        start_date=None,
+        end_date=None,
+        zone=None,
     ) -> ActivitySummaryDto:
         """
         Get summary data for the current user.
@@ -237,6 +245,7 @@ class SummaryService:
             user (UserContextDto): The current user's context.
             start_date (str | None): Optional start date.
             end_date (str | None): Optional end date.
+            zone (str | None): Time zone the days are taken in; None for UTC.
 
         Returns:
             ActivitySummaryDto: Activity summary for the current user. Metrics default to zero when no activity data is found.
@@ -257,7 +266,9 @@ class SummaryService:
                 "The activity summary needs a confirmed CircleCat address on the account."
             )
 
-        data = await self._search_summary_data(session, [ldap], start_date, end_date)
+        data = await self._search_summary_data(
+            session, [ldap], start_date, end_date, zone
+        )
 
         if not data:
             return ActivitySummaryDto(ldap=ldap)

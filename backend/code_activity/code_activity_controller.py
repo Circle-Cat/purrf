@@ -12,6 +12,8 @@ class CodeStatsRequest(BaseModel):
     startDate: str | None = None
     endDate: str | None = None
     repos: list[str] | None = None
+    # IANA name, such as "Asia/Shanghai", the dates are taken in; UTC if None.
+    timeZone: str | None = None
 
 
 class CodeActivityController:
@@ -54,6 +56,7 @@ class CodeActivityController:
                 start_date=body.startDate,
                 end_date=body.endDate,
                 repos=body.repos,
+                zone=body.timeZone,
             )
         return api_response(message="Code activity fetched.", data=stats)
 

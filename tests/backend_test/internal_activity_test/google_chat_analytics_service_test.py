@@ -326,7 +326,7 @@ class TestGoogleChatAnalyticsService(unittest.IsolatedAsyncioTestCase):
             end_date="2024-03-05",
         )
         self.mock_date_time_util.get_start_end_timestamps.assert_called_once_with(
-            "2024-03-01", "2024-03-05"
+            "2024-03-01", "2024-03-05", None
         )
 
     async def test_count_messages_empty_input_lists_cause_defaults_to_be_fetched(self):
@@ -599,6 +599,35 @@ class TestGoogleChatCountsBeforeTheWindow(unittest.IsolatedAsyncioTestCase):
 
         self.repo.counts_by_ldap.assert_not_awaited()
         self.assertEqual(result["result"], {"u1": {"s1": 2}})
+
+    async def test_days_in_a_zone_are_counted_between_their_moments(self):
+        beijing = datetime.timezone(datetime.timedelta(hours=8))
+        start = datetime.datetime(2023, 1, 10, tzinfo=beijing)
+        end = datetime.datetime(2023, 1, 20, 23, 59, 59, 999999, tzinfo=beijing)
+        self.date_time_util.get_start_end_timestamps.return_value = (start, end)
+        self.retry_utils.execute_pipeline.return_value = [4]
+
+        result = await self.service.count_messages(
+            self.session,
+            space_ids=["s1"],
+            sender_ldaps=["u1"],
+            start_date="2023-01-10",
+            end_date="2023-01-20",
+            zone="Asia/Shanghai",
+        )
+
+        self.date_time_util.get_start_end_timestamps.assert_called_once_with(
+            "2023-01-10", "2023-01-20", "Asia/Shanghai"
+        )
+        self.pipeline.zcount.assert_called_once_with(
+            CREATED_GOOGLE_CHAT_MESSAGES_INDEX_KEY.format(
+                space_id="s1", sender_ldap="u1"
+            ),
+            start.timestamp(),
+            end.timestamp(),
+        )
+        self.assertEqual(result["start_date"], "2023-01-10T00:00:00+08:00")
+        self.assertEqual(result["end_date"], end.isoformat())
 
 
 if __name__ == "__main__":

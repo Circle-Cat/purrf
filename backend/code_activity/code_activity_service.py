@@ -6,7 +6,7 @@ from backend.common.activity_window import (
     ActivityRange,
     SplitRange,
     day_end,
-    split_at_window,
+    split_moments,
     week_monday,
 )
 from backend.repository.code_weekly_stats_repository import CodeTotals
@@ -51,10 +51,14 @@ class CodeActivityService:
         self.date_time_util = date_time_util
         self.today = today
 
-    def _range(self, start_date: str | None, end_date: str | None) -> SplitRange:
+    def _range(
+        self, start_date: str | None, end_date: str | None, zone: str | None = None
+    ) -> SplitRange:
         """Which weeks code counts for a range read whole and which days to the day."""
-        start, end = self.date_time_util.get_start_end_timestamps(start_date, end_date)
-        split = split_at_window(start.date(), end.date(), self.today())
+        start, end = self.date_time_util.get_start_end_timestamps(
+            start_date, end_date, zone
+        )
+        split = split_moments(start, end, self.today())
         recent = split.recent
         # The end of today stands in for now: a check that passes for it
         # passes for any moment today.
@@ -71,7 +75,7 @@ class CodeActivityService:
         )
 
     def covered_days(
-        self, start_date: str | None, end_date: str | None
+        self, start_date: str | None, end_date: str | None, zone: str | None = None
     ) -> tuple[date, date]:
         """The days code counts for a range really cover.
 
@@ -83,12 +87,14 @@ class CodeActivityService:
         Args:
             start_date: First day, "YYYY-MM-DD"; None for the default range.
             end_date: Last day, "YYYY-MM-DD"; None for the default range.
+            zone: Time zone the days are taken in; None for UTC.
 
         Returns:
-            tuple[date, date]: The first and last day counted.
+            tuple[date, date]: The first and last day counted, days counted
+            to the moment in the zone, whole weeks in UTC.
         """
-        covered = self._range(start_date, end_date).covered
-        return covered.first_day, covered.last_day
+        covered = self._range(start_date, end_date, zone).covered
+        return covered.start.date(), covered.end.date()
 
     async def _totals(
         self,
@@ -122,6 +128,7 @@ class CodeActivityService:
         ldaps: list[str],
         start_date: str | None,
         end_date: str | None,
+        zone: str | None = None,
     ) -> dict[str, CodeTotals]:
         """Merged pull requests, merged lines, reviews and closed-unmerged per ldap.
 
@@ -130,11 +137,14 @@ class CodeActivityService:
             ldaps: Whose counts to add up.
             start_date: First day, "YYYY-MM-DD"; None for the default range.
             end_date: Last day, "YYYY-MM-DD"; None for the default range.
+            zone: Time zone the days are taken in; None for UTC.
 
         Returns:
             dict[str, CodeTotals]: Per ldap with any counts.
         """
-        return await self._totals(session, ldaps, self._range(start_date, end_date))
+        return await self._totals(
+            session, ldaps, self._range(start_date, end_date, zone)
+        )
 
     async def stats(
         self,
@@ -143,6 +153,7 @@ class CodeActivityService:
         start_date: str | None,
         end_date: str | None,
         repos: list[str] | None = None,
+        zone: str | None = None,
     ) -> dict[str, dict]:
         """Every column of the Code report, per ldap.
 
@@ -158,6 +169,7 @@ class CodeActivityService:
             start_date: First day, "YYYY-MM-DD".
             end_date: Last day, "YYYY-MM-DD".
             repos: Only these repositories; None or empty for all.
+            zone: Time zone the days are taken in; None for UTC.
 
         Returns:
             dict[str, dict]: ldap to ``merged``, ``loc_merged``, ``reviewed``,
@@ -169,14 +181,16 @@ class CodeActivityService:
             ldaps = self.ldap_service.get_all_active_interns_and_employees_ldaps()
         if not ldaps:
             return {}
-        _, end = self.date_time_util.get_start_end_timestamps(start_date, end_date)
-        split = self._range(start_date, end_date)
+        _, end = self.date_time_util.get_start_end_timestamps(
+            start_date, end_date, zone
+        )
+        split = self._range(start_date, end_date, zone)
         covered = split.covered
         repos = [r for r in (repos or []) if r] or None
         totals = await self._totals(session, ldaps, split, repos)
         open_counts = (
             await self._open_counts(session, ldaps)
-            if end.date() == self.today()
+            if end.astimezone(timezone.utc).date() == self.today()
             else None
         )
         result = {}
@@ -190,8 +204,8 @@ class CodeActivityService:
                 "under_review": (
                     None if open_counts is None else open_counts.get(ldap, 0)
                 ),
-                "code_week_start": covered.first_day.isoformat(),
-                "code_week_end": covered.last_day.isoformat(),
+                "code_week_start": covered.start.date().isoformat(),
+                "code_week_end": covered.end.date().isoformat(),
             }
         return result
 
