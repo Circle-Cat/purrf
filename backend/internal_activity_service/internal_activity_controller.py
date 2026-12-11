@@ -24,6 +24,7 @@ from backend.common.api_endpoints import (
     TASK_DETAIL_BATCH_ENDPOINT,
     GOOGLE_CALENDAR_LIST_ENDPOINT,
     GOOGLE_CALENDAR_EVENTS_ENDPOINT,
+    GOOGLE_CALENDAR_HOURS_ENDPOINT,
     GOOGLE_CHAT_COUNT_ENDPOINT,
     GOOGLE_CHAT_SPACES_ENDPOINT,
     SUMMARY_ENDPOINT,
@@ -152,6 +153,13 @@ class InternalActivityController:
             GOOGLE_CALENDAR_EVENTS_ENDPOINT,
             endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
                 self.get_all_events_api
+            ),
+            methods=["POST"],
+        )
+        self.router.add_api_route(
+            GOOGLE_CALENDAR_HOURS_ENDPOINT,
+            endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
+                self.get_meeting_hours_api
             ),
             methods=["POST"],
         )
@@ -320,6 +328,30 @@ class InternalActivityController:
             success=True,
             message="Calendar list fetched successfully.",
             data=calendar_data,
+            status_code=HTTPStatus.OK,
+        )
+
+    async def get_meeting_hours_api(self, body: GoogleCalendarEventsRequest):
+        """Meeting hours per person and calendar over a date range."""
+        if not body.calendarIds:
+            return api_response(
+                success=False,
+                message="Missing required query parameters: calendarIds.",
+                status_code=HTTPStatus.BAD_REQUEST,
+            )
+        start_dt, end_dt = self.date_time_util.get_start_end_timestamps(
+            body.startDate, body.endDate
+        )
+        async with self.database.session() as session:
+            result = (
+                await self.google_calendar_analytics_service.meeting_hours_by_calendar(
+                    session, body.calendarIds, body.ldaps, start_dt, end_dt
+                )
+            )
+        return api_response(
+            success=True,
+            message="Successfully.",
+            data=result,
             status_code=HTTPStatus.OK,
         )
 

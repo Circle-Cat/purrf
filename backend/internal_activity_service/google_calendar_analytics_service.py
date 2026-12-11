@@ -11,6 +11,7 @@ from backend.internal_activity_service.pipeline_results import (
     checked_pipeline_results,
 )
 import json
+import math
 from datetime import datetime, timedelta, timezone
 
 from backend.common.activity_window import (
@@ -19,6 +20,20 @@ from backend.common.activity_window import (
     split_at_window,
     window_start,
 )
+
+
+def round_to_total(parts: dict[str, float]) -> dict[str, float]:
+    """Round each part to 2 places so they add up to their total rounded.
+
+    Each part is cut to whole hundredths, and the hundredths the cuts dropped
+    go back to the parts that lost most; every part stays within 0.01 of its
+    exact value.
+    """
+    cents = {key: math.floor(value * 100) for key, value in parts.items()}
+    short = round(round(sum(parts.values()), 2) * 100) - sum(cents.values())
+    for key in sorted(parts, key=lambda k: cents[k] - parts[k] * 100)[:short]:
+        cents[key] += 1
+    return {key: cents[key] / 100 for key in parts}
 
 
 class GoogleCalendarAnalyticsService:
@@ -316,9 +331,14 @@ class GoogleCalendarAnalyticsService:
         return combined_result
 
     async def meeting_hours_by_ldap(
-        self, session, ldaps: list[str], start_dt: datetime, end_dt: datetime
+        self,
+        session,
+        ldaps: list[str],
+        start_dt: datetime,
+        end_dt: datetime,
+        calendar_ids: list[str] | None = None,
     ) -> dict[str, float]:
-        """Meeting hours per ldap over every calendar in the calendar index.
+        """Meeting hours per ldap over the given calendars.
 
         Weeks before the activity window (see
         ``backend.common.activity_window``) are read whole from the weekly
@@ -332,17 +352,35 @@ class GoogleCalendarAnalyticsService:
             ldaps: Whose meeting hours to add up.
             start_dt: Start of the range, UTC.
             end_dt: End of the range, UTC.
+            calendar_ids: Calendars to add up, with ``personal`` for members'
+                own; None for every calendar in the calendar index.
 
         Returns:
             dict[str, float]: Hours per ldap, rounded to 2 places; 0.0 for
             those with no meetings.
         """
+        hours = await self._hours_by_ldap(
+            session, ldaps, start_dt, end_dt, calendar_ids
+        )
+        return {ldap: round(value, 2) for ldap, value in hours.items()}
+
+    async def _hours_by_ldap(
+        self,
+        session,
+        ldaps: list[str],
+        start_dt: datetime,
+        end_dt: datetime,
+        calendar_ids: list[str] | None,
+    ) -> dict[str, float]:
+        """meeting_hours_by_ldap's hours, unrounded, so parts added later are
+        rounded once."""
         if not ldaps:
             return {}
-        calendar_ids = [c["id"] for c in self.get_all_calendars()]
+        if calendar_ids is None:
+            calendar_ids = [c["id"] for c in self.get_all_calendars()]
         split = split_at_window(start_dt.date(), end_dt.date(), self.today())
         if split.weeks is None:
-            return self.get_meeting_hours_for_user(
+            return self._attended_hours(
                 calendar_ids=calendar_ids,
                 ldap_list=ldaps,
                 start_date=start_dt,
@@ -359,7 +397,7 @@ class GoogleCalendarAnalyticsService:
                 if ldap in totals:
                     hours[ldap] += totals[ldap].seconds / 3600.0
         else:
-            older = self.get_meeting_hours_for_user(
+            older = self._attended_hours(
                 calendar_ids=calendar_ids,
                 ldap_list=ldaps,
                 start_date=day_start(first_week),
@@ -368,7 +406,7 @@ class GoogleCalendarAnalyticsService:
             for ldap in ldaps:
                 hours[ldap] += older.get(ldap, 0.0)
         if split.recent is not None:
-            recent = self.get_meeting_hours_for_user(
+            recent = self._attended_hours(
                 calendar_ids=calendar_ids,
                 ldap_list=ldaps,
                 start_date=split.recent.start,
@@ -376,7 +414,58 @@ class GoogleCalendarAnalyticsService:
             )
             for ldap in ldaps:
                 hours[ldap] += recent.get(ldap, 0.0)
-        return {ldap: round(value, 2) for ldap, value in hours.items()}
+        return hours
+
+    async def meeting_hours_by_calendar(
+        self,
+        session,
+        calendar_ids: list[str],
+        ldaps: list[str] | None,
+        start_dt: datetime,
+        end_dt: datetime,
+    ) -> dict[str, any]:
+        """Meeting hours per ldap and calendar, and the days they cover.
+
+        Each calendar is counted as meeting_hours_by_ldap counts it, so the
+        weeks before the activity window are whole weeks and the days covered
+        then start on a Monday. A person's calendars are rounded so they add up
+        to their hours over all of them rounded, as the dashboard shows them.
+
+        Args:
+            session: AsyncSession, for the weekly totals.
+            calendar_ids: Calendars to count, with ``personal`` for members'
+                own.
+            ldaps: Whose meetings; None or empty for every active intern and
+                employee.
+            start_dt: Start of the range, UTC.
+            end_dt: End of the range, UTC.
+
+        Returns:
+            dict[str, any]: ``start_date`` and ``end_date``, ISO, the days
+            counted; ``result``, ldap to calendar ID to hours, to 2 places,
+            0.0 for none.
+        """
+        ldaps = list(dict.fromkeys(ldaps or [])) or (
+            self.ldap_service.get_all_active_interns_and_employees_ldaps()
+        )
+        split = split_at_window(start_dt.date(), end_dt.date(), self.today())
+        if split.weeks is None:
+            covered_start, covered_end = start_dt, end_dt
+        else:
+            covered_start, covered_end = split.covered.start, split.covered.end
+        exact = {ldap: {} for ldap in ldaps}
+        for calendar_id in dict.fromkeys(calendar_ids):
+            hours = await self._hours_by_ldap(
+                session, ldaps, start_dt, end_dt, [calendar_id]
+            )
+            for ldap in ldaps:
+                exact[ldap][calendar_id] = hours.get(ldap, 0.0)
+        result = {ldap: round_to_total(parts) for ldap, parts in exact.items()}
+        return {
+            "start_date": covered_start.isoformat(),
+            "end_date": covered_end.isoformat(),
+            "result": result,
+        }
 
     def get_meeting_hours_for_user(
         self,
@@ -397,6 +486,21 @@ class GoogleCalendarAnalyticsService:
         Returns:
             Dict[str, float]: Mapping of LDAP -> total meeting hours.
         """
+        return {
+            ldap: round(value, 2)
+            for ldap, value in self._attended_hours(
+                calendar_ids, ldap_list, start_date, end_date
+            ).items()
+        }
+
+    def _attended_hours(
+        self,
+        calendar_ids: list[str],
+        ldap_list: list[str],
+        start_date: datetime,
+        end_date: datetime,
+    ) -> dict[str, float]:
+        """get_meeting_hours_for_user's hours, unrounded."""
         meeting_hours_by_user = {ldap: 0.0 for ldap in ldap_list}
 
         all_events = self.get_all_events_from_calendars(
@@ -418,6 +522,6 @@ class GoogleCalendarAnalyticsService:
                         leave = datetime.fromisoformat(rec["leave_time"])
                         total_hours += (leave - join).total_seconds() / 3600.0
 
-            meeting_hours_by_user[ldap] = round(total_hours, 2)
+            meeting_hours_by_user[ldap] = total_hours
 
         return meeting_hours_by_user
