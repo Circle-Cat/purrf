@@ -1,5 +1,6 @@
 from unittest import TestCase, main
 from unittest.mock import MagicMock, patch, call
+from datetime import datetime, timezone
 from backend.historical_data.jira_history_sync_service import JiraHistorySyncService
 from backend.common.constants import (
     TaskStatus,
@@ -108,6 +109,32 @@ class TestJiraHistorySyncService(TestCase):
             "issue_status": TaskStatus.IN_PROGRESS.value,
             "ldap": self.mock_issue_2_assignee_name,
         }
+
+    def _hours_after(self, last_update):
+        self.service.now = lambda: datetime(
+            2026, 12, 11, 10, 41, 30, tzinfo=timezone.utc
+        )
+        self.mock_redis_client.get.return_value = last_update
+        return self.service.hours_to_update()
+
+    def test_hours_to_update_without_a_record_is_a_day(self):
+        self.assertEqual(self._hours_after(None), 24)
+        self.mock_redis_client.get.assert_called_once_with("jira:sync:last_update")
+
+    def test_hours_to_update_reach_back_past_the_last_update(self):
+        # Yesterday's run began at 10:40; this one began 90 s late.
+        self.assertEqual(self._hours_after("2026-12-10T10:40:00+00:00"), 27)
+
+    def test_hours_to_update_cover_a_day_a_failed_run_missed(self):
+        # The 12-10 run failed, so the last one recorded is from 12-09.
+        self.assertEqual(self._hours_after("2026-12-09T10:40:00+00:00"), 51)
+
+    def test_record_update_keeps_when_the_update_began(self):
+        self.service.record_update(datetime(2026, 12, 11, 10, 40, tzinfo=timezone.utc))
+
+        self.mock_redis_client.set.assert_called_once_with(
+            "jira:sync:last_update", "2026-12-11T10:40:00+00:00"
+        )
 
     def test_connection_is_opened_only_when_a_sync_needs_it(self):
         """Test that the service asks for the connection when it syncs, not when it is built."""
