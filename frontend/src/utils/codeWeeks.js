@@ -111,16 +111,25 @@ export const activityWindowStart = (now = new Date()) => {
 
 /**
  * The line above the Calendar report when the range picked starts before
- * the window. Events before it are trimmed by the weekly recount, so they
- * may already be gone, or not yet.
+ * the window, from whose first day the backend lists events.
  *
  * @param {string} windowStart - From {@link activityWindowStart}.
  * @param {string} tz - IANA zone to show the time in.
  * @returns {string}
  */
 export const calendarReportNote = (windowStart, tz) =>
-  `Events are kept for the last 12 weeks, so those before ${formatInTz(
+  `Events are kept for the last 12 weeks, so only those from ${formatInTz(
     `${windowStart}T00:00:00Z`,
     tz,
     "MMM d, yyyy HH:mm",
-  )} (${tz}) may not be listed.`;
+  )} (${tz}) on are listed.`;
+
+/**
+ * The line above the Calendar report's meeting hours, when they cover other
+ * days than picked.
+ *
+ * @param {string} range - From {@link codeWeeksRange}.
+ * @returns {string}
+ */
+export const meetingHoursNote = (range) =>
+  `Meeting hours cover ${range}, where some weeks can only be counted whole.`;
