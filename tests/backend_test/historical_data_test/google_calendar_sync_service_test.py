@@ -281,6 +281,52 @@ class TestGoogleCalendarSyncService(TestCase):
         self.assertIn("alice@circlecat.org", synced_ids)
         self.assertNotIn("purrf@circlecat.org", synced_ids)
 
+    def test_pull_calendar_history_reads_attendance_past_the_range(self):
+        """A meeting ending at 00:00 UTC is listed only by the pull of the day
+        before; someone who left at 00:03 is logged after that range ends, so
+        attendance is read past it."""
+        self.mock_google_service.list_directory_all_people_ldap.return_value = {}
+        self.mock_google_calendar_client.calendarList.return_value.list.return_value.execute.return_value = {
+            "items": []
+        }
+        service = self._service_listing([])
+        service.now = lambda: datetime(2026, 12, 9, 10, 50, tzinfo=timezone.utc)
+
+        with (
+            patch.object(
+                service, "_cache_calendar_events", return_value={}
+            ) as cache_events,
+            patch.object(service, "_cache_events_attendees") as cache_attendance,
+        ):
+            service.pull_calendar_history(
+                "2026-12-08T00:00:00Z", "2026-12-09T00:00:00Z"
+            )
+
+        self.assertEqual(
+            cache_events.call_args.args[1:],
+            ("2026-12-08T00:00:00Z", "2026-12-09T00:00:00Z"),
+        )
+        self.assertEqual(
+            cache_attendance.call_args.args[1:],
+            ("2026-12-08T00:00:00Z", "2026-12-09T10:50:00Z"),
+        )
+
+    def test_attendance_end_is_twelve_hours_past_a_range_long_gone(self):
+        self.service.now = lambda: datetime(2026, 12, 11, tzinfo=timezone.utc)
+
+        self.assertEqual(
+            self.service._attendance_end("2026-09-07T23:59:59.999999Z"),
+            "2026-09-08T11:59:59.999999Z",
+        )
+
+    def test_attendance_end_is_left_alone_when_already_past_now(self):
+        self.service.now = lambda: datetime(2026, 12, 11, 3, tzinfo=timezone.utc)
+
+        self.assertEqual(
+            self.service._attendance_end("2026-12-11T23:59:59.999999Z"),
+            "2026-12-11T23:59:59.999999Z",
+        )
+
     def test_get_calendar_list_api_error_handling(self):
         """Verify that an empty list is returned and no crash occurs when the Calendar List API fails."""
         self.mock_google_calendar_client.calendarList.return_value.list.return_value.execute.side_effect = Exception(
