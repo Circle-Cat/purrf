@@ -465,6 +465,11 @@ class MicrosoftChatMessageUtil:
                 message_id,
             )
             return
+        if message.deleted_date_time:
+            # Notifications can arrive late or twice; a created or updated one
+            # for a message already deleted in Teams must not count it again.
+            # Undoing a deletion clears deleted_date_time.
+            change_type = MicrosoftChatMessagesChangeType.DELETED.value
         if MicrosoftChatMessagesChangeType.DELETED.value == change_type:
             created_index_redis_key = MICROSOFT_CHAT_MESSAGES_INDEX_KEY.format(
                 message_status=MicrosoftChatMessagesChangeType.CREATED.value,
