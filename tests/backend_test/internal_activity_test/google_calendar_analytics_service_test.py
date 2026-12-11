@@ -613,6 +613,31 @@ class TestMeetingHoursByLdap(IsolatedAsyncioTestCase):
         )
         self.repo.totals_by_ldap.assert_not_awaited()
 
+    def test_a_listed_range_starting_before_the_window_starts_at_it(self):
+        # The window then starts on Monday 14 Sep.
+        self.service.get_all_events_from_calendars = Mock(return_value={"a": []})
+        end = datetime(2026, 10, 1, 23, 59, 59, tzinfo=timezone.utc)
+
+        result = self.service.list_window_events(
+            ["personal"], ["a"], datetime(2026, 8, 3, tzinfo=timezone.utc), end
+        )
+
+        self.assertEqual(result, {"a": []})
+        self.service.get_all_events_from_calendars.assert_called_once_with(
+            ["personal"], ["a"], datetime(2026, 9, 14, tzinfo=timezone.utc), end
+        )
+
+    def test_a_listed_range_inside_the_window_is_left_as_asked(self):
+        self.service.get_all_events_from_calendars = Mock(return_value={})
+        start = datetime(2026, 9, 14, tzinfo=timezone.utc)
+        end = datetime(2026, 10, 1, tzinfo=timezone.utc)
+
+        self.service.list_window_events(["personal"], None, start, end)
+
+        self.service.get_all_events_from_calendars.assert_called_once_with(
+            ["personal"], None, start, end
+        )
+
     async def test_no_ldaps_reads_nothing(self):
         """An empty list must not turn into every active user on the way down."""
         with patch.object(self.service, "get_meeting_hours_for_user") as from_redis:
