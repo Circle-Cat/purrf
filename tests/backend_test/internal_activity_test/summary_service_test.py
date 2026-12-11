@@ -113,6 +113,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
             ldap_list=[ldap_user],
             start_date="2025-09-01",
             end_date="2025-09-30",
+            zone=None,
         )
 
         self.mock_google_chat_service.count_messages.assert_awaited_once_with(
@@ -120,6 +121,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
             sender_ldaps=[ldap_user],
             start_date="2025-09-01",
             end_date="2025-09-30",
+            zone=None,
         )
 
         # The range as timestamps; the service decides Redis or weekly rows.
@@ -128,10 +130,10 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         )
         # Gerrit and GitHub come together from code_weekly_stats now.
         self.mock_code_service.totals_by_ldap.assert_awaited_once_with(
-            self.session, [ldap_user], "2025-09-01", "2025-09-30"
+            self.session, [ldap_user], "2025-09-01", "2025-09-30", None
         )
         self.mock_code_service.covered_days.assert_called_once_with(
-            "2025-09-01", "2025-09-30"
+            "2025-09-01", "2025-09-30", None
         )
         self.mock_jira_service.get_issues_summary.assert_awaited_once()
         self.assertIs(
@@ -401,7 +403,7 @@ class TestGetMySummary(IsolatedAsyncioTestCase):
             self.session, 7
         )
         self.service._search_summary_data.assert_called_once_with(
-            self.session, ["alice"], "2025-09-01", "2025-09-30"
+            self.session, ["alice"], "2025-09-01", "2025-09-30", None
         )
         self.assertEqual(result.ldap, "alice")
         self.assertEqual(result.chat_count, 10)

@@ -1,6 +1,6 @@
-from datetime import datetime, timezone, timedelta, date
+from datetime import datetime, timezone, timedelta, date, tzinfo
 from dateutil.relativedelta import relativedelta
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from backend.common.constants import (
     DATE_FORMAT_YMD,
     DATETIME_ISO8601_FORMAT,
@@ -178,10 +178,6 @@ class DateTimeUtil:
             tzinfo=timezone.utc, hour=23, minute=59, second=59, microsecond=999999
         )
 
-    def _cap_to_today(self, dt: datetime, today: datetime) -> datetime:
-        """Return the earlier of the given datetime and today's datetime."""
-        return min(dt, today)
-
     def parse_date_to_utc_datetime(
         self, date_str: str, start_of_day: bool = True
     ) -> datetime | None:
@@ -209,58 +205,82 @@ class DateTimeUtil:
             return self._end_of_day(dt)
 
     def get_start_end_timestamps(
-        self, start_date_str: str | None, end_date_str: str | None
+        self,
+        start_date_str: str | None,
+        end_date_str: str | None,
+        zone: str | None = None,
     ) -> tuple[datetime, datetime]:
         """
-        Calculate UTC start and end datetime objects based on input date strings.
+        The first and last moment of a range of days, taken in a time zone.
 
-        - Both dates given: parse with day boundaries; cap end date to today if in future; error if end < start.
-        - Only start date: end = start + 1 month (capped to today); error if start in future.
+        - Both dates given: cap end date to today if in future; error if end < start.
+        - Only start date: end = start + 1 month (capped to today).
         - Only end date: start = end - 1 month; cap end to today if in future.
         - Neither given: last month until today.
+        - Error if the start date is later than today.
+
+        Days, today among them, are the zone's: the start is 00:00 on the
+        first day there and the end the last moment of the last day there.
+        The end is also cut at the end of today in UTC, after which nothing
+        has been recorded yet.
 
         Args:
             start_date_str: Start date string in "YYYY-MM-DD" format or None.
             end_date_str: End date string in "YYYY-MM-DD" format or None.
+            zone: IANA time zone name, such as "Asia/Shanghai"; None for UTC.
 
         Returns:
-            Tuple of (start_datetime_utc, end_datetime_utc).
+            Tuple of (start, end), both given in the zone.
 
         Raises:
-            ValueError: If end date is earlier than start date.
+            ValueError: An unknown zone, a malformed date, a start date later
+                than today, or an end date earlier than the start date.
         """
-        today_utc = datetime.now(timezone.utc)
-        max_end_dt_utc = self._end_of_day(today_utc)
+        tz = self._zone(zone)
+        now = datetime.now(timezone.utc)
+        today = now.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0)
+        start = self._local_day(start_date_str, tz)
+        end = self._local_day(end_date_str, tz)
 
-        if start_date_str:
-            start_dt_utc = self.parse_date_to_utc_datetime(
-                start_date_str, start_of_day=True
-            )
-            if start_dt_utc > max_end_dt_utc:
-                raise ValueError(
-                    f"Start date {start_date_str} cannot be later than today."
-                )
-        if end_date_str:
-            end_dt_utc = self.parse_date_to_utc_datetime(
-                end_date_str, start_of_day=False
-            )
-            end_dt_utc = self._cap_to_today(end_dt_utc, max_end_dt_utc)
+        if start is not None and start > today:
+            raise ValueError(f"Start date {start_date_str} cannot be later than today.")
+        if end is not None:
+            end = min(end, today)
 
-        if start_date_str and end_date_str:
-            if end_dt_utc < start_dt_utc:
+        if start is not None and end is not None:
+            if end < start:
                 raise ValueError(
                     f"End date {end_date_str} cannot be earlier than start date {start_date_str}."
                 )
-        elif start_date_str:
-            end_dt_utc = self._end_of_day(start_dt_utc + relativedelta(months=1))
-            end_dt_utc = self._cap_to_today(end_dt_utc, max_end_dt_utc)
-        elif end_date_str:
-            start_dt_utc = self._start_of_day(end_dt_utc + relativedelta(months=-1))
+        elif start is not None:
+            end = min(start + relativedelta(months=1), today)
+        elif end is not None:
+            start = end + relativedelta(months=-1)
         else:
-            end_dt_utc = max_end_dt_utc
-            start_dt_utc = self._start_of_day(today_utc + relativedelta(months=-1))
+            end = today
+            start = today + relativedelta(months=-1)
 
-        return start_dt_utc, end_dt_utc
+        last_moment = end.replace(hour=23, minute=59, second=59, microsecond=999999)
+        return start, min(last_moment, self._end_of_day(now)).astimezone(tz)
+
+    def _zone(self, zone: str | None) -> tzinfo:
+        """The time zone named, UTC for None."""
+        if not zone:
+            return timezone.utc
+        try:
+            return ZoneInfo(zone)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError(f"Unknown time zone: {zone}.")
+
+    def _local_day(self, date_str: str | None, tz: tzinfo) -> datetime | None:
+        """00:00 in a zone on a "YYYY-MM-DD" day; None for no date."""
+        if not date_str:
+            return None
+        try:
+            day = datetime.strptime(date_str, DATE_FORMAT_YMD)
+        except ValueError:
+            raise ValueError(f"Invalid date format: {date_str}. Expected YYYY-MM-DD.")
+        return day.replace(tzinfo=tz)
 
     def resolve_start_end_timestamps(self, start_date_str=None, end_date_str=None):
         """
