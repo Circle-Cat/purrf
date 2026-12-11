@@ -201,6 +201,23 @@ class JiraHistorySyncService:
                         break
         return finish_date
 
+    def _assignee(self, issue) -> dict | None:
+        """The assignee of an issue from search, or None if it has none.
+
+        Search gives no assignee when the assignee's account is deactivated,
+        so an issue without one is looked up through the issue API, which
+        still gives it. What the lookup finds is kept on the issue, so it is
+        looked up once.
+        """
+        fields = issue.raw.setdefault("fields", {})
+        if not fields.get("assignee"):
+            fields["assignee"] = (
+                self.jira_search_service.fetch_issue_by_issue_id(issue.raw.get("id"))
+                .raw.get("fields", {})
+                .get("assignee")
+            )
+        return fields["assignee"]
+
     def _queue_issues_in_redis_pipeline(self, issues: list, pipeline) -> int:
         """
         Prepare Redis commands to store a batch of Jira issues, including their details and index keys.
@@ -259,14 +276,7 @@ class JiraHistorySyncService:
                 )
                 continue
 
-            # Note: In some cases, e.g., if the user account is deactivated,
-            # the search API may return assignee=None even though it exists.
-            # We can get the correct assignee via the issue API.
-            ldap_info = fields.get(
-                "assignee"
-            ) or self.jira_search_service.fetch_issue_by_issue_id(issue_id).raw.get(
-                "fields", {}
-            ).get("assignee")
+            ldap_info = self._assignee(issue)
             if not ldap_info:
                 self.logger.warning(
                     "Skipping issue '%s': Assignee is None (possibly the account has been deactivated)",
@@ -410,9 +420,8 @@ class JiraHistorySyncService:
             for i, issue in enumerate(issues_batch):
                 issue_raw_data = issue.raw
                 issue_id = issue_raw_data.get("id")
-                fields = issue_raw_data.get("fields", {})
                 new_ldap = None
-                assignee_info = fields.get("assignee", {})
+                assignee_info = self._assignee(issue)
                 if assignee_info:
                     new_ldap = assignee_info.get("name")
 
