@@ -73,7 +73,14 @@ class GoogleChatProcessorService:
             else:
                 messages_list = data.get("messages")
                 if GoogleChatEventType.BATCH_CREATED == message_enum:
-                    ldaps_dict = self.google_service.list_directory_all_people_ldap()
+                    # The directory is keyed by user ID, senders are named
+                    # users/{id}.
+                    ldaps_dict = {
+                        f"users/{user_id}": ldap
+                        for user_id, ldap in (
+                            self.google_service.list_directory_all_people_ldap().items()
+                        )
+                    }
 
             self.google_chat_messages_utils.store_messages(
                 ldaps_dict, messages_list, message_enum
