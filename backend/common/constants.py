@@ -44,6 +44,8 @@ EXPIRATION_REMINDER_EVENT = "google.workspace.events.subscription.v1.expirationR
 # Constants for Redis keys
 CREATED_GOOGLE_CHAT_MESSAGES_INDEX_KEY = "google:chat:created:{sender_ldap}:{space_id}"
 DELETED_GOOGLE_CHAT_MESSAGES_INDEX_KEY = "google:chat:deleted:{sender_ldap}:{space_id}"
+# Marks a Google Chat message whose deletion arrived before it was stored.
+GOOGLE_CHAT_DELETED_EARLY_KEY = "google:chat:deleted_early:{name}"
 # The oldest window week the last chat weekly recount of a source wrote, as
 # YYYY-MM-DD.
 CHAT_WEEKLY_LAST_COUNTED_WEEK_KEY = "chat:weekly:{source}:last_counted_week"
