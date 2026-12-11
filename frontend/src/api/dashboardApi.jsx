@@ -1,5 +1,6 @@
 import request from "@/utils/request";
 import { API_ENDPOINTS } from "@/constants/ApiEndpoints";
+import { resolveViewerTimezone } from "@/utils/dateTime";
 
 /**
  * Sends a POST request to get a summary report.
@@ -15,9 +16,12 @@ export async function getSummary({
   includeTerminated,
   groups,
 }) {
+  // The dates come from the browser's local calendar, so they are taken in
+  // the browser's zone.
   const body = {
     startDate,
     endDate,
+    timeZone: resolveViewerTimezone(),
     includeTerminated,
     groups,
   };
@@ -41,5 +45,6 @@ export async function getMySummary({ startDate, endDate }) {
   return await request.post(API_ENDPOINTS.MY_INTERNAL_ACTIVITY_SUMMARY, {
     startDate,
     endDate,
+    timeZone: resolveViewerTimezone(),
   });
 }

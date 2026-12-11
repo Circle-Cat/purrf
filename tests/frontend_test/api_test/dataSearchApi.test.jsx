@@ -1,8 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   getTaskBrief,
   getTaskDetails,
   getGoogleCalendarEvents,
+  getGoogleCalendarHours,
   getGoogleChatMessagesCount,
   getMicrosoftChatMessagesCount,
   getCodeStats,
@@ -24,6 +25,14 @@ vi.mock("@/utils/request", () => ({
 describe("dataSearchApi", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The runner's zone is UTC; a browser east of it shows the zone is read.
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
+      timeZone: "Asia/Shanghai",
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   describe("getTaskBrief", () => {
@@ -41,7 +50,10 @@ describe("dataSearchApi", () => {
       await getTaskBrief(params);
 
       expect(request.post).toHaveBeenCalledTimes(1);
-      expect(request.post).toHaveBeenCalledWith("/tasks/brief", params);
+      expect(request.post).toHaveBeenCalledWith("/tasks/brief", {
+        ...params,
+        timeZone: "Asia/Shanghai",
+      });
     });
 
     it("should return the data from the response on success", async () => {
@@ -98,7 +110,10 @@ describe("dataSearchApi", () => {
       await getGoogleCalendarEvents(params);
 
       expect(request.post).toHaveBeenCalledTimes(1);
-      expect(request.post).toHaveBeenCalledWith("/calendar/events", params);
+      expect(request.post).toHaveBeenCalledWith("/calendar/events", {
+        ...params,
+        timeZone: "Asia/Shanghai",
+      });
     });
 
     it("should return the data from the response on success", async () => {
@@ -150,10 +165,10 @@ describe("dataSearchApi", () => {
       await getGoogleChatMessagesCount(mockGoogleParams);
 
       expect(request.post).toHaveBeenCalledTimes(1);
-      expect(request.post).toHaveBeenCalledWith(
-        "/google/chat/count",
-        mockGoogleParams,
-      );
+      expect(request.post).toHaveBeenCalledWith("/google/chat/count", {
+        ...mockGoogleParams,
+        timeZone: "Asia/Shanghai",
+      });
     });
 
     it("should return the data from the response on success", async () => {
@@ -198,10 +213,10 @@ describe("dataSearchApi", () => {
 
       expect(request.post).toHaveBeenCalledTimes(1);
 
-      expect(request.post).toHaveBeenCalledWith(
-        "/microsoft/chat/count",
-        mockMicrosoftParams,
-      );
+      expect(request.post).toHaveBeenCalledWith("/microsoft/chat/count", {
+        ...mockMicrosoftParams,
+        timeZone: "Asia/Shanghai",
+      });
     });
 
     it("should return the data from the response on success", async () => {
@@ -230,6 +245,25 @@ describe("dataSearchApi", () => {
     });
   });
 
+  describe("getGoogleCalendarHours", () => {
+    it("should send the dates in the browser's zone", async () => {
+      const params = {
+        startDate: "2024-03-01",
+        endDate: "2024-03-31",
+        calendarIds: ["calendar1"],
+        ldaps: ["userA"],
+      };
+      request.post.mockResolvedValue({ data: {} });
+
+      await getGoogleCalendarHours(params);
+
+      expect(request.post).toHaveBeenCalledWith("/calendar/hours", {
+        ...params,
+        timeZone: "Asia/Shanghai",
+      });
+    });
+  });
+
   describe("getCodeStats", () => {
     it("should call request.post with the correct URL and body", async () => {
       const input = {
@@ -244,10 +278,13 @@ describe("dataSearchApi", () => {
       await getCodeStats(input);
 
       expect(request.post).toHaveBeenCalledTimes(1);
-      expect(request.post).toHaveBeenCalledWith("/code/stats", input);
+      expect(request.post).toHaveBeenCalledWith("/code/stats", {
+        ...input,
+        timeZone: "Asia/Shanghai",
+      });
     });
 
-    it("should send only ldaps, dates and repos", async () => {
+    it("should send only ldaps, dates, the zone and repos", async () => {
       request.post.mockResolvedValue({ data: {} });
 
       await getCodeStats({
@@ -262,6 +299,7 @@ describe("dataSearchApi", () => {
         ldaps: ["alice"],
         startDate: "2024-05-01",
         endDate: "2024-05-31",
+        timeZone: "Asia/Shanghai",
         repos: undefined,
       });
     });
@@ -277,6 +315,7 @@ describe("dataSearchApi", () => {
         ldaps: undefined,
         startDate: undefined,
         endDate: undefined,
+        timeZone: "Asia/Shanghai",
         repos: undefined,
       });
     });

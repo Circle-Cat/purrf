@@ -1,4 +1,9 @@
 import request from "@/utils/request";
+import { resolveViewerTimezone } from "@/utils/dateTime";
+
+// The dates come from the browser's local calendar, so they are sent with the
+// browser's zone for the backend to take them in.
+const timeZone = () => resolveViewerTimezone();
 
 export async function getTaskBrief({
   startDate,
@@ -10,6 +15,7 @@ export async function getTaskBrief({
   const body = {
     startDate,
     endDate,
+    timeZone: timeZone(),
     projectIds,
     statusList,
     ldaps,
@@ -32,6 +38,7 @@ export async function getGoogleCalendarEvents({
   const body = {
     startDate,
     endDate,
+    timeZone: timeZone(),
     calendarIds,
     ldaps,
   };
@@ -53,6 +60,7 @@ export async function getGoogleCalendarHours({
   const body = {
     startDate,
     endDate,
+    timeZone: timeZone(),
     calendarIds,
     ldaps,
   };
@@ -68,6 +76,7 @@ export async function getGoogleChatMessagesCount({
   const body = {
     startDate,
     endDate,
+    timeZone: timeZone(),
     spaceIds,
     ldaps,
   };
@@ -83,6 +92,7 @@ export async function getMicrosoftChatMessagesCount({
     ldaps,
     startDate,
     endDate,
+    timeZone: timeZone(),
   };
   return await request.post(`/microsoft/chat/count`, body);
 }
@@ -100,7 +110,7 @@ export async function getMicrosoftChatMessagesCount({
  *   merged, loc_merged, reviewed, closed and under_review.
  */
 export async function getCodeStats({ ldaps, startDate, endDate, repos }) {
-  const body = { ldaps, startDate, endDate, repos };
+  const body = { ldaps, startDate, endDate, timeZone: timeZone(), repos };
   return await request.post("/code/stats", body);
 }
 
