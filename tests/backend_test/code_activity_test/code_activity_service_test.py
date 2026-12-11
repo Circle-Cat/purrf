@@ -133,7 +133,7 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
             (date(2026, 11, 2), date(2026, 11, 29)),
         )
         self.date_time_util.get_start_end_timestamps.assert_called_once_with(
-            "2026-11-04", "2026-11-28"
+            "2026-11-04", "2026-11-28", None
         )
 
     def test_covered_days_of_whole_weeks_are_the_range_itself(self):

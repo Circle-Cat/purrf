@@ -151,7 +151,11 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.microsoft_chat_analytics_service.count_microsoft_chat_messages_in_date_range.assert_awaited_once_with(
-            self.mock_session, ldap_list=["a"], start_date="2023-01-01", end_date=None
+            self.mock_session,
+            ldap_list=["a"],
+            start_date="2023-01-01",
+            end_date=None,
+            zone=None,
         )
 
     def test_all_microsoft_chat_topics(self):
@@ -190,6 +194,25 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         self.assertIs(
             self.task_analytics_service.get_issues_summary.await_args.args[0],
             self.mock_session,
+        )
+
+    def test_get_task_brief_passes_the_time_zone(self):
+        self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
+        payload = {
+            "statusList": ["done"],
+            "startDate": "2023-01-01",
+            "timeZone": "Asia/Shanghai",
+        }
+        response = self.client.post(
+            TASK_BRIEF_ENDPOINT,
+            json=payload,
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(
+            self.task_analytics_service.get_issues_summary.await_args.kwargs["zone"],
+            "Asia/Shanghai",
         )
 
     def test_get_task_detail_batch(self):
@@ -344,6 +367,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             sender_ldaps=None,
             start_date=None,
             end_date=None,
+            zone=None,
         )
 
     def test_get_chat_spaces_route(self):
@@ -429,6 +453,25 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         self.summary_service.get_my_summary.assert_awaited_once()
         self.assertIs(
             self.summary_service.get_my_summary.await_args.args[0], self.mock_session
+        )
+
+    def test_get_my_summary_passes_the_time_zone(self):
+        self._set_auth([Permission.DASHBOARD_ACTIVITY_SUMMARY_READ])
+        self.launchdarkly_service.is_view_personal_summary_enabled.return_value = True
+        self.summary_service.get_my_summary = AsyncMock(
+            return_value=ActivitySummaryDto(ldap="test")
+        )
+
+        response = self.client.post(
+            f"{MY_SUMMARY_ENDPOINT}?sub=test&primary_email=test@u.circlecat.org",
+            json={"startDate": "2025-01-01", "timeZone": "Asia/Shanghai"},
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(
+            self.summary_service.get_my_summary.await_args.kwargs["zone"],
+            "Asia/Shanghai",
         )
 
     def test_get_my_summary_when_ld_flag_disabled(self):
