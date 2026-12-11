@@ -49,6 +49,8 @@ GOOGLE_CALENDAR_LIST_INDEX_KEY = "calendarlist"
 GOOGLE_CALENDAR_EVENT_DETAIL_KEY = "event:{event_id}"
 GOOGLE_EVENT_ATTENDANCE_KEY = "event:{event_id}:user:{ldap}:attendance"
 GOOGLE_CALENDAR_USER_EVENTS_KEY = "calendar:{calendar_id}:user:{ldap}:events"
+# The last day the daily calendar pull has pulled, as YYYY-MM-DD.
+GOOGLE_CALENDAR_LAST_PULLED_DAY_KEY = "google:calendar:sync:last_pulled_day"
 
 MICROSOFT_SUBSCRIPTION_CLIENT_STATE_SECRET_KEY = (
     "microsoft:client_state:{subscription_id}"

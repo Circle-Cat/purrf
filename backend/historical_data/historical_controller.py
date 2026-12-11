@@ -324,6 +324,11 @@ class HistoricalController:
         """
         Endpoint to trigger fetching and caching Google Calendar history.
 
+        With no dates, as the daily CronJob calls it, it pulls from the day
+        after the last such pull up to today, so a missed day is caught up,
+        and records how far it got once the pull and recount succeed. A pull
+        with dates pulls those and records nothing.
+
         Note:
             Due to Google Admin Reports API limitations, this endpoint only
             supports synchronizing data within the last 180 days.
@@ -334,9 +339,13 @@ class HistoricalController:
             backfill has just stored before the backfill counts it; what the
             backfill would have added to those weeks is then lost.
         """
-        time_min, time_max = self.date_time_utils.resolve_start_end_timestamps(
-            request_body.start_date, request_body.end_date
-        )
+        daily = not (request_body.start_date or request_body.end_date)
+        if daily:
+            time_min, time_max = self.google_calendar_sync_service.daily_range()
+        else:
+            time_min, time_max = self.date_time_utils.resolve_start_end_timestamps(
+                request_body.start_date, request_body.end_date
+            )
 
         with self._clearing_activity_cache():
             await asyncio.to_thread(
@@ -345,6 +354,8 @@ class HistoricalController:
                 time_max,
             )
             weekly = await self._recount_meeting_weeks()
+        if daily:
+            self.google_calendar_sync_service.record_daily_pull(time_max)
 
         return api_response(
             success=True,
