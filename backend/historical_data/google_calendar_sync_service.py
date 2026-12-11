@@ -13,6 +13,7 @@ from backend.common.constants import (
     GOOGLE_EVENT_ATTENDANCE_KEY,
     GOOGLE_CALENDAR_USER_EVENTS_KEY,
 )
+from backend.utils.date_time_util import to_rfc3339_utc
 from backend.dto.calendar_dto import CalendarDTO, AttendanceDTO, CalendarEventDTO
 
 # Google Reports API rate limits:
@@ -678,8 +679,8 @@ class GoogleCalendarSyncService:
                 if not att.ldap:
                     continue
                 record_str = json.dumps({
-                    "join_time": att.join_time.isoformat().replace("+00:00", "Z"),
-                    "leave_time": att.leave_time.isoformat().replace("+00:00", "Z"),
+                    "join_time": to_rfc3339_utc(att.join_time),
+                    "leave_time": to_rfc3339_utc(att.leave_time),
                 })
                 pipeline.sadd(
                     GOOGLE_EVENT_ATTENDANCE_KEY.format(event_id=eid, ldap=att.ldap),
@@ -751,7 +752,7 @@ class GoogleCalendarSyncService:
         if last:
             after_last = day_start(date.fromisoformat(last) + timedelta(days=1))
             start = max(min(start, after_last), end - REPORTS_RETENTION)
-        return _rfc3339(start), _rfc3339(end)
+        return to_rfc3339_utc(start), to_rfc3339_utc(end)
 
     def record_daily_pull(self, time_max: str) -> None:
         """Record that a daily pull ending at ``time_max`` (00:00 UTC) has
@@ -764,9 +765,4 @@ class GoogleCalendarSyncService:
         past now, and never before ``time_max``."""
         end = datetime.fromisoformat(time_max)
         grace_end = min(end + LEAVE_GRACE, self.now())
-        return _rfc3339(max(end, grace_end))
-
-
-def _rfc3339(moment: datetime) -> str:
-    """A UTC datetime as the RFC3339 string the Google APIs take."""
-    return moment.isoformat().replace("+00:00", "Z")
+        return to_rfc3339_utc(max(end, grace_end))
