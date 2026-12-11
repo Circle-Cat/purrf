@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { getSummary } from "@/api/dashboardApi";
 import request from "@/utils/request";
 import { getMySummary } from "@/api/dashboardApi";
@@ -15,6 +15,14 @@ vi.mock("@/utils/request", () => ({
 describe("dashboardApi", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The runner's zone is UTC; a browser east of it shows the zone is read.
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
+      timeZone: "Asia/Shanghai",
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   describe("getSummary", () => {
@@ -34,6 +42,7 @@ describe("dashboardApi", () => {
       expect(request.post).toHaveBeenCalledWith("/summary", {
         startDate: params.startDate,
         endDate: params.endDate,
+        timeZone: "Asia/Shanghai",
         includeTerminated: params.includeTerminated,
         groups: params.groups,
       });
@@ -88,6 +97,7 @@ describe("dashboardApi", () => {
         {
           startDate: params.startDate,
           endDate: params.endDate,
+          timeZone: "Asia/Shanghai",
         },
       );
     });
