@@ -13,6 +13,7 @@ py_library(
         "google_calendar_sync_service.py",
     ],
     deps = [
+        "//backend/common:activity_window",
         "//backend/common:constants",
         "//backend/dto",
     ],

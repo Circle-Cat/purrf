@@ -52,6 +52,10 @@ class TestHistoricalController(unittest.TestCase):
         self.mock_ms_chat_service = AsyncMock()
         self.mock_jira_service = MagicMock()
         self.mock_google_calendar_service = MagicMock()
+        self.mock_google_calendar_service.daily_range.return_value = (
+            "2026-12-08T00:00:00Z",
+            "2026-12-09T00:00:00Z",
+        )
         self.mock_datetime_utils = MagicMock()
         self.mock_gerrit_service = MagicMock()
         self.mock_google_chat_service = MagicMock()
@@ -294,8 +298,8 @@ class TestHistoricalController(unittest.TestCase):
 
     def test_pull_calendar_history_recounts_the_weeks(self):
         self._set_authenticated_user()
-        self.mock_datetime_utils.resolve_start_end_timestamps.return_value = (
-            "2026-06-13T00:00:00Z",
+        self.mock_google_calendar_service.daily_range.return_value = (
+            "2026-12-08T00:00:00Z",
             "2026-12-09T00:00:00Z",
         )
         order = []
@@ -305,13 +309,16 @@ class TestHistoricalController(unittest.TestCase):
         self.mock_meeting_weekly_counter.recount.side_effect = (
             lambda session: order.append("recount") or self.meeting_report
         )
+        self.mock_google_calendar_service.record_daily_pull.side_effect = (
+            lambda *_: order.append("record")
+        )
 
         response = self.client.post(
             GOOGLE_CALENDAR_PULL_HISTORY_ENDPOINT, json={}, headers=self.headers
         )
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.assertEqual(order, ["pull", "recount"])
+        self.assertEqual(order, ["pull", "recount", "record"])
         self.mock_meeting_weekly_counter.recount.assert_awaited_once_with(
             self.mock_session
         )
@@ -319,8 +326,8 @@ class TestHistoricalController(unittest.TestCase):
 
     def test_failed_calendar_pull_does_not_recount(self):
         self._set_authenticated_user()
-        self.mock_datetime_utils.resolve_start_end_timestamps.return_value = (
-            "2026-06-13T00:00:00Z",
+        self.mock_google_calendar_service.daily_range.return_value = (
+            "2026-12-08T00:00:00Z",
             "2026-12-09T00:00:00Z",
         )
         self.mock_google_calendar_service.pull_calendar_history.side_effect = (
@@ -333,6 +340,44 @@ class TestHistoricalController(unittest.TestCase):
             )
 
         self.mock_meeting_weekly_counter.recount.assert_not_awaited()
+        self.mock_google_calendar_service.record_daily_pull.assert_not_called()
+
+    def test_daily_calendar_pull_reads_the_range_the_service_gives(self):
+        self._set_authenticated_user()
+        self.mock_google_calendar_service.daily_range.return_value = (
+            "2026-12-08T00:00:00Z",
+            "2026-12-11T00:00:00Z",
+        )
+
+        response = self.client.post(
+            GOOGLE_CALENDAR_PULL_HISTORY_ENDPOINT, json={}, headers=self.headers
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.mock_google_calendar_service.pull_calendar_history.assert_called_once_with(
+            "2026-12-08T00:00:00Z", "2026-12-11T00:00:00Z"
+        )
+        self.mock_google_calendar_service.record_daily_pull.assert_called_once_with(
+            "2026-12-11T00:00:00Z"
+        )
+        self.mock_datetime_utils.resolve_start_end_timestamps.assert_not_called()
+
+    def test_calendar_pull_with_dates_records_nothing(self):
+        self._set_authenticated_user()
+        self.mock_datetime_utils.resolve_start_end_timestamps.return_value = (
+            "2026-06-13T00:00:00Z",
+            "2026-12-09T00:00:00Z",
+        )
+
+        response = self.client.post(
+            GOOGLE_CALENDAR_PULL_HISTORY_ENDPOINT,
+            json={"start_date": "2026-06-13", "end_date": "2026-12-08"},
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.mock_google_calendar_service.daily_range.assert_not_called()
+        self.mock_google_calendar_service.record_daily_pull.assert_not_called()
 
     def test_backfill_gerrit_changes_with_list_body(self):
         """Test Gerrit backfill endpoint with list parameter in request body."""

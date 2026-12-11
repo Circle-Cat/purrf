@@ -3,9 +3,11 @@ import re
 import uuid
 import time
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
+from backend.common.activity_window import day_start
 from backend.common.constants import (
+    GOOGLE_CALENDAR_LAST_PULLED_DAY_KEY,
     GOOGLE_CALENDAR_LIST_INDEX_KEY,
     GOOGLE_CALENDAR_EVENT_DETAIL_KEY,
     GOOGLE_EVENT_ATTENDANCE_KEY,
@@ -27,6 +29,9 @@ MATCH_WINDOW_SECONDS = 7200
 # The next day's pull no longer lists that meeting, so attendance is read
 # this long past the range, still matched only to the meetings it lists.
 LEAVE_GRACE = timedelta(hours=12)
+# How long the Reports API keeps Meet audit logs; attendance older than this
+# cannot be pulled.
+REPORTS_RETENTION = timedelta(days=180)
 
 
 class GoogleCalendarSyncService:
@@ -731,9 +736,37 @@ class GoogleCalendarSyncService:
             events_dict, time_min, self._attendance_end(time_max)
         )
 
+    def daily_range(self) -> tuple[str, str]:
+        """The daily pull's range, as (time_min, time_max) RFC3339 strings.
+
+        It runs from the day after the last daily pull up to 00:00 UTC today,
+        so a day a failed run missed is pulled by the next. It covers at least
+        yesterday, so a second run on a day pulls yesterday again, and starts
+        no earlier than the Reports API keeps attendance. Without a record of
+        a pull, it is yesterday.
+        """
+        end = day_start(self.now().date())
+        start = end - timedelta(days=1)
+        last = self.redis_client.get(GOOGLE_CALENDAR_LAST_PULLED_DAY_KEY)
+        if last:
+            after_last = day_start(date.fromisoformat(last) + timedelta(days=1))
+            start = max(min(start, after_last), end - REPORTS_RETENTION)
+        return _rfc3339(start), _rfc3339(end)
+
+    def record_daily_pull(self, time_max: str) -> None:
+        """Record that a daily pull ending at ``time_max`` (00:00 UTC) has
+        pulled every day before it."""
+        last_day = (datetime.fromisoformat(time_max) - timedelta(days=1)).date()
+        self.redis_client.set(GOOGLE_CALENDAR_LAST_PULLED_DAY_KEY, last_day.isoformat())
+
     def _attendance_end(self, time_max: str) -> str:
         """End of the attendance read: LEAVE_GRACE past ``time_max``, but not
         past now, and never before ``time_max``."""
         end = datetime.fromisoformat(time_max)
         grace_end = min(end + LEAVE_GRACE, self.now())
-        return max(end, grace_end).isoformat().replace("+00:00", "Z")
+        return _rfc3339(max(end, grace_end))
+
+
+def _rfc3339(moment: datetime) -> str:
+    """A UTC datetime as the RFC3339 string the Google APIs take."""
+    return moment.isoformat().replace("+00:00", "Z")
