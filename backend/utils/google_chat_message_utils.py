@@ -1,11 +1,17 @@
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from backend.common.constants import (
     GoogleChatEventType,
     CREATED_GOOGLE_CHAT_MESSAGES_INDEX_KEY,
     DELETED_GOOGLE_CHAT_MESSAGES_INDEX_KEY,
+    GOOGLE_CHAT_DELETED_EARLY_KEY,
 )
+
+# How long a deletion that arrived before its message is remembered: as long
+# as Pub/Sub keeps an undelivered message, after which its created event
+# cannot arrive.
+DELETED_EARLY_TTL = timedelta(days=7)
 
 
 @dataclass
@@ -180,6 +186,12 @@ class GoogleChatMessagesUtils:
                         message_info.get("name", ""),
                     )
                     continue
+                if self._is_deleted(message_info.get("name")):
+                    self.logger.info(
+                        "Skip created event of a deleted Google Chat message: %s",
+                        message_info.get("name"),
+                    )
+                    continue
                 self._handle_created_message(pipeline, message_info, sender_ldap)
         elif message_type in (
             GoogleChatEventType.UPDATED,
@@ -213,6 +225,22 @@ class GoogleChatMessagesUtils:
             raise RuntimeError(
                 "Redis pipeline failed for sync Google Chat real time messages"
             ) from e
+
+    def _is_deleted(self, name: str | None) -> bool:
+        """Whether a message was deleted before this created event of it was
+        handled: its stored record is marked deleted, or its deletion arrived
+        before it was stored. Events can arrive late, out of order or twice."""
+        if not name:
+            return False
+        raw, deleted_early = self.redis_client.mget([
+            name,
+            GOOGLE_CHAT_DELETED_EARLY_KEY.format(name=name),
+        ])
+        if deleted_early:
+            return True
+        if isinstance(raw, (bytes, bytearray)):
+            raw = raw.decode("utf-8")
+        return bool(raw) and bool(json.loads(raw).get("is_deleted"))
 
     def _handle_created_message(
         self, pipeline, message: dict, sender_ldap: str
@@ -444,9 +472,16 @@ class GoogleChatMessagesUtils:
 
         saved = self._get_json_from_redis(name)
         if not saved:
+            # Its created event may still arrive; remember the deletion so it
+            # is not stored then.
+            pipeline.set(
+                GOOGLE_CHAT_DELETED_EARLY_KEY.format(name=name),
+                "1",
+                ex=DELETED_EARLY_TTL,
+            )
             self.logger.warning(
-                "Attempted to delete non-existent message: %s. "
-                "This might indicate an external account message or data inconsistency. Skipping deleted.",
+                "Deleted message not stored yet: %s. It is an external "
+                "account's, or its created event has not arrived; marked deleted.",
                 name,
             )
             return
