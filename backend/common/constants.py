@@ -310,6 +310,8 @@ JIRA_ISSUE_DETAILS_KEY = "jira:issue:{issue_id}"
 JIRA_LDAP_PROJECT_STATUS_INDEX_KEY = (
     "jira:ldap:{ldap}:project:{project_id}:status:{status}"
 )
+# When the last scheduled incremental update began, ISO 8601 UTC.
+JIRA_LAST_UPDATE_KEY = "jira:sync:last_update"
 
 # Where people open a Jira issue. The backend reaches Jira at JIRA_SERVER, a
 # tailnet address browsers cannot use.

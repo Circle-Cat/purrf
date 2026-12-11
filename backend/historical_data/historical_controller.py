@@ -229,21 +229,32 @@ class HistoricalController:
     async def update_jira_issues(self, hours: int = Query(None)):
         """
         Incrementally update Jira issues in Redis.
-        Query parameter: hours (int)
+
+        Query parameter: hours (int), how far back to read. Without it, as the
+        daily CronJob calls it, the update reads back to where the last such
+        update began, with an overlap, and records when this one began once
+        the update and recount succeed. An update with hours records nothing.
         """
-        if hours is None or hours <= 0:
+        if hours is not None and hours <= 0:
             return api_response(
                 success=False,
-                message="Missing or invalid 'hours' query parameter.",
+                message="Invalid 'hours' query parameter.",
                 data={},
                 status_code=HTTPStatus.BAD_REQUEST,
             )
+
+        scheduled = hours is None
+        if scheduled:
+            started = self.jira_history_sync_service.now()
+            hours = self.jira_history_sync_service.hours_to_update()
 
         with self._clearing_activity_cache():
             result = await asyncio.to_thread(
                 self.jira_history_sync_service.process_update_jira_issues, hours
             )
             weekly = await self._recount_jira_weeks()
+        if scheduled:
+            self.jira_history_sync_service.record_update(started)
         return api_response(
             success=True,
             message=f"Incremental Jira issues updated successfully for for the past {hours} hour(s).",

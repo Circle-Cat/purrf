@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime, timezone
 import os
 import unittest
 from contextlib import asynccontextmanager
@@ -270,13 +271,64 @@ class TestHistoricalController(unittest.TestCase):
         self.mock_jira_weekly_counter.recount.assert_not_awaited()
 
     def test_update_jira_issues_invalid_param(self):
-        """Test Jira update endpoint with missing or invalid parameter (should return 400)."""
+        """Test Jira update endpoint with an invalid parameter (should return 400)."""
         self._set_authenticated_user()
 
-        response = self.client.post(JIRA_UPDATE_ISSUES_ENDPOINT, headers=self.headers)
+        response = self.client.post(
+            f"{JIRA_UPDATE_ISSUES_ENDPOINT}?hours=0", headers=self.headers
+        )
 
         # Should pass auth check and return 400 from business logic
         self.assertEqual(response.status_code, HTTPStatus.BAD_REQUEST)
+        self.mock_jira_service.record_update.assert_not_called()
+
+    def test_scheduled_jira_update_reads_back_to_the_last_one(self):
+        """Without hours, the update reads what the service says and records
+        when it began once the update and recount succeed."""
+        self._set_authenticated_user()
+        started = datetime(2026, 12, 11, 10, 40, tzinfo=timezone.utc)
+        self.mock_jira_service.now.return_value = started
+        self.mock_jira_service.hours_to_update.return_value = 50
+        order = []
+        self.mock_jira_service.process_update_jira_issues.side_effect = (
+            lambda hours: order.append("update") or []
+        )
+        self.mock_jira_weekly_counter.recount.side_effect = (
+            lambda session: order.append("recount") or self.weekly_report
+        )
+        self.mock_jira_service.record_update.side_effect = lambda _: order.append(
+            "record"
+        )
+
+        response = self.client.post(JIRA_UPDATE_ISSUES_ENDPOINT, headers=self.headers)
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.mock_jira_service.process_update_jira_issues.assert_called_once_with(50)
+        self.assertEqual(order, ["update", "recount", "record"])
+        self.mock_jira_service.record_update.assert_called_once_with(started)
+
+    def test_jira_update_with_hours_records_nothing(self):
+        self._set_authenticated_user()
+
+        response = self.client.post(
+            f"{JIRA_UPDATE_ISSUES_ENDPOINT}?hours=5", headers=self.headers
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.mock_jira_service.hours_to_update.assert_not_called()
+        self.mock_jira_service.record_update.assert_not_called()
+
+    def test_failed_scheduled_jira_update_records_nothing(self):
+        self._set_authenticated_user()
+        self.mock_jira_service.hours_to_update.return_value = 26
+        self.mock_jira_service.process_update_jira_issues.side_effect = RuntimeError(
+            "Jira unreachable"
+        )
+
+        with self.assertRaises(RuntimeError):
+            self.client.post(JIRA_UPDATE_ISSUES_ENDPOINT, headers=self.headers)
+
+        self.mock_jira_service.record_update.assert_not_called()
 
     def test_pull_calendar_history_with_body(self):
         """Test Google Calendar pull history endpoint with JSON body."""
@@ -662,7 +714,9 @@ class TestHistoricalController(unittest.TestCase):
     def test_rejected_sync_request_leaves_the_activity_query_cache_alone(self):
         self._set_authenticated_user()
 
-        response = self.client.post(JIRA_UPDATE_ISSUES_ENDPOINT, headers=self.headers)
+        response = self.client.post(
+            f"{JIRA_UPDATE_ISSUES_ENDPOINT}?hours=0", headers=self.headers
+        )
 
         self.assertEqual(response.status_code, HTTPStatus.BAD_REQUEST)
         self.mock_activity_query_cache.clear.assert_not_called()
