@@ -427,18 +427,35 @@ class GoogleCalendarSyncService:
             code_to_event_ids.setdefault(dto.meeting_code, []).append(eid)
 
         results: dict[str, list[AttendanceDTO]] = {eid: [] for eid in events.keys()}
-        meeting_codes = list(code_to_event_ids.keys())
+        requests: list[tuple] = []
+
+        def _enqueue_page(code: str, page_token: str | None = None):
+            """Enqueue a single Meet call_ended activities.list request."""
+            req = self.google_reports_client.activities().list(
+                userKey="all",
+                applicationName="meet",
+                eventName="call_ended",
+                filters=f"meeting_code=={code}",
+                startTime=time_min,
+                endTime=time_max,
+                maxResults=1000,
+                pageToken=page_token,
+            )
+            requests.append((req, code))
+
+        for code in code_to_event_ids:
+            _enqueue_page(code)
 
         def _callback(request_id, response, exception):
             """Batch callback for processing Meet audit log responses."""
+            code = request_id.split(":", 1)[0]
             if exception:
                 self.logger.warning(
                     "[GoogleCalendarSyncService] audit API error for meeting_code=%s: %s",
-                    request_id,
+                    code,
                     exception,
                 )
                 return
-            code = request_id
 
             target_ids = code_to_event_ids.get(code, [])
             if exception or not target_ids:
@@ -489,23 +506,20 @@ class GoogleCalendarSyncService:
                             )
                         )
 
-        # Call Google Admin Reports API in batches
-        for i in range(0, len(meeting_codes), BATCH_SIZE):
-            chunk = meeting_codes[i : i + BATCH_SIZE]
+            next_token = response.get("nextPageToken")
+            if next_token:
+                _enqueue_page(code, next_token)
+
+        # Call Google Admin Reports API in batches until every page is read
+        while requests:
+            current_batch = [
+                requests.pop(0) for _ in range(min(BATCH_SIZE, len(requests)))
+            ]
             batch = self.google_reports_client.new_batch_http_request(
                 callback=_callback
             )
-            for code in chunk:
-                req = self.google_reports_client.activities().list(
-                    userKey="all",
-                    applicationName="meet",
-                    eventName="call_ended",
-                    filters=f"meeting_code=={code}",
-                    startTime=time_min,
-                    endTime=time_max,
-                    maxResults=1000,
-                )
-                batch.add(req, request_id=code)
+            for req_obj, code in current_batch:
+                batch.add(req_obj, request_id=f"{code}:{uuid.uuid4()}")
             self.retry_utils.get_retry_on_transient(batch.execute)
             time.sleep(SLEEP_BETWEEN_BATCHES)
 
