@@ -13,7 +13,12 @@ from backend.internal_activity_service.pipeline_results import (
 import json
 from datetime import datetime, timedelta, timezone
 
-from backend.common.activity_window import day_end, day_start, split_at_window
+from backend.common.activity_window import (
+    day_end,
+    day_start,
+    split_at_window,
+    window_start,
+)
 
 
 class GoogleCalendarAnalyticsService:
@@ -254,6 +259,36 @@ class GoogleCalendarAnalyticsService:
             lambda: self._get_all_events_from_calendars(
                 calendar_ids, ldaps, start_date, end_date
             ),
+        )
+
+    def list_window_events(
+        self,
+        calendar_ids: list[str],
+        ldaps: list[str] | None,
+        start_date: datetime,
+        end_date: datetime,
+    ) -> dict[str, list[dict[str, any]]]:
+        """The events to list for a range: those inside the activity window.
+
+        Events before the window (see ``backend.common.activity_window``) are
+        kept only as weekly totals once the weekly recount trims them, so a
+        range starting earlier is listed from the window's first day, the
+        same whether or not the trim has run yet. A range wholly before the
+        window lists none.
+
+        Args:
+            calendar_ids (list[str]): Calendars to list, in order.
+            ldaps (list[str] | None): Whose events; None or empty for every
+                active intern and employee.
+            start_date (datetime): Start of the range asked for, UTC.
+            end_date (datetime): End of the range asked for, UTC.
+
+        Returns:
+            dict[str, list[dict]]: As get_all_events_from_calendars.
+        """
+        start_date = max(start_date, day_start(window_start(self.today())))
+        return self.get_all_events_from_calendars(
+            calendar_ids, ldaps, start_date, end_date
         )
 
     def _get_all_events_from_calendars(

@@ -243,7 +243,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.google_calendar_analytics_service.get_all_events_from_calendars.assert_called_once()
+        self.google_calendar_analytics_service.list_window_events.assert_called_once()
 
     def test_get_all_events_api_without_ldaps(self):
         """Test GOOGLE_CALENDAR_EVENTS_ENDPOINT (POST) without ldaps."""
@@ -262,7 +262,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.google_calendar_analytics_service.get_all_events_from_calendars.assert_called_once_with(
+        self.google_calendar_analytics_service.list_window_events.assert_called_once_with(
             ["cal1"],
             [],
             None,

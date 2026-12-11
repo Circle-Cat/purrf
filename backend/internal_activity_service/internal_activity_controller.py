@@ -338,13 +338,11 @@ class InternalActivityController:
 
         ldaps = body.ldaps or []
 
-        calendar_data = (
-            self.google_calendar_analytics_service.get_all_events_from_calendars(
-                body.calendarIds,
-                ldaps,
-                start_dt,
-                end_dt,
-            )
+        calendar_data = self.google_calendar_analytics_service.list_window_events(
+            body.calendarIds,
+            ldaps,
+            start_dt,
+            end_dt,
         )
         return api_response(
             success=True,
