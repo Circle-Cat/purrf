@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from itertools import product
 from collections import defaultdict
 
-from backend.common.activity_window import split_at_window
+from backend.common.activity_window import ActivityRange, split_moments
 from backend.common.linear_client import (
     NO_PROJECT,
     STARTED_STATES,
@@ -156,6 +156,7 @@ class TaskAnalyticsService:
         project_ids: list[str] | None,
         start_date: str | None,
         end_date: str | None,
+        zone: str | None = None,
     ) -> dict[str, any]:
         """
         Retrieve a summary of Jira issues grouped by status for given users (ldaps) and projects
@@ -191,6 +192,10 @@ class TaskAnalyticsService:
                 If None, a default range is used.
             end_date : str | None
                 End date of the range. If None, a default range is used.
+            zone : str | None
+                Time zone the days are taken in, such as "Asia/Shanghai";
+                None for UTC. Jira keeps the day an issue was finished, UTC,
+                which counts as 00:00 UTC that day.
 
         Returns:
             dict[str, any]
@@ -228,9 +233,9 @@ class TaskAnalyticsService:
         }
         """
         start_dt, end_dt = self.date_time_util.get_start_end_timestamps(
-            start_date, end_date
+            start_date, end_date, zone
         )
-        split = split_at_window(start_dt.date(), end_dt.date(), self.today())
+        split = split_moments(start_dt, end_dt, self.today())
         covered, recent = split.covered, split.recent
         status_list = status_list or [
             TaskStatus.DONE,
@@ -269,7 +274,7 @@ class TaskAnalyticsService:
             ),
             redis_days.end,
             lambda: self._get_issues_summary(
-                redis_statuses, ldaps, project_ids, redis_days.start, redis_days.end
+                redis_statuses, ldaps, project_ids, redis_days
             ),
         )
         summary["time_range"] = {
@@ -329,12 +334,16 @@ class TaskAnalyticsService:
         status_list: list[TaskStatus],
         ldaps: list[str],
         project_ids: list[str],
-        start_dt: datetime,
-        end_dt: datetime,
+        days: ActivityRange,
     ) -> dict[str, any]:
-        """Uncached Redis read for get_issues_summary, over resolved arguments."""
-        start_score = self.date_time_util.format_datetime_to_int(start_dt)
-        end_score = self.date_time_util.format_datetime_to_int(end_dt)
+        """Uncached Redis read for get_issues_summary, over resolved arguments.
+
+        Finished issues are kept by the UTC day they were finished, so they
+        are read for the range's days.
+        """
+        start_dt, end_dt = days.start, days.end
+        start_score = self.date_time_util.format_datetime_to_int(days.first_day)
+        end_score = self.date_time_util.format_datetime_to_int(days.last_day)
 
         self.logger.info(
             "Get jira issues summary with status_list=%s, ldaps=%s, project_ids=%s, start_dt=%s, end_dt=%s",

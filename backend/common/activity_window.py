@@ -8,6 +8,11 @@ whose records cannot count the window's days may read them as whole weeks
 too (code does, when its GitHub event sets are stale). Weeks run
 from Monday 00:00 UTC, and the window starts on a Monday too: this week and
 the 11 before it.
+
+A range is asked for as two moments, the first and last of its days in the
+asker's time zone (see ``split_moments``). Records kept with the moment they
+happened are counted between those moments; records kept by UTC day, and the
+weekly totals, count as happening at 00:00 UTC on their day.
 """
 
 from dataclasses import dataclass
@@ -59,21 +64,31 @@ class ActivityRange:
         last_day: Last day counted.
         exact: True when counted to the day, from event records; False when
             any of it is read as whole weeks, ``first_day`` then a Monday.
+        opens: The first moment counted, when not 00:00 UTC on the first day.
+        closes: The last moment counted, when not the last of the last day.
+
+    ``first_day`` and ``last_day`` are the UTC days whose 00:00 falls between
+    ``start`` and ``end``, the days read from records kept by day. Days read
+    as whole weeks have no moments of their own.
     """
 
     first_day: date
     last_day: date
     exact: bool
+    opens: datetime | None = None
+    closes: datetime | None = None
 
     @property
     def start(self) -> datetime:
-        """00:00 UTC on the first day."""
-        return day_start(self.first_day)
+        """The first moment counted: 00:00 UTC on the first day unless opened
+        earlier."""
+        return self.opens or day_start(self.first_day)
 
     @property
     def end(self) -> datetime:
-        """The last moment of the last day, UTC."""
-        return day_end(self.last_day)
+        """The last moment counted: the end of the last day, UTC, unless
+        closed earlier."""
+        return self.closes or day_end(self.last_day)
 
     @property
     def first_week(self) -> date:
@@ -145,4 +160,45 @@ def split_at_window(first_day: date, last_day: date, today: date) -> SplitRange:
         covered=ActivityRange(week_monday(first_day), last_day, exact=False),
         weeks=(week_monday(first_day), cutoff - timedelta(weeks=1)),
         recent=ActivityRange(cutoff, last_day, exact=True),
+    )
+
+
+def split_moments(start: datetime, end: datetime, today: date) -> SplitRange:
+    """Split the moments asked for into the weeks before the window and the
+    time inside it.
+
+    A day or week kept as a total counts when 00:00 UTC on it falls between
+    the moments, so the days are those from the first such midnight to the
+    UTC day ``end`` falls on, split as ``split_at_window`` splits them. Time
+    inside the window keeps the moments asked for, with ``start`` brought up
+    to the window's first moment, before which records are trimmed.
+
+    Args:
+        start: First moment asked for, in any zone.
+        end: Last moment asked for, in any zone.
+        today: Today's UTC date.
+
+    Returns:
+        SplitRange: As ``split_at_window`` gives it for those days, its
+        ranges inside the window opening and closing at the moments. The
+        days are empty, the first after the last, when no midnight falls
+        between the moments.
+    """
+    first_day = start.astimezone(timezone.utc).date()
+    if day_start(first_day) < start:
+        first_day += timedelta(days=1)
+    last_day = end.astimezone(timezone.utc).date()
+    split = split_at_window(first_day, last_day, today)
+    opens = max(start, day_start(window_start(today)))
+    if split.weeks is None:
+        days = ActivityRange(first_day, last_day, exact=True, opens=opens, closes=end)
+        return SplitRange(covered=days, weeks=None, recent=days)
+    if split.recent is None:
+        return split
+    return SplitRange(
+        covered=ActivityRange(
+            split.covered.first_day, last_day, exact=False, closes=end
+        ),
+        weeks=split.weeks,
+        recent=ActivityRange(split.recent.first_day, last_day, exact=True, closes=end),
     )

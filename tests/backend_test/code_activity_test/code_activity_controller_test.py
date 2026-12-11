@@ -54,6 +54,7 @@ class TestCodeActivityController(unittest.IsolatedAsyncioTestCase):
             start_date="2026-11-01",
             end_date="2026-11-28",
             repos=["purrf"],
+            zone=None,
         )
         self.assertEqual(response["data"], {"alice": {"merged": 1}})
 
