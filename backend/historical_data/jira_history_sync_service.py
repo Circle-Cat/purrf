@@ -1,12 +1,23 @@
+import math
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
+
 from backend.common.constants import (
     TaskStatus,
     JIRA_STATUS_ID_MAP,
     JIRA_EXCLUDED_STATUS_ID,
     JIRA_ISSUE_DETAILS_KEY,
+    JIRA_LAST_UPDATE_KEY,
     JIRA_LDAP_PROJECT_STATUS_INDEX_KEY,
     JIRA_PROJECTS_KEY,
     JIRA_STORY_POINT_FIELD,
 )
+
+# A scheduled update reads back this far past where the last one began, so an
+# issue updated while that one ran, or a run starting late, is still read.
+UPDATE_OVERLAP = timedelta(hours=2)
+# What a scheduled update reads with no record of a previous one.
+FIRST_UPDATE_HOURS = 24
 
 
 class JiraHistorySyncService:
@@ -18,6 +29,7 @@ class JiraHistorySyncService:
         jira_search_service,
         date_time_util,
         retry_utils,
+        now: Callable[[], datetime] | None = None,
     ):
         """
         Initialize JiraHistorySyncService.
@@ -30,6 +42,7 @@ class JiraHistorySyncService:
             jira_search_service: JiraSearchService instance
             date_time_util: A DateTimeUtil for date and time operations.
             retry_utils: A RetryUtils for handling retries on transient errors.
+            now: Returns the current UTC time; for tests.
         """
         if logger is None:
             raise ValueError("logger must not be None")
@@ -50,6 +63,21 @@ class JiraHistorySyncService:
         self.jira_search_service = jira_search_service
         self.date_time_util = date_time_util
         self.retry_utils = retry_utils
+        self.now = now or (lambda: datetime.now(timezone.utc))
+
+    def hours_to_update(self) -> int:
+        """Hours a scheduled update reads back: since the last scheduled update
+        began plus UPDATE_OVERLAP, rounded up, so a run that failed or started
+        late leaves nothing unread; FIRST_UPDATE_HOURS with no record."""
+        last = self.redis_client.get(JIRA_LAST_UPDATE_KEY)
+        if not last:
+            return FIRST_UPDATE_HOURS
+        since = self.now() - datetime.fromisoformat(last) + UPDATE_OVERLAP
+        return max(1, math.ceil(since / timedelta(hours=1)))
+
+    def record_update(self, started: datetime) -> None:
+        """Record that a scheduled update beginning at ``started`` succeeded."""
+        self.redis_client.set(JIRA_LAST_UPDATE_KEY, started.isoformat())
 
     def sync_jira_projects_id_and_name_mapping(self) -> int:
         """
