@@ -483,6 +483,62 @@ class TestMicrosoftChatMessageUtil(IsolatedAsyncioTestCase):
         self.mock_retry_utils.execute_pipeline.assert_not_called()
         self.mock_logger.warning.assert_called_once()
 
+    @patch.object(
+        MicrosoftChatMessageUtil, "_handle_created_messages", new_callable=MagicMock
+    )
+    @patch.object(
+        MicrosoftChatMessageUtil, "_handle_update_message", new_callable=MagicMock
+    )
+    async def test_late_notification_for_a_deleted_message_leaves_it_deleted(
+        self, mock_handle_update, mock_handle_created
+    ):
+        """bob edits a message, then deletes it; the deletion is handled first
+        and the edit, or a redelivered created, arrives after it. Graph gives
+        the message as deleted, so it stays out of the created index."""
+        self.mock_microsoft_service.get_message_by_id.return_value = (
+            self.TEST_DELETED_MESSAGE
+        )
+        self.mock_microsoft_service.get_ldap_by_id.return_value = self.TEST_USER_LDAP
+        self.mock_redis_client.zscore.return_value = None
+
+        for change_type in (
+            MicrosoftChatMessagesChangeType.UPDATED,
+            MicrosoftChatMessagesChangeType.CREATED,
+        ):
+            with self.subTest(change_type=change_type):
+                await self.microsoft_chat_message_util.sync_near_real_time_message_to_redis(
+                    change_type.value, self.TEST_RESOURCE
+                )
+
+                mock_handle_update.assert_not_called()
+                mock_handle_created.assert_not_called()
+                self.mock_pipeline.zadd.assert_not_called()
+                self.mock_retry_utils.execute_pipeline.assert_not_called()
+
+    async def test_late_notification_moves_a_message_deleted_in_teams_to_deleted(self):
+        """The deletion's own notification was lost; an update arriving for the
+        message, now deleted in Teams, moves it out of the created index."""
+        self.mock_microsoft_service.get_message_by_id.return_value = (
+            self.TEST_DELETED_MESSAGE
+        )
+        self.mock_microsoft_service.get_ldap_by_id.return_value = self.TEST_USER_LDAP
+        self.mock_redis_client.zscore.return_value = self.TEST_SCORE
+
+        await self.microsoft_chat_message_util.sync_near_real_time_message_to_redis(
+            MicrosoftChatMessagesChangeType.UPDATED.value, self.TEST_RESOURCE
+        )
+
+        self.mock_pipeline.zrem.assert_called_once_with(
+            f"microsoft:chat:created:{self.TEST_USER_LDAP}", self.TEST_MESSAGE_ID
+        )
+        self.mock_pipeline.zadd.assert_called_once_with(
+            f"microsoft:chat:deleted:{self.TEST_USER_LDAP}",
+            {self.TEST_MESSAGE_ID: self.TEST_SCORE},
+        )
+        self.mock_retry_utils.execute_pipeline.assert_called_once_with(
+            self.mock_pipeline
+        )
+
     async def test_sync_near_real_time_message_to_redis_system_message_skipped(self):
         self.mock_microsoft_service.get_message_by_id.return_value = (
             self.TEST_SYSTEM_MESSAGE
