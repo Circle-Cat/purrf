@@ -438,6 +438,70 @@ class TestGoogleCalendarSyncService(TestCase):
         self.assertEqual(len(result["aftn"]), 0)
         self.assertEqual(result["morn"][0].ldap, "bob")
 
+    @patch("backend.historical_data.google_calendar_sync_service.time.sleep")
+    def test_get_events_attendees_reads_every_page(self, _sleep):
+        """A meeting code with more records than one page holds is read to
+        its last page."""
+        code = "code123"
+        events = {
+            "evt1": CalendarEventDTO(
+                event_id="evt1",
+                calendar_id="c",
+                summary="S",
+                start="2025-11-19T10:00:00Z",
+                meeting_code=code,
+            )
+        }
+        join_ts = int(datetime(2025, 11, 19, 10, 5, tzinfo=timezone.utc).timestamp())
+
+        def call_ended(email):
+            return {
+                "events": [
+                    {
+                        "actor": {"email": email},
+                        "parameters": [
+                            {"name": "start_timestamp_seconds", "intValue": join_ts},
+                            {"name": "duration_seconds", "intValue": 1800},
+                        ],
+                    }
+                ]
+            }
+
+        pages = {
+            None: {"items": [call_ended("bob@circlecat.org")], "nextPageToken": "p2"},
+            "p2": {"items": [call_ended("alice@circlecat.org")]},
+        }
+        # Each request is its list() arguments, so a batch can answer by page.
+        self.mock_google_reports_client.activities.return_value.list.side_effect = (
+            lambda **kwargs: kwargs
+        )
+
+        def batch_side_effect(callback):
+            mock_batch = MagicMock()
+            added = []
+            mock_batch.add.side_effect = lambda req, request_id: added.append((
+                req,
+                request_id,
+            ))
+            mock_batch.execute.side_effect = lambda: [
+                callback(request_id, pages[req["pageToken"]], None)
+                for req, request_id in added
+            ]
+            return mock_batch
+
+        self.mock_google_reports_client.new_batch_http_request.side_effect = (
+            batch_side_effect
+        )
+
+        result = self.service._get_events_attendees(events, "min", "max")
+
+        self.assertEqual(sorted(a.ldap for a in result["evt1"]), ["alice", "bob"])
+        tokens = [
+            c.kwargs["pageToken"]
+            for c in self.mock_google_reports_client.activities.return_value.list.call_args_list
+        ]
+        self.assertEqual(tokens, [None, "p2"])
+
     def test_get_events_attendees_outside_window(self):
         """Verify that attendance records are discarded when the join time is more than 2 hours away from the scheduled start."""
         code = "code123"
