@@ -2,7 +2,8 @@ import json
 import re
 import uuid
 import time
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 
 from backend.common.constants import (
     GOOGLE_CALENDAR_LIST_INDEX_KEY,
@@ -21,6 +22,11 @@ BATCH_SIZE = 10
 SLEEP_BETWEEN_BATCHES = 2.5
 # Define the matching window: the join time must be within ±2 hours of the scheduled start time
 MATCH_WINDOW_SECONDS = 7200
+# Meet logs attendance when a person leaves, which can be after the range
+# ends: someone who stays past midnight on a meeting that ends at 00:00 UTC.
+# The next day's pull no longer lists that meeting, so attendance is read
+# this long past the range, still matched only to the meetings it lists.
+LEAVE_GRACE = timedelta(hours=12)
 
 
 class GoogleCalendarSyncService:
@@ -88,6 +94,7 @@ class GoogleCalendarSyncService:
         google_service,
         bot_account_email=None,
         activity_calendar_ids=None,
+        now: Callable[[], datetime] | None = None,
     ):
         """
         Initializes the GoogleCalendarSyncService with necessary clients and logger.
@@ -107,6 +114,7 @@ class GoogleCalendarSyncService:
             activity_calendar_ids: The shared calendars whose meetings are
                 synced, beside members' own calendars, which always are.
                 Calendars shared to the account but not listed are ignored.
+            now: Returns the current UTC time; for tests.
         """
         self.logger = logger
         self.redis_client = redis_client
@@ -116,6 +124,7 @@ class GoogleCalendarSyncService:
         self.google_service = google_service
         self.bot_account_email = bot_account_email
         self.activity_calendar_ids = list(activity_calendar_ids or [])
+        self.now = now or (lambda: datetime.now(timezone.utc))
 
     def _is_circlecat_email(self, email: str) -> bool:
         """
@@ -718,4 +727,13 @@ class GoogleCalendarSyncService:
 
         events_dict = self._cache_calendar_events(all_calendar_ids, time_min, time_max)
 
-        self._cache_events_attendees(events_dict, time_min, time_max)
+        self._cache_events_attendees(
+            events_dict, time_min, self._attendance_end(time_max)
+        )
+
+    def _attendance_end(self, time_max: str) -> str:
+        """End of the attendance read: LEAVE_GRACE past ``time_max``, but not
+        past now, and never before ``time_max``."""
+        end = datetime.fromisoformat(time_max)
+        grace_end = min(end + LEAVE_GRACE, self.now())
+        return max(end, grace_end).isoformat().replace("+00:00", "Z")
