@@ -16,6 +16,7 @@ py_library(
         "//backend/common:activity_window",
         "//backend/common:constants",
         "//backend/dto",
+        "//backend/utils:date_time_util",
     ],
 )
 
