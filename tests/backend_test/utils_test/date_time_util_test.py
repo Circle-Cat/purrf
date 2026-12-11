@@ -2,7 +2,7 @@ from unittest import TestCase, main
 from unittest.mock import patch, Mock
 from datetime import datetime, timezone, timedelta, date
 
-from backend.utils.date_time_util import DateTimeUtil
+from backend.utils.date_time_util import DateTimeUtil, to_rfc3339_utc
 
 
 class TestDateTimeUtil(TestCase):
@@ -571,6 +571,22 @@ class TestDateTimeUtil(TestCase):
         """An unparseable string raises ValueError."""
         with self.assertRaises(ValueError):
             self.utils.format_iso_utc_to_pt("not-a-date")
+
+
+class TestToRfc3339Utc(TestCase):
+    def test_ends_in_z(self):
+        self.assertEqual(
+            to_rfc3339_utc(datetime(2026, 12, 11, tzinfo=timezone.utc)),
+            "2026-12-11T00:00:00Z",
+        )
+
+    def test_keeps_microseconds_when_there_are_some(self):
+        self.assertEqual(
+            to_rfc3339_utc(
+                datetime(2026, 12, 11, 9, 5, 3, 120000, tzinfo=timezone.utc)
+            ),
+            "2026-12-11T09:05:03.120000Z",
+        )
 
 
 if __name__ == "__main__":

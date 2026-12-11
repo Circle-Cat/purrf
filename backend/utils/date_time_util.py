@@ -10,6 +10,12 @@ from backend.common.constants import (
 )
 
 
+def to_rfc3339_utc(moment: datetime) -> str:
+    """A UTC datetime as an RFC3339 string ending in Z, as the Google APIs
+    take it, e.g. "2026-12-11T00:00:00Z"."""
+    return moment.isoformat().replace("+00:00", "Z")
+
+
 class DateTimeUtil:
     def __init__(self, logger):
         self.logger = logger
@@ -278,7 +284,4 @@ class DateTimeUtil:
                 start_date_str, end_date_str
             )
 
-        time_min = start_dt_utc.isoformat().replace("+00:00", "Z")
-        time_max = end_dt_utc.isoformat().replace("+00:00", "Z")
-
-        return time_min, time_max
+        return to_rfc3339_utc(start_dt_utc), to_rfc3339_utc(end_dt_utc)
