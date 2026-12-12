@@ -14,6 +14,7 @@ from backend.notification_management.gerrit_subscription_service import (
 )
 from backend.common.logger import get_logger
 from backend.common.gerrit_client import GerritClient
+from backend.common.gerrit_collection import is_gerrit_collection_enabled
 
 logger = get_logger()
 
@@ -38,8 +39,18 @@ def run_gerrit_webhook_registration():
     """
     Registers or updates a Webhook subscription on a Gerrit server.
     Reads configuration from environment variables.
+    If Gerrit collection is disabled, skip registration and return a skipped status.
+    Registering while disabled would only produce Gerrit pushes that the
+    backend acknowledges without storing.
     """
     logger = get_logger()
+
+    if not is_gerrit_collection_enabled():
+        logger.info(
+            "Gerrit collection is disabled (GERRIT_COLLECTION_ENABLED is not "
+            "'true'); skipping webhook registration."
+        )
+        return {"status": "skipped", "reason": "gerrit collection disabled"}
 
     # Required Gerrit connection
     gerrit_url = validate_url(require_env(GERRIT_URL), GERRIT_URL)

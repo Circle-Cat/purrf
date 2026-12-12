@@ -3,6 +3,10 @@ This script is designed to register or update a Webhook subscription on a Gerrit
 It interacts with the Gerrit Webhooks plugin via the Gerrit REST API to send
 specified Gerrit events to a configured target URL.
 
+When Gerrit collection is disabled, skips registration without requiring
+Gerrit environment variables or creating a Gerrit client. To run it anyway, set
+`GERRIT_COLLECTION_ENABLED=true`.
+
 If the Webhook already exists, the script will retrieve and return its existing configuration.
 
 Example usage:

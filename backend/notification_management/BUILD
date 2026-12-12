@@ -140,6 +140,7 @@ py_library(
         ":gerrit_subscription_service",
         "//backend/common:environment_constants",
         "//backend/common:gerrit_client",
+        "//backend/common:gerrit_collection",
         "//backend/common:logger",
     ],
 )
