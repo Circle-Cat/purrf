@@ -132,6 +132,59 @@ describe("useWorkActivityData Hook", () => {
     consoleSpy.mockRestore();
   });
 
+  it("flags a failed search and clears the flag on the next answer", async () => {
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    getMySummary.mockRejectedValueOnce(new Error("API Error"));
+
+    const { result } = renderHook(() => useWorkActivityData());
+
+    await waitFor(() => {
+      expect(result.current.loadError).toBe(true);
+    });
+
+    getMySummary.mockResolvedValueOnce({ data: { taskDone: 4 } });
+    await act(async () => {
+      await result.current.fetchPersonalSummary("2026-02-01", "2026-02-10");
+    });
+
+    expect(result.current.loadError).toBe(false);
+    expect(result.current.summary.summary.tasksDone).toBe(4);
+
+    consoleSpy.mockRestore();
+  });
+
+  it("does not flag an older search that failed after a newer one", async () => {
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    getMySummary.mockResolvedValueOnce({ data: {} });
+    const { result } = renderHook(() => useWorkActivityData());
+    await waitFor(() => {
+      expect(result.current.isPersonalSummaryLoading).toBe(false);
+    });
+
+    const older = deferred();
+    getMySummary
+      .mockReturnValueOnce(older.promise)
+      .mockResolvedValueOnce({ data: { taskDone: 7 } });
+
+    let olderSearch;
+    await act(async () => {
+      olderSearch = result.current.fetchPersonalSummary(
+        "2026-01-01",
+        "2026-01-31",
+      );
+      await result.current.fetchPersonalSummary("2026-02-01", "2026-02-10");
+    });
+    await act(async () => {
+      older.resolve(Promise.reject(new Error("late failure")));
+      await olderSearch;
+    });
+
+    expect(result.current.loadError).toBe(false);
+    expect(result.current.summary.summary.tasksDone).toBe(7);
+
+    consoleSpy.mockRestore();
+  });
+
   it("should allow manual fetch via fetchPersonalSummary", async () => {
     const mockData = {
       data: {
