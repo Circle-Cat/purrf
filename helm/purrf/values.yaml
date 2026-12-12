@@ -168,7 +168,9 @@ cronjobs:
     url: "/api/jira/project"
   - name: update-jira-issues
     schedule: "40 10 * * *"   # 10:40 UTC
-    url: "/api/jira/update?hours=24"
+    # No hours: each run reads back to where the last scheduled run began,
+    # so a failed or late run is caught up by the next.
+    url: "/api/jira/update"
   - name: update-google-calendar-events
     schedule: "50 10 * * *"   # 10:50 UTC
     url: "/api/google/calendar/history/pull"
