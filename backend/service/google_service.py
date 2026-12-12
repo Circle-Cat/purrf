@@ -140,10 +140,8 @@ class GoogleService:
                 )
                 raise RuntimeError("Unable to fetch directory people") from e
 
-            people = response.get("people")
-            if people is None:
-                continue
-            directory_people.extend(people)
+            # A page can come back without the field; the token still moves on.
+            directory_people.extend(response.get("people") or [])
             page_token = response.get("nextPageToken")
             if not page_token:
                 break
@@ -162,7 +160,7 @@ class GoogleService:
             email_value = email_data.get("value")
 
             if person_id and email_value and "@" in email_value:
-                ldap = email_value.split("@")[0]
+                ldap = email_value.split("@")[0].lower()
                 formatted_people[person_id] = ldap
 
         self.logger.info(
@@ -247,7 +245,7 @@ class GoogleService:
         if email_addresses:
             email = email_addresses[0].get("value", "")
             if email and "@" in email:
-                local_part = email.split("@")[0]
+                local_part = email.split("@")[0].lower()
                 self.logger.info(f"Retrieved LDAP '{local_part}' for ID '{user_id}'.")
                 return local_part
         self.logger.warning(f"No email found for person ID: {user_id}.")

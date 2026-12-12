@@ -29,9 +29,6 @@ from backend.internal_activity_service.internal_activity_controller import (
     InternalActivityController,
 )
 from backend.dto.internal_activity_summary_response_dto import ActivitySummaryDto
-from backend.internal_activity_service.activity_query_cache import (
-    ActivityQueryCache,
-)
 from backend.internal_activity_service.ldap_service import LdapService
 from backend.internal_activity_service.summary_service import SummaryService
 
@@ -151,7 +148,11 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.microsoft_chat_analytics_service.count_microsoft_chat_messages_in_date_range.assert_awaited_once_with(
-            self.mock_session, ldap_list=["a"], start_date="2023-01-01", end_date=None
+            self.mock_session,
+            ldap_list=["a"],
+            start_date="2023-01-01",
+            end_date=None,
+            zone=None,
         )
 
     def test_all_microsoft_chat_topics(self):
@@ -190,6 +191,25 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         self.assertIs(
             self.task_analytics_service.get_issues_summary.await_args.args[0],
             self.mock_session,
+        )
+
+    def test_get_task_brief_passes_the_time_zone(self):
+        self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
+        payload = {
+            "statusList": ["done"],
+            "startDate": "2023-01-01",
+            "timeZone": "Asia/Shanghai",
+        }
+        response = self.client.post(
+            TASK_BRIEF_ENDPOINT,
+            json=payload,
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(
+            self.task_analytics_service.get_issues_summary.await_args.kwargs["zone"],
+            "Asia/Shanghai",
         )
 
     def test_get_task_detail_batch(self):
@@ -344,6 +364,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             sender_ldaps=None,
             start_date=None,
             end_date=None,
+            zone=None,
         )
 
     def test_get_chat_spaces_route(self):
@@ -431,6 +452,25 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             self.summary_service.get_my_summary.await_args.args[0], self.mock_session
         )
 
+    def test_get_my_summary_passes_the_time_zone(self):
+        self._set_auth([Permission.DASHBOARD_ACTIVITY_SUMMARY_READ])
+        self.launchdarkly_service.is_view_personal_summary_enabled.return_value = True
+        self.summary_service.get_my_summary = AsyncMock(
+            return_value=ActivitySummaryDto(ldap="test")
+        )
+
+        response = self.client.post(
+            f"{MY_SUMMARY_ENDPOINT}?sub=test&primary_email=test@u.circlecat.org",
+            json={"startDate": "2025-01-01", "timeZone": "Asia/Shanghai"},
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(
+            self.summary_service.get_my_summary.await_args.kwargs["zone"],
+            "Asia/Shanghai",
+        )
+
     def test_get_my_summary_when_ld_flag_disabled(self):
         """Test MY_SUMMARY_ENDPOINT (POST) is blocked when LD flag is disabled."""
         self._set_auth([Permission.DASHBOARD_ACTIVITY_SUMMARY_READ])
@@ -498,7 +538,6 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             datetime(2025, 10, 21, tzinfo=timezone.utc),
             datetime(2025, 10, 28, tzinfo=timezone.utc),
         )
-        cache = ActivityQueryCache(logger=MagicMock())
         ldap_service = LdapService(
             logger=MagicMock(), redis_client=redis_client, retry_utils=retry_utils
         )
@@ -511,13 +550,11 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             code_activity_service=MagicMock(totals_by_ldap=AsyncMock(return_value={})),
             date_time_util=date_time_util,
             user_emails_repository=MagicMock(),
-            activity_query_cache=cache,
         )
-        return cache
 
-    def test_failed_ldap_read_answers_503_and_caches_nothing(self):
+    def test_failed_ldap_read_answers_503(self):
         # An empty reply is what a retried pipeline gives back after a Redis
-        # error; before, it read as "nobody" and the empty result was cached.
+        # error; it must not read as "nobody".
         self._set_auth([
             Permission.INTERNAL_ACTIVITY_READ,
             Permission.DASHBOARD_ACTIVITY_SUMMARY_READ,
@@ -531,7 +568,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         for name, (url, body) in requests.items():
             for reply in ([], [Exception("connection reset")]):
                 with self.subTest(request=name, reply=reply):
-                    cache = self._wire_real_ldap_read_failing_with(reply)
+                    self._wire_real_ldap_read_failing_with(reply)
                     client = self._client_with_exception_handlers()
 
                     response = client.post(url, json=body, headers=self.headers)
@@ -539,7 +576,6 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
                     self.assertEqual(
                         response.status_code, HTTPStatus.SERVICE_UNAVAILABLE
                     )
-                    self.assertEqual(len(cache), 0)
 
 
 if __name__ == "__main__":

@@ -122,7 +122,7 @@ def _find_unknown_eligibility(
 
     for raw in raw_users:
         mail = raw.get("mail") or ""
-        ldap = mail.split("@")[0] if "@" in mail else mail
+        ldap = (mail.split("@")[0] if "@" in mail else mail).lower()
 
         if ldap not in employee_ldaps or is_in_leave_scope(raw):
             continue

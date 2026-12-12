@@ -69,6 +69,8 @@ module "purrf_instance" {
   # Staging people are real colleagues: send them no email. The backend
   # reads this at start, so restart it after applying a change.
   email_sending_enabled = false
+  # Gerrit is collected on prod only.
+  gerrit_collection_enabled = false
 
   # The shared mailbox has one watch topic, owned by test. Mail to the aliases
   # is claimed here rather than on test: only one of the two may claim it, or

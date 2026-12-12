@@ -1,9 +1,6 @@
 from datetime import date, datetime, timezone
 from unittest import IsolatedAsyncioTestCase, main
 from unittest.mock import AsyncMock, Mock
-from backend.internal_activity_service.activity_query_cache import (
-    ActivityQueryCache,
-)
 from backend.internal_activity_service.summary_service import SummaryService
 from backend.repository.code_weekly_stats_repository import CodeTotals
 from backend.dto.user_context_dto import UserContextDto
@@ -50,11 +47,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
             code_activity_service=self.mock_code_service,
             date_time_util=self.mock_date_time_util,
             user_emails_repository=Mock(),
-            activity_query_cache=ActivityQueryCache(logger=Mock()),
         )
-        # Counts the cached computations, for the tests of the cache.
-        self.compute = Mock(wraps=self.service._compute_summary_data)
-        self.service._compute_summary_data = self.compute
 
     async def test_get_summary_single_user(self):
         ldap_user = "alice"
@@ -113,6 +106,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
             ldap_list=[ldap_user],
             start_date="2025-09-01",
             end_date="2025-09-30",
+            zone=None,
         )
 
         self.mock_google_chat_service.count_messages.assert_awaited_once_with(
@@ -120,6 +114,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
             sender_ldaps=[ldap_user],
             start_date="2025-09-01",
             end_date="2025-09-30",
+            zone=None,
         )
 
         # The range as timestamps; the service decides Redis or weekly rows.
@@ -128,10 +123,10 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         )
         # Gerrit and GitHub come together from code_weekly_stats now.
         self.mock_code_service.totals_by_ldap.assert_awaited_once_with(
-            self.session, [ldap_user], "2025-09-01", "2025-09-30"
+            self.session, [ldap_user], "2025-09-01", "2025-09-30", None
         )
         self.mock_code_service.covered_days.assert_called_once_with(
-            "2025-09-01", "2025-09-30"
+            "2025-09-01", "2025-09-30", None
         )
         self.mock_jira_service.get_issues_summary.assert_awaited_once()
         self.assertIs(
@@ -269,20 +264,6 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         self.mock_calendar_service.meeting_hours_by_ldap.return_value = {}
         self.mock_jira_service.get_issues_summary.return_value = {}
 
-    async def test_search_summary_data_repeated_query_is_computed_once(self):
-        self._stub_empty_analytics()
-
-        first = await self.service._search_summary_data(
-            self.session, ["alice", "bob"], "2025-09-01", "2025-09-30"
-        )
-        first[0]["chat_count"] = 999
-        second = await self.service._search_summary_data(
-            self.session, ["alice", "bob"], "2025-09-01", "2025-09-30"
-        )
-
-        self.assertEqual(second[0]["chat_count"], 1)
-        self.compute.assert_called_once()
-
     async def test_search_summary_data_keeps_rows_in_the_order_asked(self):
         self._stub_empty_analytics()
 
@@ -294,40 +275,6 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         )
 
         self.assertEqual([row["ldap"] for row in second], ["bob", "alice"])
-
-    async def test_search_summary_data_different_range_is_computed_again(self):
-        self._stub_empty_analytics()
-        october_end = datetime(2025, 10, 31, 23, 59, 59, tzinfo=timezone.utc)
-        self.mock_date_time_util.get_start_end_timestamps.side_effect = [
-            (SEPT_START, SEPT_END),
-            (SEPT_START, october_end),
-        ]
-
-        await self.service._search_summary_data(
-            self.session, ["alice"], "2025-09-01", "2025-09-30"
-        )
-        await self.service._search_summary_data(
-            self.session, ["alice"], "2025-09-01", "2025-10-31"
-        )
-
-        self.assertEqual(self.compute.call_count, 2)
-
-    async def test_my_summary_is_cached_by_ldap_not_by_user(self):
-        self._stub_empty_analytics()
-        self.service.user_emails_repository.list_by_user_id = AsyncMock(
-            return_value=[
-                Mock(email="alice@circlecat.org", otp_confirmed=True, is_primary=False)
-            ]
-        )
-        first_account = UserContextDto(user_id=1, sub="a", primary_email="a@x.org")
-        second_account = UserContextDto(user_id=2, sub="b", primary_email="b@x.org")
-
-        first = await self.service.get_my_summary(Mock(), first_account)
-        second = await self.service.get_my_summary(Mock(), second_account)
-
-        self.assertEqual(first.ldap, "alice")
-        self.assertEqual(second.chat_count, 1)
-        self.compute.assert_called_once()
 
 
 def _email(address, confirmed=True):
@@ -350,7 +297,6 @@ class TestGetMySummary(IsolatedAsyncioTestCase):
             code_activity_service=Mock(),
             date_time_util=Mock(),
             user_emails_repository=self.user_emails_repository,
-            activity_query_cache=ActivityQueryCache(logger=Mock()),
         )
         self.service._search_summary_data = AsyncMock(return_value=[])
 
@@ -401,7 +347,7 @@ class TestGetMySummary(IsolatedAsyncioTestCase):
             self.session, 7
         )
         self.service._search_summary_data.assert_called_once_with(
-            self.session, ["alice"], "2025-09-01", "2025-09-30"
+            self.session, ["alice"], "2025-09-01", "2025-09-30", None
         )
         self.assertEqual(result.ldap, "alice")
         self.assertEqual(result.chat_count, 10)

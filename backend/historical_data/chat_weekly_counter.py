@@ -6,13 +6,14 @@ the window (see ``backend.common.activity_window``), which a read that starts
 there takes whole from here.
 
 A source's first count writes every week from its first message stored up to
-the window's oldest week. After that, each count writes that oldest week
-only: it leaves the window next Monday, so it is in the totals before any read
-needs it, and the totals do not repeat the rest of what Redis serves. Weeks
-already before the window keep what they were counted as; a message deleted
-or backfilled there later is not reflected, as old weeks are not meant to be
-exact. A count missed for a whole week leaves that week out until it is
-counted by hand. Nothing is trimmed from Redis.
+the window's oldest week. After that, each count writes from the week after
+the oldest week the last count wrote up to the window's oldest week now: that
+week leaves the window next Monday, so it is in the totals before any read
+needs it, and a week left out by a missed count is written by the next. The
+totals do not repeat the rest of what Redis serves. Weeks already before the
+window keep what they were counted as; a message deleted or backfilled there
+later is not reflected, as old weeks are not meant to be exact. Nothing is
+trimmed from Redis.
 
 A message counts once it is in its sender's created index and falls in the
 week it was sent (UTC). Deleting a message moves it out of that index, so
@@ -33,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.common.activity_window import day_end, day_start, week_of, window_start
 from backend.common.constants import (
+    CHAT_WEEKLY_LAST_COUNTED_WEEK_KEY,
     CREATED_GOOGLE_CHAT_MESSAGES_INDEX_KEY,
     MICROSOFT_CHAT_MESSAGES_INDEX_KEY,
     MicrosoftChatMessagesChangeType,
@@ -93,11 +95,23 @@ class ChatWeeklyCounter:
         self.chat_weekly_stats_repository = chat_weekly_stats_repository
         self.today = today or (lambda: datetime.now(timezone.utc).date())
 
+    def _first_week_to_count(self, source: str, oldest: date) -> date:
+        """The week after the oldest window week the last count of a source
+        wrote, or ``oldest`` when that is later or there is no record."""
+        last = self.redis_client.get(
+            CHAT_WEEKLY_LAST_COUNTED_WEEK_KEY.format(source=source)
+        )
+        if not last:
+            return oldest
+        return min(date.fromisoformat(last) + timedelta(weeks=1), oldest)
+
     async def recount(
         self, session: AsyncSession, sources: tuple[str, ...] = CHAT_SOURCES
     ) -> dict:
-        """Write each source's oldest window week; on its first count, every
-        week up to it.
+        """Write each source's weeks from the one after the oldest window week
+        its last count wrote up to the oldest window week now; on its first
+        count, every week up to it. With rows but no record of a count, the
+        oldest window week only.
 
         Args:
             session (AsyncSession): A session this call commits.
@@ -116,13 +130,14 @@ class ChatWeeklyCounter:
             # End the read before the Redis count so the connection does not
             # sit idle in a transaction.
             await session.commit()
+            start = None if first_run else self._first_week_to_count(source, oldest)
             rows = await asyncio.to_thread(
                 self.count_messages,
                 source,
-                None if first_run else day_start(oldest),
+                None if start is None else day_start(start),
                 day_end(oldest + timedelta(days=6)),
             )
-            first = min([oldest, *(row.week_start for row in rows)])
+            first = min([start or oldest, *(row.week_start for row in rows)])
             weeks = {
                 first + timedelta(weeks=i)
                 for i in range((oldest - first).days // 7 + 1)
@@ -131,6 +146,10 @@ class ChatWeeklyCounter:
                 session, source, weeks, rows
             )
             await session.commit()
+            self.redis_client.set(
+                CHAT_WEEKLY_LAST_COUNTED_WEEK_KEY.format(source=source),
+                oldest.isoformat(),
+            )
             self.logger.info(
                 "Chat weekly counts (%s): wrote %d rows over %d weeks from %s%s",
                 source,

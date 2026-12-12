@@ -38,10 +38,16 @@ import {
  *     }
  *   },
  *   onSearch: (range: { startDate: string, endDate: string }) => void,
- *   isLoading: boolean
+ *   isLoading: boolean,
+ *   loadError?: boolean
  * }} props
  */
-export function WorkActivityDataCard({ initialData, onSearch, isLoading }) {
+export function WorkActivityDataCard({
+  initialData,
+  onSearch,
+  isLoading,
+  loadError,
+}) {
   const [dateRange, setDateRange] = useState({
     startDate: initialData?.startDate || "",
     endDate: initialData?.endDate || "",
@@ -125,6 +131,14 @@ export function WorkActivityDataCard({ initialData, onSearch, isLoading }) {
         {isLoading ? (
           <div className="py-10 text-center text-gray-500">
             Loading activity data...
+          </div>
+        ) : loadError ? (
+          // The counts held are an earlier range's, so none are shown.
+          <div className="flex flex-col items-start gap-3">
+            <p className="m-0 text-sm text-muted-foreground">
+              Couldn't load your work activity.
+            </p>
+            <Button onClick={handleSearch}>Retry</Button>
           </div>
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-3 gap-6">

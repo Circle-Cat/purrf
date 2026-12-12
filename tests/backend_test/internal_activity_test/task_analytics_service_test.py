@@ -1,5 +1,5 @@
 from unittest import IsolatedAsyncioTestCase, main
-from unittest.mock import AsyncMock, Mock, MagicMock, patch, ANY
+from unittest.mock import AsyncMock, Mock, MagicMock, patch, ANY, call
 from backend.common.exceptions import ActivityDataUnavailableError
 from backend.common.linear_client import NO_PROJECT
 from backend.common.constants import (
@@ -13,7 +13,7 @@ from backend.internal_activity_service.activity_query_cache import (
 from backend.internal_activity_service.task_analytics_service import (
     TaskAnalyticsService,
 )
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from backend.repository.issue_weekly_stats_repository import IssueTotals
 
@@ -696,7 +696,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
             result["time_range"]["end_dt"].startswith("2023-01-31T23:59:59")
         )
         self.mock_date_time_util.format_datetime_to_int.assert_any_call(
-            datetime(2022, 11, 14, tzinfo=timezone.utc)
+            date(2022, 11, 14)
         )
 
     async def test_range_before_the_window_lists_no_finished_issues(self):
@@ -745,7 +745,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
     ):
         self.mock_date_time_util.get_start_end_timestamps.return_value = (
             datetime(2022, 10, 5, tzinfo=timezone.utc),
-            datetime(2023, 1, 31, tzinfo=timezone.utc),
+            datetime(2023, 1, 31, 23, 59, 59, 999999, tzinfo=timezone.utc),
         )
         first_pipeline = MagicMock()
         self.mock_redis.pipeline.side_effect = [first_pipeline, MagicMock()]
@@ -767,7 +767,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
     async def test_range_before_the_window_without_done_skips_the_totals(self):
         self.mock_date_time_util.get_start_end_timestamps.return_value = (
             datetime(2022, 10, 5, tzinfo=timezone.utc),
-            datetime(2023, 1, 31, tzinfo=timezone.utc),
+            datetime(2023, 1, 31, 23, 59, 59, 999999, tzinfo=timezone.utc),
         )
         mock_pipeline = MagicMock()
         self.mock_redis.pipeline.return_value = mock_pipeline
@@ -962,7 +962,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
     async def test_whole_weeks_still_list_linear_open_issues(self, _):
         self.mock_date_time_util.get_start_end_timestamps.return_value = (
             datetime(2022, 10, 5, tzinfo=timezone.utc),
-            datetime(2023, 1, 31, tzinfo=timezone.utc),
+            datetime(2023, 1, 31, 23, 59, 59, 999999, tzinfo=timezone.utc),
         )
         first_pipeline = MagicMock()
         self.mock_redis.pipeline.side_effect = [first_pipeline, MagicMock()]
@@ -1050,7 +1050,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
     async def test_whole_weeks_filter_the_totals_by_every_project_asked_for(self):
         self.mock_date_time_util.get_start_end_timestamps.return_value = (
             datetime(2022, 10, 5, tzinfo=timezone.utc),
-            datetime(2023, 1, 31, tzinfo=timezone.utc),
+            datetime(2023, 1, 31, 23, 59, 59, 999999, tzinfo=timezone.utc),
         )
         first_pipeline = MagicMock()
         self.mock_redis.pipeline.side_effect = [first_pipeline, MagicMock()]
@@ -1079,7 +1079,7 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
     async def test_linear_issues_are_listed_for_the_windows_days(self, _):
         self.mock_date_time_util.get_start_end_timestamps.return_value = (
             datetime(2022, 10, 5, tzinfo=timezone.utc),
-            datetime(2023, 1, 31, tzinfo=timezone.utc),
+            datetime(2023, 1, 31, 23, 59, 59, 999999, tzinfo=timezone.utc),
         )
         first_pipeline = MagicMock()
         self.mock_redis.pipeline.side_effect = [first_pipeline, MagicMock()]
@@ -1107,6 +1107,39 @@ class TestTaskAnalyticsService(IsolatedAsyncioTestCase):
         _, start, end, _ = self.mock_linear.done_issues.call_args.args
         self.assertEqual(start, datetime(2022, 11, 14, tzinfo=timezone.utc))
         self.assertTrue(end.isoformat().startswith("2023-01-31T23:59:59"))
+
+    async def test_finished_issues_in_a_zone_are_read_for_their_utc_days(self):
+        beijing = timezone(timedelta(hours=8))
+        self.mock_date_time_util.get_start_end_timestamps.return_value = (
+            datetime(2023, 1, 10, tzinfo=beijing),
+            datetime(2023, 1, 20, 23, 59, 59, 999999, tzinfo=beijing),
+        )
+        first_pipeline = MagicMock()
+        story_point_pipeline = MagicMock()
+        self.mock_redis.pipeline.side_effect = [first_pipeline, story_point_pipeline]
+        first_pipeline.execute.return_value = [[]]
+        story_point_pipeline.execute.return_value = []
+
+        result = await self.jira_service.get_issues_summary(
+            self.mock_session,
+            status_list=[TaskStatus.DONE],
+            ldaps=["user1"],
+            project_ids=["proj1"],
+            start_date="2023-01-10",
+            end_date="2023-01-20",
+            zone="Asia/Shanghai",
+        )
+
+        self.mock_date_time_util.get_start_end_timestamps.assert_called_once_with(
+            "2023-01-10", "2023-01-20", "Asia/Shanghai"
+        )
+        # An issue finished on Jan 10 UTC counts from 08:00 that day in
+        # Beijing, inside the range; one finished on Jan 9 does not.
+        self.assertEqual(
+            self.mock_date_time_util.format_datetime_to_int.call_args_list,
+            [call(date(2023, 1, 10)), call(date(2023, 1, 20))],
+        )
+        self.assertEqual(result["time_range"]["start_dt"], "2023-01-10T00:00:00+08:00")
 
 
 if __name__ == "__main__":

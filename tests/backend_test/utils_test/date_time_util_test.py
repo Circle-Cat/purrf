@@ -503,6 +503,85 @@ class TestDateTimeUtil(TestCase):
                 with self.assertRaises(ValueError):
                     self.utils.get_start_end_timestamps(start_str, end_str)
 
+    def _now(self, mock_datetime, now):
+        mock_datetime.now.return_value = now
+        mock_datetime.strptime.side_effect = lambda *args, **kwargs: datetime.strptime(
+            *args, **kwargs
+        )
+
+    @patch("backend.utils.date_time_util.datetime")
+    def test_get_start_end_timestamps_takes_the_days_in_a_zone(self, mock_datetime):
+        # 04:00 on Jun 29 in Beijing, still Jun 28 in UTC.
+        self._now(mock_datetime, datetime(2024, 6, 28, 20, 0, tzinfo=timezone.utc))
+        cases = [
+            (
+                "2024-06-01",
+                "2024-06-10",
+                "2024-06-01T00:00:00+08:00",
+                "2024-06-10T23:59:59.999999+08:00",
+            ),
+            # Today in Beijing is asked for, and read until the end of
+            # today in UTC: nothing later is recorded.
+            (
+                "2024-06-29",
+                "2024-06-29",
+                "2024-06-29T00:00:00+08:00",
+                "2024-06-29T07:59:59.999999+08:00",
+            ),
+            (
+                "2024-06-29",
+                None,
+                "2024-06-29T00:00:00+08:00",
+                "2024-06-29T07:59:59.999999+08:00",
+            ),
+            (
+                None,
+                None,
+                "2024-05-29T00:00:00+08:00",
+                "2024-06-29T07:59:59.999999+08:00",
+            ),
+        ]
+        for start_str, end_str, expected_start, expected_end in cases:
+            with self.subTest(start=start_str, end=end_str):
+                start, end = self.utils.get_start_end_timestamps(
+                    start_str, end_str, "Asia/Shanghai"
+                )
+                self.assertEqual(start.isoformat(), expected_start)
+                self.assertEqual(end.isoformat(), expected_end)
+
+    @patch("backend.utils.date_time_util.datetime")
+    def test_get_start_end_timestamps_west_of_utc(self, mock_datetime):
+        # 13:00 on Jun 28 in Los Angeles, daylight time.
+        self._now(mock_datetime, datetime(2024, 6, 28, 20, 0, tzinfo=timezone.utc))
+
+        start, end = self.utils.get_start_end_timestamps(
+            "2024-06-27", "2024-06-27", "America/Los_Angeles"
+        )
+
+        self.assertEqual(start.isoformat(), "2024-06-27T00:00:00-07:00")
+        self.assertEqual(end.isoformat(), "2024-06-27T23:59:59.999999-07:00")
+
+    @patch("backend.utils.date_time_util.datetime")
+    def test_get_start_end_timestamps_refuses_a_start_after_the_zones_today(
+        self, mock_datetime
+    ):
+        self._now(mock_datetime, datetime(2024, 6, 28, 20, 0, tzinfo=timezone.utc))
+        cases = [
+            ("2024-06-30", "Asia/Shanghai"),
+            ("2024-06-29", None),
+            ("2024-06-29", "America/Los_Angeles"),
+        ]
+        for start_str, zone in cases:
+            with self.subTest(start=start_str, zone=zone):
+                with self.assertRaises(ValueError):
+                    self.utils.get_start_end_timestamps(start_str, None, zone)
+
+    def test_get_start_end_timestamps_refuses_an_unknown_zone(self):
+        for zone in ["Mars/Olympus_Mons", "../etc/passwd"]:
+            with self.subTest(zone=zone):
+                with self.assertRaises(ValueError):
+                    self.utils.get_start_end_timestamps("2024-06-01", None, zone)
+
     def test_format_datetime_str_to_int(self):
         date_str = "2023-07-12T14:35:22.123+0000"
         expected_int = 20230712

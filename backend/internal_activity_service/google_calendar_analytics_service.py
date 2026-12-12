@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from backend.common.activity_window import (
     day_end,
     day_start,
-    split_at_window,
+    split_moments,
     window_start,
 )
 
@@ -378,13 +378,13 @@ class GoogleCalendarAnalyticsService:
             return {}
         if calendar_ids is None:
             calendar_ids = [c["id"] for c in self.get_all_calendars()]
-        split = split_at_window(start_dt.date(), end_dt.date(), self.today())
+        split = split_moments(start_dt, end_dt, self.today())
         if split.weeks is None:
             return self._attended_hours(
                 calendar_ids=calendar_ids,
                 ldap_list=ldaps,
-                start_date=start_dt,
-                end_date=end_dt,
+                start_date=split.recent.start,
+                end_date=split.recent.end,
             )
         hours = {ldap: 0.0 for ldap in ldaps}
         first_week, last_week = split.weeks
@@ -448,11 +448,8 @@ class GoogleCalendarAnalyticsService:
         ldaps = list(dict.fromkeys(ldaps or [])) or (
             self.ldap_service.get_all_active_interns_and_employees_ldaps()
         )
-        split = split_at_window(start_dt.date(), end_dt.date(), self.today())
-        if split.weeks is None:
-            covered_start, covered_end = start_dt, end_dt
-        else:
-            covered_start, covered_end = split.covered.start, split.covered.end
+        split = split_moments(start_dt, end_dt, self.today())
+        covered_start, covered_end = split.covered.start, split.covered.end
         exact = {ldap: {} for ldap in ldaps}
         for calendar_id in dict.fromkeys(calendar_ids):
             hours = await self._hours_by_ldap(

@@ -130,4 +130,4 @@ def _ldap_of(email: str) -> str:
     """The local part, derived exactly as MicrosoftMemberSyncService does when
     it writes the snapshot. The two must not drift: a mismatch would silently
     make every lookup a miss."""
-    return email.split("@")[0]
+    return email.split("@")[0].lower()

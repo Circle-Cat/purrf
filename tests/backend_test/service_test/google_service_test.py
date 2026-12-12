@@ -143,7 +143,7 @@ class TestGoogleService(TestCase):
                     "emailAddresses": [
                         {
                             "metadata": {"source": {"id": "456"}},
-                            "value": "user2@example.com",
+                            "value": "User2@example.com",
                         }
                     ]
                 },
@@ -215,6 +215,33 @@ class TestGoogleService(TestCase):
         self.assertEqual(list_mock.call_count, 2)
         self.assertEqual(execute_mock.call_count, 2)
         self.assertEqual(self.mock_retry_utils.get_retry_on_transient.call_count, 2)
+
+    def test_list_directory_page_without_people_moves_on_to_the_next(self):
+        pages = [
+            {"nextPageToken": "page-2"},
+            {
+                "people": [
+                    {
+                        "emailAddresses": [
+                            {
+                                "metadata": {"source": {"id": "456"}},
+                                "value": "user2@example.com",
+                            }
+                        ]
+                    }
+                ],
+            },
+        ]
+        people = self.mock_google_people_client.people.return_value
+        people.listDirectoryPeople.return_value.execute = MagicMock(side_effect=pages)
+
+        result = self.service.list_directory_all_people_ldap()
+
+        self.assertEqual(result, {"456": "user2"})
+        tokens = [
+            c.kwargs["pageToken"] for c in people.listDirectoryPeople.call_args_list
+        ]
+        self.assertEqual(tokens, [None, "page-2"])
 
     def test_list_directory_all_people_ldap_api_error_raises_runtime_error(self):
         """
@@ -398,7 +425,7 @@ class TestGoogleService(TestCase):
         Tests successful retrieval of an LDAP for a given user ID.
         """
         user_id = "12345"
-        mock_response = {"emailAddresses": [{"value": "test.user@example.com"}]}
+        mock_response = {"emailAddresses": [{"value": "Test.User@example.com"}]}
         execute_mock = (
             self.mock_google_people_client.people.return_value.get.return_value.execute
         )

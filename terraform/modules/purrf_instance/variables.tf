@@ -250,6 +250,12 @@ variable "email_sending_enabled" {
   default     = true
 }
 
+variable "gerrit_collection_enabled" {
+  description = "Store Gerrit events from Pub/Sub pushes; off, they are acknowledged and dropped. The backend reads this at start, so restart it after applying a change."
+  type        = bool
+  default     = false
+}
+
 variable "gmail_inbox_enabled" {
   description = "Claim new mail sent to the mentorship, recruiting and inquiries senders for this environment's Inbox. Environments sharing a mailbox and its aliases (test and staging) must not both turn it on, or each would file the same mail."
   type        = bool

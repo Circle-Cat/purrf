@@ -14,6 +14,7 @@ class TestGerritWebhookLib(unittest.TestCase):
         "GERRIT_WEBHOOK_REMOTE_NAME": "test-webhook",
         "GERRIT_WEBHOOK_EVENTS": "patchset-created,change-merged",
         "GERRIT_WEBHOOK_PROJECT": "test-project",
+        "GERRIT_COLLECTION_ENABLED": "true",
     }
 
     @patch("os.getenv")
@@ -102,7 +103,7 @@ class TestGerritWebhookLib(unittest.TestCase):
         mock_gerrit_subscription_service_instance.register_webhook.assert_called_once()
 
     @patch("backend.notification_management.gerrit_webhook_lib.get_logger")
-    @patch.dict(os.environ, {}, clear=True)
+    @patch.dict(os.environ, {"GERRIT_COLLECTION_ENABLED": "true"}, clear=True)
     def test_run_gerrit_webhook_registration_missing_gerrit_url(self, mock_get_logger):
         with self.assertRaisesRegex(
             ValueError, "Missing required environment variable: GERRIT_URL"
@@ -118,6 +119,7 @@ class TestGerritWebhookLib(unittest.TestCase):
             "GERRIT_HTTP_PASS": "test_pass",
             "GERRIT_WEBHOOK_TARGET_URL": "http://target.example.com/webhook",
             "GERRIT_WEBHOOK_EVENTS": "patchset-created",
+            "GERRIT_COLLECTION_ENABLED": "true",
         },
         clear=True,
     )
@@ -151,6 +153,7 @@ class TestGerritWebhookLib(unittest.TestCase):
             "GERRIT_USER": "test_user",
             "GERRIT_HTTP_PASS": "test_pass",
             "GERRIT_WEBHOOK_TARGET_URL": "http://target.example.com/webhook",
+            "GERRIT_COLLECTION_ENABLED": "true",
         },
         clear=True,
     )
@@ -195,6 +198,25 @@ class TestGerritWebhookLib(unittest.TestCase):
             events=expected_default_events,
         )
         mock_gerrit_subscription_service_instance.register_webhook.assert_called_once()
+
+    @patch(
+        "backend.notification_management.gerrit_webhook_lib.GerritSubscriptionService"
+    )
+    @patch("backend.notification_management.gerrit_webhook_lib.GerritClient")
+    @patch("backend.notification_management.gerrit_webhook_lib.get_logger")
+    @patch.dict(os.environ, {}, clear=True)
+    def test_run_gerrit_webhook_registration_skips_when_collection_disabled(
+        self, mock_get_logger, MockGerritClient, MockGerritSubscriptionService
+    ):
+        result = script_to_test.run_gerrit_webhook_registration()
+
+        self.assertEqual(
+            result,
+            {"status": "skipped", "reason": "gerrit collection disabled"},
+        )
+        MockGerritClient.assert_not_called()
+        MockGerritSubscriptionService.assert_not_called()
+        mock_get_logger.return_value.info.assert_called_once()
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 import unittest
 from datetime import date, datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
+from zoneinfo import ZoneInfo
 
 from backend.code_activity.code_activity_service import CodeActivityService
 from backend.code_activity.github_counting import PullRecord
@@ -11,6 +12,8 @@ from tests.backend_test.code_activity_test.fake_redis import FakeRedis
 
 UTC = timezone.utc
 TODAY = date(2026, 11, 28)  # a Saturday
+NOW = datetime(2026, 11, 28, 12, tzinfo=UTC)
+SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 
 def _range(start: date, end: date):
@@ -43,6 +46,7 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
             ldap_service=self.ldap_service,
             date_time_util=self.date_time_util,
             today=lambda: TODAY,
+            now=lambda: NOW,
         )
 
     async def test_totals_read_every_week_until_the_event_sets_are_built(self):
@@ -126,6 +130,32 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
         self.redis.hgetall.assert_not_called()
         self.repo.github_ids_by_ldap.assert_not_awaited()
 
+    async def test_open_counts_follow_the_askers_today_not_utcs(self):
+        # 07:00 on Sunday 29 Nov in Shanghai, still Saturday 28 Nov in UTC.
+        self.service.now = lambda: datetime(2026, 11, 28, 23, tzinfo=UTC)
+        self.repo.github_ids_by_ldap.return_value = {"alice": 7}
+        self.redis.hgetall.return_value = {"7": "2"}
+
+        # Ending yesterday there: its last moment is still today in UTC.
+        self.date_time_util.get_start_end_timestamps.return_value = (
+            datetime(2026, 11, 1, tzinfo=SHANGHAI),
+            datetime(2026, 11, 28, 23, 59, 59, tzinfo=SHANGHAI),
+        )
+        stats = await self.service.stats(
+            self.session, ["alice"], "2026-11-01", "2026-11-28", zone="Asia/Shanghai"
+        )
+        self.assertIsNone(stats["alice"]["under_review"])
+
+        # Ending today there: the end is cut at the end of today in UTC.
+        self.date_time_util.get_start_end_timestamps.return_value = (
+            datetime(2026, 11, 1, tzinfo=SHANGHAI),
+            datetime(2026, 11, 28, 23, 59, 59, tzinfo=UTC).astimezone(SHANGHAI),
+        )
+        stats = await self.service.stats(
+            self.session, ["alice"], "2026-11-01", "2026-11-29", zone="Asia/Shanghai"
+        )
+        self.assertEqual(stats["alice"]["under_review"], 2)
+
     def test_covered_days_run_from_the_first_monday_to_the_last_sunday(self):
         # Wednesday 4 Nov to Saturday 28 Nov.
         self.assertEqual(
@@ -133,7 +163,7 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
             (date(2026, 11, 2), date(2026, 11, 29)),
         )
         self.date_time_util.get_start_end_timestamps.assert_called_once_with(
-            "2026-11-04", "2026-11-28"
+            "2026-11-04", "2026-11-28", None
         )
 
     def test_covered_days_of_whole_weeks_are_the_range_itself(self):
@@ -201,6 +231,7 @@ class TestCodeActivityServiceInsideTheWindow(unittest.IsolatedAsyncioTestCase):
             ldap_service=MagicMock(),
             date_time_util=self.date_time_util,
             today=lambda: TODAY,
+            now=lambda: NOW,
         )
 
     def _ask(self, start: date, end: date):

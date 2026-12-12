@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from datetime import date, datetime, timezone
 
-from backend.common.activity_window import ActivityRange, split_at_window
+from backend.common.activity_window import ActivityRange, split_moments
 from backend.internal_activity_service.activity_query_cache import (
     MICROSOFT_CHAT_COUNT_QUERY,
 )
@@ -56,6 +56,7 @@ class MicrosoftChatAnalyticsService:
         ldap_list: list[str] | None = None,
         start_date: str | None = None,
         end_date: str | None = None,
+        zone: str | None = None,
     ) -> dict[str, str | dict[str, int]]:
         """
         Count Microsoft chat messages per LDAP user within a specified date range.
@@ -90,6 +91,10 @@ class MicrosoftChatAnalyticsService:
             end_date (str | None):
                 End date in ISO 8601 format. Defaults to the utility's end date.
 
+            zone (str | None):
+                Time zone the days are taken in, such as "Asia/Shanghai";
+                None for UTC.
+
         Returns:
             dict: A dictionary containing the actual date range used and message counts:
                 {
@@ -118,13 +123,13 @@ class MicrosoftChatAnalyticsService:
                 }
             }
         """
-        start_dt_utc, end_dt_utc = self.date_time_util.get_start_end_timestamps(
-            start_date, end_date
+        start_dt, end_dt = self.date_time_util.get_start_end_timestamps(
+            start_date, end_date, zone
         )
-        split = split_at_window(start_dt_utc.date(), end_dt_utc.date(), self.today())
+        split = split_moments(start_dt, end_dt, self.today())
+        start_dt_utc, end_dt_utc = split.covered.start, split.covered.end
         older = None
         if split.weeks is not None:
-            start_dt_utc, end_dt_utc = split.covered.start, split.covered.end
             if not ldap_list:
                 ldap_list = self._default_ldaps()
             by_space = await self.chat_weekly_stats_repository.counts_by_ldap(
