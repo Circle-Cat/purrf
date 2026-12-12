@@ -140,10 +140,8 @@ class GoogleService:
                 )
                 raise RuntimeError("Unable to fetch directory people") from e
 
-            people = response.get("people")
-            if people is None:
-                continue
-            directory_people.extend(people)
+            # A page can come back without the field; the token still moves on.
+            directory_people.extend(response.get("people") or [])
             page_token = response.get("nextPageToken")
             if not page_token:
                 break
