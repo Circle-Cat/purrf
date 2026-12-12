@@ -40,6 +40,11 @@ class BuildEmploymentProfileTest(unittest.TestCase):
             ),
         )
 
+    def test_ldap_is_lowercased(self):
+        profile = build_employment_profile(self._raw(mail="Alice@u.circlecat.org"))
+
+        self.assertEqual(profile.ldap, "alice")
+
     def test_non_swe_job_title_gets_zero_hours_and_no_problem(self):
         """Deliberately silent: entitlement is 0h and admins are not alerted."""
         profile = build_employment_profile(self._raw(jobTitle="Office Manager"))

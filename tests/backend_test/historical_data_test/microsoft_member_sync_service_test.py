@@ -160,7 +160,7 @@ class TestMicrosoftMemberSyncService(IsolatedAsyncioTestCase):
             ),
             make_mock_user(
                 id="user_vol_1",
-                mail="vol1@test.com",
+                mail="Vol1@test.com",
                 display_name="Volunteer One",
                 account_enabled=True,
             ),
