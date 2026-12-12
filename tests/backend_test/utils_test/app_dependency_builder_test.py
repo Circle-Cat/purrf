@@ -503,7 +503,6 @@ class TestAppDependencyBuilder(TestCase):
             code_activity_service=ANY,
             date_time_util=mock_date_time_util_cls.return_value,
             user_emails_repository=mock_user_emails_repo_cls.return_value,
-            activity_query_cache=activity_query_cache,
         )
         mock_launchdarkly_service_cls.assert_called_once_with(
             logger=mock_logger,

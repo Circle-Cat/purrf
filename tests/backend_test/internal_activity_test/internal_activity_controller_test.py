@@ -29,9 +29,6 @@ from backend.internal_activity_service.internal_activity_controller import (
     InternalActivityController,
 )
 from backend.dto.internal_activity_summary_response_dto import ActivitySummaryDto
-from backend.internal_activity_service.activity_query_cache import (
-    ActivityQueryCache,
-)
 from backend.internal_activity_service.ldap_service import LdapService
 from backend.internal_activity_service.summary_service import SummaryService
 
@@ -541,7 +538,6 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             datetime(2025, 10, 21, tzinfo=timezone.utc),
             datetime(2025, 10, 28, tzinfo=timezone.utc),
         )
-        cache = ActivityQueryCache(logger=MagicMock())
         ldap_service = LdapService(
             logger=MagicMock(), redis_client=redis_client, retry_utils=retry_utils
         )
@@ -554,13 +550,11 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             code_activity_service=MagicMock(totals_by_ldap=AsyncMock(return_value={})),
             date_time_util=date_time_util,
             user_emails_repository=MagicMock(),
-            activity_query_cache=cache,
         )
-        return cache
 
-    def test_failed_ldap_read_answers_503_and_caches_nothing(self):
+    def test_failed_ldap_read_answers_503(self):
         # An empty reply is what a retried pipeline gives back after a Redis
-        # error; before, it read as "nobody" and the empty result was cached.
+        # error; it must not read as "nobody".
         self._set_auth([
             Permission.INTERNAL_ACTIVITY_READ,
             Permission.DASHBOARD_ACTIVITY_SUMMARY_READ,
@@ -574,7 +568,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         for name, (url, body) in requests.items():
             for reply in ([], [Exception("connection reset")]):
                 with self.subTest(request=name, reply=reply):
-                    cache = self._wire_real_ldap_read_failing_with(reply)
+                    self._wire_real_ldap_read_failing_with(reply)
                     client = self._client_with_exception_handlers()
 
                     response = client.post(url, json=body, headers=self.headers)
@@ -582,7 +576,6 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
                     self.assertEqual(
                         response.status_code, HTTPStatus.SERVICE_UNAVAILABLE
                     )
-                    self.assertEqual(len(cache), 0)
 
 
 if __name__ == "__main__":
