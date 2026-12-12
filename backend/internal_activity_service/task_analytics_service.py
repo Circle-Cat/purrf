@@ -243,8 +243,8 @@ class TaskAnalyticsService:
             TaskStatus.TODO,
         ]
         ldaps = ldaps or self.ldap_service.get_all_active_interns_and_employees_ldaps()
-        # The weekly totals keep projects since removed from Jira's list, so
-        # with no projects asked for they are read unfiltered.
+        # The weekly totals keep projects since removed from Jira, so with no
+        # projects asked for they are read unfiltered.
         weekly_projects = list(project_ids) if project_ids else None
         if weekly_projects is None:
             linear_projects = None

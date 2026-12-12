@@ -83,6 +83,9 @@ class JiraHistorySyncService:
         """
         Fetch all Jira projects and store them in Redis as ID-to-name mapping.
 
+        A project no longer in Jira stays listed, so its issues are still
+        counted and can still be chosen; one renamed takes its new name.
+
         Returns:
             int: Total number of projects processed
         """
@@ -94,9 +97,6 @@ class JiraHistorySyncService:
             return 0
 
         self.logger.info("Fetched %d Jira projects", len(project_dict))
-
-        self.redis_client.delete(JIRA_PROJECTS_KEY)
-        self.logger.info("Cleared existing project data in Redis")
 
         self.redis_client.hset(JIRA_PROJECTS_KEY, mapping=project_dict)
         self.logger.info(
