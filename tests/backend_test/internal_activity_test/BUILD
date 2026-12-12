@@ -10,7 +10,6 @@ py_test(
         "//backend/common:fast_api_error_handler",
         "//backend/common:identity_type",
         "//backend/common:permissions",
-        "//backend/internal_activity_service:activity_query_cache",
         "//backend/internal_activity_service:internal_activity_controller",
         "//backend/internal_activity_service:ldap_service",
         "//backend/internal_activity_service:summary_service",
@@ -85,7 +84,6 @@ py_test(
     srcs = ["summary_service_test.py"],
     deps = [
         "//backend/dto",
-        "//backend/internal_activity_service:activity_query_cache",
         "//backend/internal_activity_service:summary_service",
         "//backend/repository:repositories",
     ],
