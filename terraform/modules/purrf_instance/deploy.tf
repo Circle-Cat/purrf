@@ -82,6 +82,10 @@ resource "kubernetes_secret" "purrf_app" {
     GMAIL_INBOX_UNSORTED_ENABLED = var.gmail_inbox_unsorted_enabled ? "true" : "false"
     EMAIL_SENDING_ENABLED        = var.email_sending_enabled ? "true" : "false"
 
+    # Whether Gerrit events are stored. Off, Gerrit pushes are acknowledged
+    # and dropped.
+    GERRIT_COLLECTION_ENABLED = var.gerrit_collection_enabled ? "true" : "false"
+
     # Kit v4 API key for mentorship notifications. Read only when a send is
     # made, so an empty value boots fine with the mentorship-kit-email flag off.
     # Kit sends from GMAIL_SENDER_NOTIFICATION, which must be a verified sender
