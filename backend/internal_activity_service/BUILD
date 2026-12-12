@@ -98,7 +98,6 @@ py_library(
         "summary_service.py",
     ],
     deps = [
-        ":activity_query_cache",
         "//backend/common:constants",
         "//backend/dto",
     ],

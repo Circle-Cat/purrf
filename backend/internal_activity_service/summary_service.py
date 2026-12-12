@@ -1,6 +1,3 @@
-from backend.internal_activity_service.activity_query_cache import (
-    SUMMARY_QUERY,
-)
 from backend.common.constants import MicrosoftAccountStatus, MicrosoftGroups
 from backend.common.constants import TaskStatus, ldap_from_email_rows
 from backend.dto.user_context_dto import UserContextDto
@@ -18,7 +15,6 @@ class SummaryService:
         code_activity_service,
         date_time_util,
         user_emails_repository,
-        activity_query_cache,
     ):
         """
         Initialize the SummaryService with required dependencies.
@@ -33,7 +29,6 @@ class SummaryService:
                 and lines, Gerrit and GitHub together.
             date_time_util: DateTimeUtil instance.
             user_emails_repository: UserEmailsRepository instance.
-            activity_query_cache: ActivityQueryCache shared by the activity read paths.
         """
         self.ldap_service = ldap_service
         self.microsoft_chat_analytics_service = microsoft_chat_analytics_service
@@ -43,16 +38,13 @@ class SummaryService:
         self.code_activity_service = code_activity_service
         self.date_time_util = date_time_util
         self.user_emails_repository = user_emails_repository
-        self.activity_query_cache = activity_query_cache
 
     async def _search_summary_data(
         self, session, ldaps: list[str], start_date, end_date, zone=None
     ) -> list:
         """Private method to fetch summary data for given LDAPs.
 
-        Code, finished task, meeting and chat counts can come from Postgres,
-        which is read asynchronously, so they are read before the cached
-        computation rather than inside it. Each row also carries the days the code counts
+        Each row also carries the days the code counts
         cover, ``code_week_start`` and ``code_week_end``: see
         CodeActivityService.covered_days.
         """
@@ -100,23 +92,13 @@ class SummaryService:
                 zone=zone,
             )
         ).get("result", {})
-        rows = self.activity_query_cache.get_or_compute(
-            SUMMARY_QUERY,
-            # One row per ldap, in the order given.
-            (
-                self.activity_query_cache.ordered(ldaps),
-                start_dt.isoformat(),
-                end_dt.isoformat(),
-            ),
-            end_dt,
-            lambda: self._compute_summary_data(
-                ldaps,
-                code_totals,
-                task_summary,
-                meeting_hours,
-                ms_chat_data,
-                google_chat_data,
-            ),
+        rows = self._compute_summary_data(
+            ldaps,
+            code_totals,
+            task_summary,
+            meeting_hours,
+            ms_chat_data,
+            google_chat_data,
         )
         return [
             {
@@ -136,7 +118,7 @@ class SummaryService:
         ms_chat_data,
         google_chat_data,
     ) -> list:
-        """Uncached body of _search_summary_data."""
+        """One row per ldap, in the order given, from the counts read."""
 
         summary_data = []
         for ldap_user in ldaps:
