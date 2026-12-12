@@ -126,6 +126,23 @@ class EmploymentSyncServiceTest(IsolatedAsyncioTestCase):
         written = json.loads(pipe.hset.call_args.kwargs["mapping"]["alice"])
         self.assertEqual(written["manager_ldap"], "bob")
 
+    async def test_stores_the_ldaps_lowercased(self):
+        """Azure keeps addresses as typed; the directory copy is lowercased."""
+        self.microsoft_service.get_all_microsoft_members = AsyncMock(
+            return_value=[
+                make_graph_user(
+                    "id-alice", "Alice@circlecat.org", manager_mail="Bob@circlecat.org"
+                )
+            ]
+        )
+        self._stub_redis(employee_ldaps=["alice", "carl", "dana"], cached_profiles={})
+        pipe = self.redis_client.pipeline.return_value
+
+        await self.service.sync_employment_profiles_to_redis()
+
+        written = json.loads(pipe.hset.call_args.kwargs["mapping"]["alice"])
+        self.assertEqual(written["manager_ldap"], "bob")
+
     async def test_writes_one_profile_per_in_scope_person(self):
         self.microsoft_service.get_all_microsoft_members = AsyncMock(
             return_value=[make_graph_user("id-alice", "alice@circlecat.org")]

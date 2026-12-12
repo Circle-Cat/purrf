@@ -283,7 +283,7 @@ class JiraHistorySyncService:
                     issue_key,
                 )
                 continue
-            ldap = ldap_info.get("name")
+            ldap = (ldap_info.get("name") or "").lower() or None
 
             status_info = fields.get("status", {})
             standard_status = self._preprocess_issue_status(status_info, issue_key)
@@ -423,7 +423,7 @@ class JiraHistorySyncService:
                 new_ldap = None
                 assignee_info = self._assignee(issue)
                 if assignee_info:
-                    new_ldap = assignee_info.get("name")
+                    new_ldap = (assignee_info.get("name") or "").lower() or None
 
                 old_raw_data = old_issue_detail_raw[i]
                 if old_raw_data is None:

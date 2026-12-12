@@ -56,7 +56,8 @@ class TestJiraHistorySyncService(TestCase):
             "key": self.mock_issue_1_key,
             "fields": {
                 "project": {"id": self.mock_issue_1_project_id},
-                "assignee": {"name": self.mock_issue_1_assignee_name},
+                # Jira keeps the username as typed; it is stored lowercased.
+                "assignee": {"name": "JohnDoe"},
                 "status": {"id": "6", "name": "Done"},  # DONE status
                 "summary": self.mock_issue_1_summary,
                 JIRA_STORY_POINT_FIELD: self.mock_issue_1_story_point,
