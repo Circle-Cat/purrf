@@ -21,6 +21,7 @@ py_test(
     srcs = ["pubsub_push_service_test.py"],
     deps = [
         "//backend/common:constants",
+        "//backend/common:environment_constants",
         "//backend/consumers:pubsub_push_service",
         "//backend/internal_activity_service:activity_query_cache",
     ],
