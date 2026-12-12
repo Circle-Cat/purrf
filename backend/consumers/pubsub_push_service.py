@@ -109,6 +109,10 @@ class PubSubPushService:
     ) -> PubSubPushOutcome:
         """Await ``process_fn(data, attributes)`` on the message a push envelope carries.
 
+        When ``collection_enabled`` is False, an authorized request returns
+        ``ACK`` immediately without decoding ``envelope``, calling
+        ``process_fn``, or clearing cache.
+
         ``process_fn`` returns whether it stored activity; if so, the cached
         results of ``cached_queries`` are dropped: today's only, or every
         range when ``clears_past_ranges``.
@@ -232,8 +236,10 @@ class PubSubPushService:
             envelope: The decoded JSON body, or None when it could not be read.
 
         Returns:
-            PubSubPushOutcome: REFUSED for an unknown caller; RETRY when the
-                message could not be read or processed; ACK otherwise.
+            PubSubPushOutcome: REFUSED for an unknown caller; RETRY when
+                collection is enabled and the message could not be read or
+                processed; ACK otherwise, including unreadable pushes from a
+                known caller when Gerrit collection is disabled.
         """
         return await self._receive(
             "Gerrit",
