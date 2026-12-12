@@ -1,8 +1,9 @@
+import os
 import base64
 import json
 import unittest
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from backend.common.constants import (
     ALL_GOOGLE_CHAT_EVENT_TYPES,
@@ -18,6 +19,7 @@ from backend.consumers.pubsub_push_service import (
     PubSubPushOutcome,
     PubSubPushService,
 )
+from backend.common.environment_constants import GERRIT_COLLECTION_ENABLED
 
 _BEARER = "Bearer push-token"
 _CHAT_EVENT = ALL_GOOGLE_CHAT_EVENT_TYPES[0]
@@ -33,6 +35,12 @@ def _envelope(payload, attributes=None):
 
 class PubSubPushServiceTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        # These tests describe the enabled behaviour; the disabled cases patch
+        # the switch off explicitly.
+        env = patch.dict(os.environ, {GERRIT_COLLECTION_ENABLED: "true"})
+        env.start()
+        self.addCleanup(env.stop)
+
         self.auth_service = MagicMock()
         self.auth_service.verify_google_token.return_value = {"sub": "111-pusher"}
         self.chat_processor = MagicMock()
@@ -174,6 +182,39 @@ class PubSubPushServiceTest(unittest.IsolatedAsyncioTestCase):
         outcome = await self.service.receive_microsoft_chat(
             _BEARER, _envelope({"changeType": "created", "resource": "r"})
         )
+
+        self.assertEqual(outcome, PubSubPushOutcome.REFUSED)
+        self._assert_nothing_processed()
+
+    async def test_disabled_gerrit_push_is_acked_without_storing(self):
+        payload = {"type": "comment-added", "change": {"number": 42}}
+
+        with patch.dict(os.environ, {GERRIT_COLLECTION_ENABLED: "false"}):
+            outcome = await self.service.receive_gerrit(_BEARER, _envelope(payload))
+
+        self.assertEqual(outcome, PubSubPushOutcome.ACK)
+        self.gerrit_processor.store_payload.assert_not_called()
+        self.activity_query_cache.clear_methods.assert_not_called()
+        self.activity_query_cache.clear_current.assert_not_called()
+
+    async def test_disabled_gerrit_push_does_not_retry_on_an_unreadable_envelope(self):
+        # A malformed payload normally answers RETRY, which would make Pub/Sub
+        # redeliver it forever while collection is deliberately off.
+        with patch.dict(os.environ, {GERRIT_COLLECTION_ENABLED: "false"}):
+            outcome = await self.service.receive_gerrit(_BEARER, None)
+
+        self.assertEqual(outcome, PubSubPushOutcome.ACK)
+        self.gerrit_processor.store_payload.assert_not_called()
+        self.activity_query_cache.clear_methods.assert_not_called()
+        self.activity_query_cache.clear_current.assert_not_called()
+
+    async def test_disabled_gerrit_push_refuses_unknown_caller(self):
+        self.auth_service.verify_google_token.return_value = {"sub": "other"}
+
+        with patch.dict(os.environ, {GERRIT_COLLECTION_ENABLED: "false"}):
+            outcome = await self.service.receive_gerrit(
+                _BEARER, _envelope({"type": "x"})
+            )
 
         self.assertEqual(outcome, PubSubPushOutcome.REFUSED)
         self._assert_nothing_processed()
