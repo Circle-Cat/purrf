@@ -494,7 +494,7 @@ class GoogleCalendarSyncService:
                     if join_ts == 0:
                         continue
 
-                    ldap = email.split("@")[0]
+                    ldap = email.split("@")[0].lower()
                     join_time = datetime.fromtimestamp(join_ts, tz=timezone.utc)
                     leave_time = datetime.fromtimestamp(
                         join_ts + duration, tz=timezone.utc

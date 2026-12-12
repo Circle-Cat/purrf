@@ -156,7 +156,7 @@ class MicrosoftMemberSyncService:
             if not member.mail or "@" not in member.mail:
                 continue
 
-            ldap = member.mail.split("@")[0]
+            ldap = member.mail.split("@")[0].lower()
             display_name = member.display_name
 
             member_group = None

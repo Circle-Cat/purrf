@@ -153,6 +153,14 @@ class UnknownEligibilityTest(unittest.TestCase):
 
         self.assertEqual(report.unknown_eligibility, {"alice": ["employeeType"]})
 
+    def test_an_address_typed_with_capitals_matches_its_ldap(self):
+        report = build_coverage_report(
+            frozenset({"alice"}),
+            [_raw(mail="Alice@u.circlecat.org", employeeType=None)],
+        )
+
+        self.assertEqual(report.unknown_eligibility, {"alice": ["employeeType"]})
+
     def test_a_blank_office_location_on_an_employee_is_reported(self):
         report = build_coverage_report(
             frozenset({"alice"}),

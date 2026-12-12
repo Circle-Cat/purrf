@@ -112,7 +112,7 @@ def build_employment_profile(raw: dict) -> EmploymentProfile:
         one bad row never aborts a whole sync.
     """
     mail = raw.get("mail") or ""
-    ldap = mail.split("@")[0] if "@" in mail else mail
+    ldap = (mail.split("@")[0] if "@" in mail else mail).lower()
 
     level, malformed_job_title = parse_level(raw.get("jobTitle"))
     hire_date = _as_date(raw.get("employeeHireDate"))

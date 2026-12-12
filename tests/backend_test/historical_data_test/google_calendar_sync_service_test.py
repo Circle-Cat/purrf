@@ -486,7 +486,7 @@ class TestGoogleCalendarSyncService(TestCase):
                 {
                     "events": [
                         {
-                            "actor": {"email": "bob@circlecat.org"},
+                            "actor": {"email": "Bob@circlecat.org"},
                             "parameters": [
                                 {
                                     "name": "start_timestamp_seconds",
