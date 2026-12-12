@@ -62,6 +62,8 @@ suspendCronjobs:
   - check-chat-subscriptions
   - update-github-activity
   - update-linear-issues
+  # No chat messages are stored here to count.
+  - recount-chat-weeks
   # The leave jobs, always together (see values.yaml). Run them by hand when a
   # test needs a week's accrual or a year's close.
   - leave-weekly-accrual
