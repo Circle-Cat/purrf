@@ -394,7 +394,7 @@ def _manager_ldap(graph_user) -> str | None:
     mail = getattr(manager, "mail", None) if manager is not None else None
     if not mail or "@" not in mail:
         return None
-    return mail.split("@")[0]
+    return mail.split("@")[0].lower()
 
 
 def _as_text(value) -> str | None:

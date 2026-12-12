@@ -125,6 +125,13 @@ class TestInternalOnboardingTrainingService(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.service.is_intern_address("kit.example@u.circlecat.org"))
         self.redis.hexists.assert_called_once_with(_INTERNS_KEY, "kit.example")
 
+    async def test_is_intern_address_looks_up_the_lowercased_local_part(self):
+        self.redis.hexists = MagicMock(return_value=True)
+
+        self.service.is_intern_address("Kit.Example@u.circlecat.org")
+
+        self.redis.hexists.assert_called_once_with(_INTERNS_KEY, "kit.example")
+
     async def test_is_intern_address_skips_a_non_company_address(self):
         """A personal address shares no ldap with the snapshot, even when its
         local part happens to match one."""

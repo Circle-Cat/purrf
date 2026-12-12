@@ -143,7 +143,7 @@ class TestGoogleService(TestCase):
                     "emailAddresses": [
                         {
                             "metadata": {"source": {"id": "456"}},
-                            "value": "user2@example.com",
+                            "value": "User2@example.com",
                         }
                     ]
                 },
@@ -398,7 +398,7 @@ class TestGoogleService(TestCase):
         Tests successful retrieval of an LDAP for a given user ID.
         """
         user_id = "12345"
-        mock_response = {"emailAddresses": [{"value": "test.user@example.com"}]}
+        mock_response = {"emailAddresses": [{"value": "Test.User@example.com"}]}
         execute_mock = (
             self.mock_google_people_client.people.return_value.get.return_value.execute
         )
