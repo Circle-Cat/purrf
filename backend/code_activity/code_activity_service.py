@@ -32,6 +32,7 @@ class CodeActivityService:
         ldap_service,
         date_time_util,
         today=lambda: datetime.now(timezone.utc).date(),
+        now=lambda: datetime.now(timezone.utc),
     ):
         """
         Args:
@@ -42,6 +43,7 @@ class CodeActivityService:
             ldap_service: LdapService, for the default list of people.
             date_time_util: DateTimeUtil, for reading date ranges.
             today: Today's UTC date; replaceable in tests.
+            now: The current moment; replaceable in tests.
         """
         self.logger = logger
         self.code_weekly_stats_repository = code_weekly_stats_repository
@@ -50,6 +52,7 @@ class CodeActivityService:
         self.ldap_service = ldap_service
         self.date_time_util = date_time_util
         self.today = today
+        self.now = now
 
     def _range(
         self, start_date: str | None, end_date: str | None, zone: str | None = None
@@ -188,9 +191,11 @@ class CodeActivityService:
         covered = split.covered
         repos = [r for r in (repos or []) if r] or None
         totals = await self._totals(session, ldaps, split, repos)
+        # Today is the asker's, as on the date picker: the end comes back in
+        # their zone.
         open_counts = (
             await self._open_counts(session, ldaps)
-            if end.astimezone(timezone.utc).date() == self.today()
+            if end.date() == self.now().astimezone(end.tzinfo).date()
             else None
         )
         result = {}
