@@ -1,10 +1,17 @@
 import { useState } from "react";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom/vitest";
 import DataSearch from "@/pages/DataSearch/index.jsx";
 import Tab from "@/pages/DataSearch/components/DataSourceReportTabs";
+import DateRangePicker from "@/components/common/DateRangePicker";
+
+// The viewer's profile zone; null while the profile loads.
+const viewerTimezone = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/useViewerTimezone", () => ({
+  useViewerTimezone: () => viewerTimezone(),
+}));
 
 /**
  * Mock MemberSelector:
@@ -142,6 +149,12 @@ describe("DataSearch page", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // Not the runner's UTC, so a search in the browser's zone shows.
+    viewerTimezone.mockReturnValue("Asia/Shanghai");
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("updates date range via DateRangePicker mock", async () => {
@@ -357,6 +370,50 @@ describe("DataSearch page", () => {
     expect(screen.getByRole("button", { name: /^search$/i })).toBeDisabled();
   });
 
+  it("keeps Search disabled, saying nothing, until the zone is known", async () => {
+    viewerTimezone.mockReturnValue(null);
+    const { rerender } = render(<DataSearch />);
+    await pickMemberAndDates();
+    await user.click(screen.getByRole("button", { name: /data source/i }));
+    await user.click(
+      within(await screen.findByTestId("mock-data-source-selector")).getByRole(
+        "button",
+        { name: /confirm selection/i },
+      ),
+    );
+
+    const search = screen.getByRole("button", { name: /^search$/i });
+    expect(search).toBeDisabled();
+    await user.hover(search.parentElement);
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/loading your time zone/i),
+    ).not.toBeInTheDocument();
+
+    viewerTimezone.mockReturnValue("Asia/Shanghai");
+    rerender(<DataSearch />);
+
+    expect(screen.getByRole("button", { name: /^search$/i })).toBeEnabled();
+  });
+
+  it("caps the picker at today in the profile zone", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // Mar 11 04:00 in Shanghai, still Mar 10 in the runner's UTC.
+    vi.setSystemTime(new Date("2026-03-10T20:00:00Z"));
+
+    viewerTimezone.mockReturnValue(null);
+    const { rerender } = render(<DataSearch />);
+    expect(vi.mocked(DateRangePicker).mock.calls.at(-1)[0].today).toBe(
+      undefined,
+    );
+
+    viewerTimezone.mockReturnValue("Asia/Shanghai");
+    rerender(<DataSearch />);
+    expect(vi.mocked(DateRangePicker).mock.calls.at(-1)[0].today).toBe(
+      "2026-03-11",
+    );
+  });
+
   it("Search button shows Tab component with committed params when all fields are present", async () => {
     render(<DataSearch />);
     // 1. Select LDAP
@@ -401,6 +458,7 @@ describe("DataSearch page", () => {
           ldaps: ["alice"],
           startDate: "2024-01-01",
           endDate: "2024-01-31",
+          timeZone: "Asia/Shanghai",
           selectedDataSources: "mockDataSourceSelection",
         },
       }),

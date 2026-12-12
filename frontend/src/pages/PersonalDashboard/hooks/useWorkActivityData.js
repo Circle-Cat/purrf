@@ -1,14 +1,18 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { getMySummary } from "@/api/dashboardApi";
-import { formatLocalYmd } from "@/utils/dateTime";
+import { todayYmdInTz } from "@/utils/dateTime";
+import { useViewerTimezone } from "@/hooks/useViewerTimezone";
 
 /**
  * Fetches and manages the current user's work activity summary for a given date range.
  *
- * `codeWeekStart` and `codeWeekEnd` are the Monday and Sunday the merged
- * counts really cover; see `codeWeeksRange`.
+ * Every date is taken in the viewer's profile zone (see useViewerTimezone):
+ * today, the default range and the range asked for. Nothing is fetched until
+ * that zone is known. `codeCoveredStart` and `codeCoveredEnd` are the first
+ * and last moment the counts really cover, and `timeZone` the zone they were
+ * asked in; see `coveredRange`.
  *
- * Defaults to the current calendar month (local time). The fetch is skipped
+ * Defaults to the current calendar month in that zone. The fetch is skipped
  * when `enabled` is false, avoiding unnecessary requests for non-internal users.
  *
  * @param {{ enabled?: boolean }} options
@@ -18,8 +22,9 @@ import { formatLocalYmd } from "@/utils/dateTime";
  *   summary: {
  *     startDate: string,
  *     endDate: string,
- *     codeWeekStart: string|null,
- *     codeWeekEnd: string|null,
+ *     timeZone: string|null,
+ *     codeCoveredStart: string|null,
+ *     codeCoveredEnd: string|null,
  *     summary: {
  *       tasksDone: number,
  *       mergedCLs: number,
@@ -28,81 +33,91 @@ import { formatLocalYmd } from "@/utils/dateTime";
  *       chatMessages: number,
  *     }
  *   },
+ *   today: string,
  *   isPersonalSummaryLoading: boolean,
  *   loadError: boolean,
  *   fetchPersonalSummary: (startDate: string, endDate: string) => Promise<void>
  * }}
  */
 export const useWorkActivityData = ({ enabled = true } = {}) => {
-  const [summary, setSummary] = useState(() => {
-    const today = new Date();
-    const firstOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
-
-    return {
-      startDate: formatLocalYmd(firstOfMonth),
-      endDate: formatLocalYmd(today),
-      codeWeekStart: null,
-      codeWeekEnd: null,
-      summary: {
-        tasksDone: 0,
-        mergedCLs: 0,
-        mergedLOC: 0,
-        meetingHours: 0,
-        chatMessages: 0,
-      },
-    };
+  const timeZone = useViewerTimezone();
+  const today = timeZone ? todayYmdInTz(timeZone) : "";
+  const [summary, setSummary] = useState({
+    startDate: "",
+    endDate: "",
+    timeZone: null,
+    codeCoveredStart: null,
+    codeCoveredEnd: null,
+    summary: {
+      tasksDone: 0,
+      mergedCLs: 0,
+      mergedLOC: 0,
+      meetingHours: 0,
+      chatMessages: 0,
+    },
   });
 
+  // Loading from the start: the first fetch waits for the profile zone.
   const [isPersonalSummaryLoading, setIsPersonalSummaryLoading] =
-    useState(false);
+    useState(enabled);
   // The last search failed, so `summary` does not hold its range's counts.
   const [loadError, setLoadError] = useState(false);
 
   // Counts the searches made, so an answer to an older one can be told apart.
   const latestRequest = useRef(0);
 
-  const fetchPersonalSummary = useCallback(async (startDate, endDate) => {
-    const request = ++latestRequest.current;
-    const isLatest = () => request === latestRequest.current;
-    try {
-      setIsPersonalSummaryLoading(true);
-      setLoadError(false);
+  const fetchPersonalSummary = useCallback(
+    async (startDate, endDate) => {
+      if (!timeZone) return;
+      const request = ++latestRequest.current;
+      const isLatest = () => request === latestRequest.current;
+      try {
+        setIsPersonalSummaryLoading(true);
+        setLoadError(false);
 
-      const res = await getMySummary({ startDate, endDate });
-      // A newer search was made meanwhile; its answer is the one to show.
-      if (!isLatest()) return;
-      const data = res?.data;
+        const res = await getMySummary({ startDate, endDate, timeZone });
+        // A newer search was made meanwhile; its answer is the one to show.
+        if (!isLatest()) return;
+        const data = res?.data;
 
-      setSummary({
-        startDate,
-        endDate,
-        codeWeekStart: data.codeWeekStart ?? null,
-        codeWeekEnd: data.codeWeekEnd ?? null,
-        summary: {
-          tasksDone: data.taskDone ?? 0,
-          mergedCLs: data.clMerged ?? 0,
-          mergedLOC: data.locMerged ?? 0,
-          meetingHours: data.meetingHours ?? 0,
-          chatMessages: data.chatCount ?? 0,
-        },
-      });
-    } catch (err) {
-      if (isLatest()) {
-        console.error("Failed to fetch summary", err);
-        setLoadError(true);
+        setSummary({
+          startDate,
+          endDate,
+          timeZone,
+          codeCoveredStart: data.codeCoveredStart ?? null,
+          codeCoveredEnd: data.codeCoveredEnd ?? null,
+          summary: {
+            tasksDone: data.taskDone ?? 0,
+            mergedCLs: data.clMerged ?? 0,
+            mergedLOC: data.locMerged ?? 0,
+            meetingHours: data.meetingHours ?? 0,
+            chatMessages: data.chatCount ?? 0,
+          },
+        });
+      } catch (err) {
+        if (isLatest()) {
+          console.error("Failed to fetch summary", err);
+          setLoadError(true);
+        }
+      } finally {
+        if (isLatest()) setIsPersonalSummaryLoading(false);
       }
-    } finally {
-      if (isLatest()) setIsPersonalSummaryLoading(false);
-    }
-  }, []);
+    },
+    [timeZone],
+  );
 
   useEffect(() => {
-    if (!enabled) return;
-    fetchPersonalSummary(summary.startDate, summary.endDate);
-  }, [enabled, fetchPersonalSummary]);
+    if (!enabled || !timeZone) return;
+    // This month so far, shown in the picker while it loads.
+    const startDate = `${today.slice(0, 8)}01`;
+    setSummary((prev) => ({ ...prev, startDate, endDate: today }));
+    fetchPersonalSummary(startDate, today);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, timeZone, fetchPersonalSummary]);
 
   return {
     summary,
+    today,
     isPersonalSummaryLoading,
     loadError,
     fetchPersonalSummary,

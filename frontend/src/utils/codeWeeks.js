@@ -1,3 +1,5 @@
+import { TZDate } from "@date-fns/tz";
+
 import { formatInTz } from "@/utils/dateTime";
 
 /** Marks a count that covers other days than picked, and starts its footnote. */
@@ -5,43 +7,55 @@ export const CODE_WEEKS_MARK = "*";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** Drops digits past milliseconds, which Date.parse need not read. */
+const toMs = (iso) => Date.parse(iso.replace(/(\.\d{3})\d+/, "$1"));
+
+/** 00:00 on a "yyyy-MM-dd" day in tz, plus `addDays`, as epoch ms. */
+const midnightInTz = (ymd, tz, addDays = 0) => {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return +new TZDate(y, m - 1, d + addDays, tz);
+};
+
 /**
- * The days behind the code counts, when they are not the range picked, in
- * the viewer's zone.
+ * The time a count really covers, when it is not the range picked, in the
+ * viewer's zone.
  *
- * Weeks before the last 12 are kept only as UTC weekly totals, so the backend
- * counts them whole and the days after them to the day, and says which days
- * it covered as `code_week_start` and `code_week_end`. The start is a Monday
- * when older weeks were read; the end is the day picked, or a Sunday when
- * the recent days had to be read as whole weeks too. Shown from 00:00 UTC on
- * the first day to 00:00 UTC the day after the last, in the viewer's zone
- * and to the hour, only when they are not the days picked.
+ * Weeks before the activity window are kept only as UTC weekly totals, so
+ * the backend counts them whole, from 00:00 UTC on a Monday to the end of a
+ * Sunday, and the days after them to the day in the zone asked in. It says
+ * what it covered as its first and last moment. Shown from the first moment
+ * to the one after the last, to the hour, only when that is not the range
+ * picked: 00:00 on its first day to 00:00 after its last, in tz. A start
+ * moved up to the window's first moment counts as the range picked: the
+ * records before it are gone, but nothing was counted whole.
  *
  * @param {Object} params
  * @param {string} params.startDate - First day picked, "yyyy-MM-dd".
  * @param {string} params.endDate - Last day picked, "yyyy-MM-dd".
- * @param {string|null|undefined} params.weekStart - First day counted.
- * @param {string|null|undefined} params.weekEnd - Last day counted.
- * @param {string} params.tz - IANA zone to show the times in.
- * @returns {string|null} "Nov 30, 2026 08:00 – Dec 7, 2026 08:00
- *   (Asia/Shanghai)"; null when the days are the range picked or are not
- *   known.
+ * @param {string|null|undefined} params.from - First moment counted, ISO.
+ * @param {string|null|undefined} params.until - Last moment counted, ISO.
+ * @param {string|null|undefined} params.tz - IANA zone the range was asked
+ *   in and is shown in.
+ * @returns {string|null} "Aug 31, 2026 08:00 – Dec 7, 2026 00:00
+ *   (Asia/Shanghai)"; null when it is the range picked or is not known.
  */
-export const codeWeeksRange = ({
-  startDate,
-  endDate,
-  weekStart,
-  weekEnd,
-  tz,
-}) => {
-  if (!weekStart || !weekEnd) return null;
-  if (weekStart === startDate && weekEnd === endDate) return null;
-  const from = `${weekStart}T00:00:00Z`;
-  const until = new Date(
-    Date.parse(`${weekEnd}T00:00:00Z`) + DAY_MS,
-  ).toISOString();
-  const at = (iso) => formatInTz(iso, tz, "MMM d, yyyy HH:mm");
-  return `${at(from)} – ${at(until)} (${tz})`;
+export const coveredRange = ({ startDate, endDate, from, until, tz }) => {
+  if (!from || !until || !tz || !startDate || !endDate) return null;
+  const first = toMs(from);
+  // The moment after the last: the end of a day is its last microsecond or
+  // second, so the next whole second is the following midnight.
+  const after = Math.floor(toMs(until) / 1000) * 1000 + 1000;
+  if (Number.isNaN(first) || Number.isNaN(after)) return null;
+  const pickedStart = midnightInTz(startDate, tz);
+  const windowStart = Date.parse(`${activityWindowStart()}T00:00:00Z`);
+  const startsAsPicked =
+    first === pickedStart || (first === windowStart && first > pickedStart);
+  if (startsAsPicked && after === midnightInTz(endDate, tz, 1)) {
+    return null;
+  }
+  const at = (ms) =>
+    formatInTz(new Date(ms).toISOString(), tz, "MMM d, yyyy HH:mm");
+  return `${at(first)} – ${at(after)} (${tz})`;
 };
 
 /**
@@ -51,7 +65,7 @@ export const codeWeeksRange = ({
  * GitHub event sets are stale, code reads the window's days as whole weeks
  * too, and the footnote then names code's wider days.
  *
- * @param {string} range - From {@link codeWeeksRange}.
+ * @param {string} range - From {@link coveredRange}.
  * @returns {string}
  */
 export const activityCountsNote = (range) =>
@@ -61,7 +75,7 @@ export const activityCountsNote = (range) =>
  * The line above the Code report, where every count but the open pull
  * requests covers these days.
  *
- * @param {string} range - From {@link codeWeeksRange}.
+ * @param {string} range - From {@link coveredRange}.
  * @returns {string}
  */
 export const codeReportNote = (range) =>
@@ -72,7 +86,7 @@ export const codeReportNote = (range) =>
  * points cover these days; open issues are counted as they are now. Weeks
  * before the last 12 are counted whole and their issues are not listed.
  *
- * @param {string} range - From {@link codeWeeksRange}.
+ * @param {string} range - From {@link coveredRange}.
  * @returns {string}
  */
 export const tasksReportNote = (range) =>
@@ -81,7 +95,7 @@ export const tasksReportNote = (range) =>
 /**
  * The line above the Chat report, where the message counts cover these days.
  *
- * @param {string} range - From {@link codeWeeksRange}.
+ * @param {string} range - From {@link coveredRange}.
  * @returns {string}
  */
 export const chatReportNote = (range) =>
@@ -128,7 +142,7 @@ export const calendarReportNote = (windowStart, tz) =>
  * The line above the Calendar report's meeting hours, when they cover other
  * days than picked.
  *
- * @param {string} range - From {@link codeWeeksRange}.
+ * @param {string} range - From {@link coveredRange}.
  * @returns {string}
  */
 export const meetingHoursNote = (range) =>
