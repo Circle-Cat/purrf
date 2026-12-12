@@ -107,6 +107,29 @@ describe("WorkActivityDataCard", () => {
     expect(screen.getByText("Search")).toBeDisabled();
   });
 
+  it("shows no counts when the last search failed, and retries it", () => {
+    const onSearch = vi.fn();
+    render(
+      <WorkActivityDataCard
+        initialData={mockData}
+        isLoading={false}
+        loadError
+        onSearch={onSearch}
+      />,
+    );
+
+    expect(
+      screen.getByText("Couldn't load your work activity."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("1,200")).toBeNull();
+
+    fireEvent.click(screen.getByText("Retry"));
+    expect(onSearch).toHaveBeenCalledWith({
+      startDate: "2026-01-01",
+      endDate: "2026-01-31",
+    });
+  });
+
   it("should display 0 when summary is empty", () => {
     render(
       <WorkActivityDataCard initialData={{ summary: {} }} isLoading={false} />,
