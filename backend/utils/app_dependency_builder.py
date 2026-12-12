@@ -720,7 +720,6 @@ class AppDependencyBuilder:
             code_activity_service=self.code_activity_service,
             date_time_util=self.date_time_util,
             user_emails_repository=self.user_emails_repository,
-            activity_query_cache=self.activity_query_cache,
         )
         self.internal_activity_controller = InternalActivityController(
             ldap_service=self.ldap_service,
