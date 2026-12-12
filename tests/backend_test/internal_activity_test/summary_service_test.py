@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from unittest import IsolatedAsyncioTestCase, main
 from unittest.mock import AsyncMock, Mock
 from backend.internal_activity_service.summary_service import SummaryService
@@ -7,8 +7,13 @@ from backend.dto.user_context_dto import UserContextDto
 
 SEPT_START = datetime(2025, 9, 1, tzinfo=timezone.utc)
 SEPT_END = datetime(2025, 9, 30, 23, 59, 59, tzinfo=timezone.utc)
-# What the code service's covered_days stub gives for September 2025.
-SEPT_WEEKS = {"code_week_start": "2025-08-25", "code_week_end": "2025-10-05"}
+# What the code service's covered stub gives for September 2025.
+SEPT_WEEKS = {
+    "code_covered_start": "2025-08-25T00:00:00+00:00",
+    "code_covered_end": "2025-10-05T23:59:59.999999+00:00",
+    "code_week_start": "2025-08-25",
+    "code_week_end": "2025-10-05",
+}
 
 
 class TestSummaryService(IsolatedAsyncioTestCase):
@@ -31,10 +36,10 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         self.mock_code_service = Mock()
         self.mock_code_service.totals_by_ldap = AsyncMock(return_value={})
         # Neither end is a day of the range asked for, so a row that took
-        # its weeks from the range instead of covered_days would not match.
-        self.mock_code_service.covered_days.return_value = (
-            date(2025, 8, 25),
-            date(2025, 10, 5),
+        # its weeks from the range instead of covered would not match.
+        self.mock_code_service.covered.return_value = (
+            datetime(2025, 8, 25, tzinfo=timezone.utc),
+            datetime(2025, 10, 5, 23, 59, 59, 999999, tzinfo=timezone.utc),
         )
         self.mock_date_time_util = Mock()
 
@@ -125,7 +130,7 @@ class TestSummaryService(IsolatedAsyncioTestCase):
         self.mock_code_service.totals_by_ldap.assert_awaited_once_with(
             self.session, [ldap_user], "2025-09-01", "2025-09-30", None
         )
-        self.mock_code_service.covered_days.assert_called_once_with(
+        self.mock_code_service.covered.assert_called_once_with(
             "2025-09-01", "2025-09-30", None
         )
         self.mock_jira_service.get_issues_summary.assert_awaited_once()
@@ -355,6 +360,8 @@ class TestGetMySummary(IsolatedAsyncioTestCase):
         self.assertEqual(result.cl_merged, 10)
         self.assertEqual(result.loc_merged, 500)
         self.assertEqual(result.task_done, 2)
+        self.assertEqual(result.code_covered_start, "2025-08-25T00:00:00+00:00")
+        self.assertEqual(result.code_covered_end, "2025-10-05T23:59:59.999999+00:00")
         self.assertEqual(result.code_week_start, "2025-08-25")
         self.assertEqual(result.code_week_end, "2025-10-05")
 

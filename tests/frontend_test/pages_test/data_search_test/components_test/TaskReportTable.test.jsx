@@ -12,10 +12,6 @@ import "@testing-library/jest-dom/vitest";
 import TaskReportTable from "@/pages/DataSearch/components/TaskReportTable";
 import { getTaskDetails, getTaskBrief } from "@/api/dataSearchApi";
 
-vi.mock("@/hooks/useViewerTimezone", () => ({
-  useViewerTimezone: () => "Asia/Shanghai",
-}));
-
 vi.mock("@/api/dataSearchApi", () => ({
   getTaskDetails: vi.fn(),
   getTaskBrief: vi.fn(),
@@ -25,6 +21,7 @@ const mockTaskReportProps = {
   searchParams: {
     startDate: "2025-09-01",
     endDate: "2025-09-10",
+    timeZone: "Asia/Shanghai",
     projectIds: ["PROJ1", "PROJ2"],
     statusList: ["todo", "done", "in_progress"],
     ldaps: ["user1", "user2"],
@@ -38,6 +35,7 @@ const mockTaskReportPropsDoneOnly = {
   searchParams: {
     startDate: "2025-09-01",
     endDate: "2025-09-10",
+    timeZone: "Asia/Shanghai",
     projectIds: ["PROJ1", "PROJ2"],
     statusList: ["done"],
     ldaps: ["user1", "user2"],
@@ -331,9 +329,11 @@ describe("TaskReportTable", () => {
           todo_count: 0,
           done_story_points_total: 5,
         },
+        // Older weeks whole from 00:00 UTC, the rest to the end of the
+        // last day picked in Shanghai.
         time_range: {
-          start_dt: "2025-09-01",
-          end_dt: "2025-09-14",
+          start_dt: "2025-09-01T00:00:00+00:00",
+          end_dt: "2025-09-10T23:59:59.999999+08:00",
           whole_weeks: true,
         },
       },
@@ -344,7 +344,7 @@ describe("TaskReportTable", () => {
     expect(within(doneRow).getByText("9")).toBeInTheDocument();
     expect(within(doneRow).getByText("(1 listed)")).toBeInTheDocument();
     expect(screen.getByTestId("tasks-weeks-note")).toHaveTextContent(
-      "Done counts and story points cover Sep 1, 2025 08:00 – Sep 15, 2025 08:00 (Asia/Shanghai), where some weeks can only be counted whole and their issues are not listed.",
+      "Done counts and story points cover Sep 1, 2025 08:00 – Sep 11, 2025 00:00 (Asia/Shanghai), where some weeks can only be counted whole and their issues are not listed.",
     );
   });
 
@@ -361,8 +361,8 @@ describe("TaskReportTable", () => {
           done_story_points_total: 5,
         },
         time_range: {
-          start_dt: "2025-09-01T00:00:00+00:00",
-          end_dt: "2025-09-10T23:59:59.999999+00:00",
+          start_dt: "2025-09-01T00:00:00+08:00",
+          end_dt: "2025-09-10T23:59:59.999999+08:00",
           whole_weeks: false,
         },
       },

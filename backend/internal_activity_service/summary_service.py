@@ -44,9 +44,10 @@ class SummaryService:
     ) -> list:
         """Private method to fetch summary data for given LDAPs.
 
-        Each row also carries the days the code counts
-        cover, ``code_week_start`` and ``code_week_end``: see
-        CodeActivityService.covered_days.
+        Each row also carries the first and last moment the code counts
+        cover, ``code_covered_start`` and ``code_covered_end`` (see
+        CodeActivityService.covered), and the days they fall on,
+        ``code_week_start`` and ``code_week_end``.
         """
         if not ldaps:
             return []
@@ -57,7 +58,7 @@ class SummaryService:
         code_totals = await self.code_activity_service.totals_by_ldap(
             session, ldaps, start_date, end_date, zone
         )
-        week_start, week_end = self.code_activity_service.covered_days(
+        covered_start, covered_end = self.code_activity_service.covered(
             start_date, end_date, zone
         )
         task_summary = await self.task_analytics_service.get_issues_summary(
@@ -103,8 +104,10 @@ class SummaryService:
         return [
             {
                 **row,
-                "code_week_start": week_start.isoformat(),
-                "code_week_end": week_end.isoformat(),
+                "code_covered_start": covered_start.isoformat(),
+                "code_covered_end": covered_end.isoformat(),
+                "code_week_start": covered_start.date().isoformat(),
+                "code_week_end": covered_end.date().isoformat(),
             }
             for row in rows
         ]
@@ -171,6 +174,8 @@ class SummaryService:
             cl_merged=summary_dict.get("cl_merged", 0),
             loc_merged=summary_dict.get("loc_merged", 0),
             task_done=summary_dict.get("task_done", 0),
+            code_covered_start=summary_dict.get("code_covered_start"),
+            code_covered_end=summary_dict.get("code_covered_end"),
             code_week_start=summary_dict.get("code_week_start"),
             code_week_end=summary_dict.get("code_week_end"),
         )

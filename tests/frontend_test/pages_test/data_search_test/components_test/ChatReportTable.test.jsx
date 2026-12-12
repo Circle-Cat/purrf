@@ -18,10 +18,6 @@ vi.mock("@/api/dataSearchApi", () => ({
   getGoogleChatMessagesCount: vi.fn(),
 }));
 
-vi.mock("@/hooks/useViewerTimezone", () => ({
-  useViewerTimezone: () => "Asia/Shanghai",
-}));
-
 vi.mock("@/utils/flattenScheduleData", () => ({
   flattenMicrosoftChatData: vi.fn(),
   flattenGoogleChatData: vi.fn(),
@@ -70,6 +66,7 @@ describe("ChatReportTable", () => {
       searchParams: {
         startDate: "2025-01-01",
         endDate: "2025-01-31",
+        timeZone: "Asia/Shanghai",
         ldaps: ["user1", "user2"],
         chatProviderList: [
           { provider: ChatProvider.Microsoft },
@@ -122,10 +119,11 @@ describe("ChatReportTable", () => {
   });
 
   it("says which days the counts cover when they are not the range picked", async () => {
-    // 1 to 31 Jan 2025 starts before the window: from Mon 30 Dec 2024.
+    // 1 to 31 Jan 2025 starts before the window: from Mon 30 Dec 2024 in
+    // UTC, to the end of 31 Jan in Shanghai.
     const covered = {
       start_date: "2024-12-30T00:00:00+00:00",
-      end_date: "2025-01-31T23:59:59.999999+00:00",
+      end_date: "2025-01-31T23:59:59.999999+08:00",
     };
     getMicrosoftChatMessagesCount.mockResolvedValue({
       data: { ...covered, result: { user1: 10, user2: 20 } },
@@ -137,14 +135,14 @@ describe("ChatReportTable", () => {
     render(<ChatReportTable {...mockProps} />);
 
     expect(await screen.findByTestId("chat-weeks-note")).toHaveTextContent(
-      "Chat counts cover Dec 30, 2024 08:00 – Feb 1, 2025 08:00 (Asia/Shanghai), where some weeks can only be counted whole.",
+      "Chat counts cover Dec 30, 2024 08:00 – Feb 1, 2025 00:00 (Asia/Shanghai), where some weeks can only be counted whole.",
     );
   });
 
   it("says nothing about weeks when the counts cover the range picked", async () => {
     const covered = {
-      start_date: "2025-01-01T00:00:00+00:00",
-      end_date: "2025-01-31T23:59:59.999999+00:00",
+      start_date: "2025-01-01T00:00:00+08:00",
+      end_date: "2025-01-31T23:59:59.999999+08:00",
     };
     getMicrosoftChatMessagesCount.mockResolvedValue({
       data: { ...covered, result: { user1: 10, user2: 20 } },
@@ -184,8 +182,8 @@ describe("ChatReportTable", () => {
     await act(async () => {
       newer.resolve({
         data: {
-          start_date: "2025-01-02T00:00:00+00:00",
-          end_date: "2025-01-31T23:59:59+00:00",
+          start_date: "2025-01-02T00:00:00+08:00",
+          end_date: "2025-01-31T23:59:59+08:00",
           result: { newer: 2 },
         },
       });
@@ -218,11 +216,13 @@ describe("ChatReportTable", () => {
       expect(getMicrosoftChatMessagesCount).toHaveBeenCalledWith({
         startDate: "2025-01-01",
         endDate: "2025-01-31",
+        timeZone: "Asia/Shanghai",
         ldaps: ["user1", "user2"],
       });
       expect(getGoogleChatMessagesCount).toHaveBeenCalledWith({
         startDate: "2025-01-01",
         endDate: "2025-01-31",
+        timeZone: "Asia/Shanghai",
         ldaps: ["user1", "user2"],
         spaceIds: ["space1", "space2"],
       });
@@ -247,6 +247,7 @@ describe("ChatReportTable", () => {
       expect(getGoogleChatMessagesCount).toHaveBeenCalledWith({
         startDate: "2025-01-01",
         endDate: "2025-01-31",
+        timeZone: "Asia/Shanghai",
         ldaps: ["user1", "user2"],
         spaceIds: ["space1", "space2"],
       });

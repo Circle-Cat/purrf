@@ -520,25 +520,25 @@ class TestDateTimeUtil(TestCase):
                 "2024-06-01T00:00:00+08:00",
                 "2024-06-10T23:59:59.999999+08:00",
             ),
-            # Today in Beijing is asked for, and read until the end of
-            # today in UTC: nothing later is recorded.
+            # Today in Beijing is asked for, and ends where today ends
+            # there, though most of it is still to come.
             (
                 "2024-06-29",
                 "2024-06-29",
                 "2024-06-29T00:00:00+08:00",
-                "2024-06-29T07:59:59.999999+08:00",
+                "2024-06-29T23:59:59.999999+08:00",
             ),
             (
                 "2024-06-29",
                 None,
                 "2024-06-29T00:00:00+08:00",
-                "2024-06-29T07:59:59.999999+08:00",
+                "2024-06-29T23:59:59.999999+08:00",
             ),
             (
                 None,
                 None,
                 "2024-05-29T00:00:00+08:00",
-                "2024-06-29T07:59:59.999999+08:00",
+                "2024-06-29T23:59:59.999999+08:00",
             ),
         ]
         for start_str, end_str, expected_start, expected_end in cases:

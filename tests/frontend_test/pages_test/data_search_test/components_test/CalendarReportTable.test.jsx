@@ -24,10 +24,6 @@ vi.mock("@/api/dataSearchApi", () => ({
   getGoogleCalendarEvents: vi.fn(),
 }));
 
-vi.mock("@/hooks/useViewerTimezone", () => ({
-  useViewerTimezone: () => "Asia/Shanghai",
-}));
-
 vi.mock("@/components/common/Table", () => ({
   default: vi.fn((props) => (
     <div data-testid="mock-table">
@@ -95,6 +91,7 @@ describe("CalendarReportTable", () => {
       searchParams: {
         startDate: "2025-09-01",
         endDate: "2025-09-30",
+        timeZone: "Asia/Shanghai",
         calendarIds: ["id1"],
         ldaps: ["ldapA", "ldapB"],
       },
@@ -202,6 +199,26 @@ describe("CalendarReportTable", () => {
     const note = await screen.findByTestId("calendar-window-note");
     expect(note).toHaveTextContent(
       /^Events are kept for the last 12 weeks, so only those from .* 08:00 \(Asia\/Shanghai\) on are listed\.$/,
+    );
+  });
+
+  it("names the window's start in the zone searched in", async () => {
+    getGoogleCalendarEvents.mockResolvedValue({ data: {} });
+    const props = {
+      googleCalendarReportProps: {
+        searchParams: {
+          ...defaultProps.googleCalendarReportProps.searchParams,
+          timeZone: "America/Los_Angeles",
+        },
+      },
+    };
+
+    render(<CalendarReportTable {...props} />);
+
+    // 00:00 UTC on a Monday is 16:00 or 17:00 the day before there.
+    const note = await screen.findByTestId("calendar-window-note");
+    expect(note).toHaveTextContent(
+      /^Events are kept for the last 12 weeks, so only those from .* 1[67]:00 \(America\/Los_Angeles\) on are listed\.$/,
     );
   });
 
@@ -325,6 +342,13 @@ describe("CalendarReportTable", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("mock-table")).toBeInTheDocument();
+    });
+    expect(getGoogleCalendarEvents).toHaveBeenCalledWith({
+      startDate: "2025-09-01",
+      endDate: "2025-09-30",
+      timeZone: "Asia/Shanghai",
+      calendarIds: ["id1"],
+      ldaps: ["ldapA", "ldapB"],
     });
 
     const expectedHeaders = [

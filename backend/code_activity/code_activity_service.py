@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from backend.code_activity.github_events import GitHubEvents
 from backend.code_activity.github_sync_service import OPEN_PULLS_KEY
@@ -77,15 +77,16 @@ class CodeActivityService:
             recent=None,
         )
 
-    def covered_days(
+    def covered(
         self, start_date: str | None, end_date: str | None, zone: str | None = None
-    ) -> tuple[date, date]:
-        """The days code counts for a range really cover.
+    ) -> tuple[datetime, datetime]:
+        """The first and last moment code counts for a range really cover.
 
-        The range itself when it is counted to the day. Weeks read whole
-        start on a Monday, so a range starting before the window starts on
-        that week's Monday; it ends on the day asked for unless the window's
-        days were read as whole weeks too, when it ends on a Sunday.
+        The range itself when it is counted to the day, in the zone. Weeks
+        read whole start at 00:00 UTC on a Monday, so a range starting before
+        the window starts there; it ends at the end of the day asked for, in
+        the zone, unless the window's days were read as whole weeks too, when
+        it ends at the end of a Sunday, UTC.
 
         Args:
             start_date: First day, "YYYY-MM-DD"; None for the default range.
@@ -93,11 +94,10 @@ class CodeActivityService:
             zone: Time zone the days are taken in; None for UTC.
 
         Returns:
-            tuple[date, date]: The first and last day counted, days counted
-            to the moment in the zone, whole weeks in UTC.
+            tuple[datetime, datetime]: The first and last moment counted.
         """
         covered = self._range(start_date, end_date, zone).covered
-        return covered.start.date(), covered.end.date()
+        return covered.start, covered.end
 
     async def _totals(
         self,
@@ -176,9 +176,10 @@ class CodeActivityService:
 
         Returns:
             dict[str, dict]: ldap to ``merged``, ``loc_merged``, ``reviewed``,
-            ``closed``, ``under_review``, and ``code_week_start`` and
-            ``code_week_end``, the first and last day counted (see
-            ``covered_days``), for every requested ldap.
+            ``closed``, ``under_review``, ``code_covered_start`` and
+            ``code_covered_end``, the first and last moment counted (see
+            ``covered``), and ``code_week_start`` and ``code_week_end``, the
+            days those fall on, for every requested ldap.
         """
         if not ldaps:
             ldaps = self.ldap_service.get_all_active_interns_and_employees_ldaps()
@@ -209,6 +210,8 @@ class CodeActivityService:
                 "under_review": (
                     None if open_counts is None else open_counts.get(ldap, 0)
                 ),
+                "code_covered_start": covered.start.isoformat(),
+                "code_covered_end": covered.end.isoformat(),
                 "code_week_start": covered.start.date().isoformat(),
                 "code_week_end": covered.end.date().isoformat(),
             }

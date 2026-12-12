@@ -25,7 +25,7 @@ vi.mock("@/utils/request", () => ({
 describe("dataSearchApi", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // The runner's zone is UTC; a browser east of it shows the zone is read.
+    // The browser's zone, which the zone passed in must win over.
     vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
       timeZone: "Asia/Shanghai",
     });
@@ -43,6 +43,7 @@ describe("dataSearchApi", () => {
         projectIds: ["PROJ1"],
         statusList: ["Done"],
         ldaps: ["user1"],
+        timeZone: "America/Los_Angeles",
       };
       const mockResponse = { data: { success: true } };
       request.post.mockResolvedValue(mockResponse);
@@ -52,7 +53,7 @@ describe("dataSearchApi", () => {
       expect(request.post).toHaveBeenCalledTimes(1);
       expect(request.post).toHaveBeenCalledWith("/tasks/brief", {
         ...params,
-        timeZone: "Asia/Shanghai",
+        timeZone: "America/Los_Angeles",
       });
     });
 
@@ -103,6 +104,7 @@ describe("dataSearchApi", () => {
         endDate: "2024-03-31",
         calendarIds: ["calendar1", "calendar2"],
         ldaps: ["userA", "userB"],
+        timeZone: "America/Los_Angeles",
       };
       const mockResponse = { data: { events: [] } };
       request.post.mockResolvedValue(mockResponse);
@@ -112,7 +114,7 @@ describe("dataSearchApi", () => {
       expect(request.post).toHaveBeenCalledTimes(1);
       expect(request.post).toHaveBeenCalledWith("/calendar/events", {
         ...params,
-        timeZone: "Asia/Shanghai",
+        timeZone: "America/Los_Angeles",
       });
     });
 
@@ -156,6 +158,7 @@ describe("dataSearchApi", () => {
       endDate: "2024-05-07",
       spaceIds: ["SPACE123", "SPACE456"],
       ldaps: ["user1", "user2"],
+      timeZone: "America/Los_Angeles",
     };
 
     it("should call request.post with the correct URL and body", async () => {
@@ -167,7 +170,7 @@ describe("dataSearchApi", () => {
       expect(request.post).toHaveBeenCalledTimes(1);
       expect(request.post).toHaveBeenCalledWith("/google/chat/count", {
         ...mockGoogleParams,
-        timeZone: "Asia/Shanghai",
+        timeZone: "America/Los_Angeles",
       });
     });
 
@@ -203,6 +206,7 @@ describe("dataSearchApi", () => {
       ldaps: ["userA", "userB"],
       startDate: "2024-06-01",
       endDate: "2024-06-30",
+      timeZone: "America/Los_Angeles",
     };
 
     it("should call request.post with the correct URL and body", async () => {
@@ -215,7 +219,7 @@ describe("dataSearchApi", () => {
 
       expect(request.post).toHaveBeenCalledWith("/microsoft/chat/count", {
         ...mockMicrosoftParams,
-        timeZone: "Asia/Shanghai",
+        timeZone: "America/Los_Angeles",
       });
     });
 
@@ -246,12 +250,13 @@ describe("dataSearchApi", () => {
   });
 
   describe("getGoogleCalendarHours", () => {
-    it("should send the dates in the browser's zone", async () => {
+    it("should send the zone it is given", async () => {
       const params = {
         startDate: "2024-03-01",
         endDate: "2024-03-31",
         calendarIds: ["calendar1"],
         ldaps: ["userA"],
+        timeZone: "America/Los_Angeles",
       };
       request.post.mockResolvedValue({ data: {} });
 
@@ -259,7 +264,7 @@ describe("dataSearchApi", () => {
 
       expect(request.post).toHaveBeenCalledWith("/calendar/hours", {
         ...params,
-        timeZone: "Asia/Shanghai",
+        timeZone: "America/Los_Angeles",
       });
     });
   });
@@ -271,6 +276,7 @@ describe("dataSearchApi", () => {
         startDate: "2024-05-01",
         endDate: "2024-05-31",
         repos: ["purrf/backend", "circlecat/purrf"],
+        timeZone: "America/Los_Angeles",
       };
       const mockResponse = { data: {} };
       request.post.mockResolvedValue(mockResponse);
@@ -280,7 +286,7 @@ describe("dataSearchApi", () => {
       expect(request.post).toHaveBeenCalledTimes(1);
       expect(request.post).toHaveBeenCalledWith("/code/stats", {
         ...input,
-        timeZone: "Asia/Shanghai",
+        timeZone: "America/Los_Angeles",
       });
     });
 
@@ -293,13 +299,14 @@ describe("dataSearchApi", () => {
         endDate: "2024-05-31",
         project: ["legacy"],
         includeAllProjects: true,
+        timeZone: "America/Los_Angeles",
       });
 
       expect(request.post).toHaveBeenCalledWith("/code/stats", {
         ldaps: ["alice"],
         startDate: "2024-05-01",
         endDate: "2024-05-31",
-        timeZone: "Asia/Shanghai",
+        timeZone: "America/Los_Angeles",
         repos: undefined,
       });
     });
@@ -315,7 +322,7 @@ describe("dataSearchApi", () => {
         ldaps: undefined,
         startDate: undefined,
         endDate: undefined,
-        timeZone: "Asia/Shanghai",
+        timeZone: undefined,
         repos: undefined,
       });
     });
