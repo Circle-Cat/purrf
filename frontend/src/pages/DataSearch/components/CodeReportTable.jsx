@@ -59,8 +59,8 @@ const toRows = (dict = {}) =>
  *
  * Fetches only when both dates are set and at least one ldap is chosen.
  * "Under review" is a count of right now, so it reads N/A for a range that
- * does not end today. When the range is not whole weeks, a line above the
- * table says which weeks the counts cover.
+ * does not end today. When the counts cover other days than picked, a line
+ * above the table says which.
  *
  * @component
  * @param {Object} props - Component props
@@ -78,7 +78,7 @@ export default function CodeReportTable({ codeReportProps }) {
   const { ldaps = [], startDate, endDate, repos } = sp;
 
   const [rows, setRows] = useState([]);
-  // The whole weeks the counts cover, as the backend gave them.
+  // The days the counts cover, as the backend gave them.
   const [codeWeekInfo, setCodeWeekInfo] = useState(null);
   const viewerTimezone = useViewerTimezone();
   const codeWeeks =

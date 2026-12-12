@@ -115,67 +115,142 @@ class TestGoogleCalendarSyncService(TestCase):
         self.assertEqual(calendars[0].calendar_id, "cal_1")
         self.assertEqual(calendars[0].access_role, "reader")
 
-    def test_cache_calendars_skips_bot_owned_calendars(self):
-        """Calendars this bot account owns are its own operational containers.
+    def _service_listing(self, calendar_ids):
+        return GoogleCalendarSyncService(
+            logger=self.mock_logger,
+            redis_client=self.mock_redis_client,
+            google_calendar_client=self.mock_google_calendar_client,
+            google_reports_client=self.mock_google_reports_client,
+            retry_utils=self.mock_retry_utils,
+            google_service=self.mock_google_service,
+            bot_account_email="purrf@circlecat.org",
+            activity_calendar_ids=calendar_ids,
+        )
 
-        All three environments impersonate the same account, so every
-        purrf-created calendar is visible to every environment. Without this
-        filter each environment's analytics would ingest every other
-        environment's meetings. Real team calendars are made by people and
-        shared in as reader/writer, so accessRole is the honest discriminator.
+    def _indexed(self):
+        """The mapping the rebuilt calendar index was written with."""
+        pipeline = self.mock_redis_client.pipeline.return_value
+        pipeline.hset.assert_called_once()
+        return pipeline.hset.call_args.kwargs["mapping"]
 
-        Nothing is lost by skipping them: the meetings are also on the
-        attendees' own calendars, which the per-person sweep already covers,
-        and events are deduplicated by event id.
-        """
+    def test_cache_calendars_indexes_only_listed_calendars(self):
+        """Shared calendars that are not listed stay out of the index and the sync."""
         self.mock_google_calendar_client.calendarList.return_value.list.return_value.execute.return_value = {
             "items": [
                 {
-                    "id": "c_own@group.calendar.google.com",
-                    "summary": "Purrf Mentorship (prod)",
-                    "accessRole": "owner",
-                },
-                {
-                    "id": "c_shared@group.calendar.google.com",
-                    "summary": "Circle Cat Volunteer",
+                    "id": "c_listed@group.calendar.google.com",
+                    "summary": "Volunteer Hours",
                     "accessRole": "reader",
                 },
-            ]
-        }
-
-        result = self.service._cache_calendars()
-
-        self.assertEqual(result, ["c_shared@group.calendar.google.com"])
-        hset_calendar_ids = [
-            call.args[1]
-            for call in self.mock_redis_client.pipeline.return_value.hset.call_args_list
-        ]
-        # The skip must happen before the hset: this hash is the calendar
-        # dimension analytics reads, so a bot calendar cached here would show
-        # up in the UI as an option with no data behind it.
-        self.assertNotIn("c_own@group.calendar.google.com", hset_calendar_ids)
-
-    def test_cache_calendars_logs_each_skipped_bot_calendar(self):
-        """The skip must be visible.
-
-        This rule silently drops a calendar, so if someone ever shares a real
-        team calendar in at owner level it would vanish from analytics with no
-        signal. The log line is that signal.
-        """
-        self.mock_google_calendar_client.calendarList.return_value.list.return_value.execute.return_value = {
-            "items": [
+                {
+                    "id": "c_other@group.calendar.google.com",
+                    "summary": "Newly Shared",
+                    "accessRole": "reader",
+                },
                 {
                     "id": "c_own@group.calendar.google.com",
                     "summary": "Purrf Mentorship (prod)",
                     "accessRole": "owner",
-                }
+                },
             ]
         }
+        service = self._service_listing(["c_listed@group.calendar.google.com"])
 
-        self.service._cache_calendars()
+        result = service._cache_calendars()
 
-        logged = " ".join(str(c) for c in self.mock_logger.info.call_args_list)
-        self.assertIn("c_own@group.calendar.google.com", logged)
+        self.assertEqual(result, ["c_listed@group.calendar.google.com"])
+        self.assertEqual(
+            self._indexed(),
+            {
+                "personal": "Personal Calendars",
+                "c_listed@group.calendar.google.com": "Volunteer Hours",
+            },
+        )
+
+    def test_cache_calendars_replaces_the_whole_index(self):
+        """The index is deleted before it is written, in the same pipeline.
+
+        Fields were only ever added before, so a calendar no longer synced
+        stayed in Data Search as a source.
+        """
+        self.mock_google_calendar_client.calendarList.return_value.list.return_value.execute.return_value = {
+            "items": []
+        }
+        pipeline = self.mock_redis_client.pipeline.return_value
+
+        self._service_listing([])._cache_calendars()
+
+        calls = [c[0] for c in pipeline.method_calls]
+        self.assertLess(calls.index("delete"), calls.index("hset"))
+        pipeline.delete.assert_called_once_with("calendarlist")
+        self.assertEqual(self._indexed(), {"personal": "Personal Calendars"})
+        self.mock_retry_utils.execute_pipeline.assert_called_once_with(pipeline)
+
+    def test_cache_calendars_keeps_a_listed_calendar_the_list_call_missed(self):
+        """A failed calendar list call must not drop a listed calendar from the index.
+
+        A listed calendar never indexed before is left out: there is no name
+        to show for it.
+        """
+        self.mock_google_calendar_client.calendarList.return_value.list.return_value.execute.side_effect = Exception(
+            "Deadline Exceeded"
+        )
+        self.mock_redis_client.hgetall.return_value = {
+            "personal": "Personal Calendars",
+            "c_known@group.calendar.google.com": "Board Meetings",
+            "c_dropped@group.calendar.google.com": "Old Team",
+        }
+        service = self._service_listing([
+            "c_known@group.calendar.google.com",
+            "c_unseen@group.calendar.google.com",
+        ])
+
+        result = service._cache_calendars()
+
+        self.assertEqual(result, ["c_known@group.calendar.google.com"])
+        self.assertEqual(
+            self._indexed(),
+            {
+                "personal": "Personal Calendars",
+                "c_known@group.calendar.google.com": "Board Meetings",
+            },
+        )
+        logged = " ".join(str(c) for c in self.mock_logger.warning.call_args_list)
+        self.assertIn("c_known@group.calendar.google.com", logged)
+        self.assertIn("c_unseen@group.calendar.google.com", logged)
+
+    def test_pull_calendar_history_syncs_listed_and_personal_calendars(self):
+        self.mock_google_service.list_directory_all_people_ldap.return_value = {
+            "id-1": "alice",
+        }
+        self.mock_google_calendar_client.calendarList.return_value.list.return_value.execute.return_value = {
+            "items": [
+                {
+                    "id": "c_listed@group.calendar.google.com",
+                    "summary": "Volunteer Hours",
+                    "accessRole": "reader",
+                },
+                {
+                    "id": "c_other@group.calendar.google.com",
+                    "summary": "Newly Shared",
+                    "accessRole": "writer",
+                },
+            ]
+        }
+        service = self._service_listing(["c_listed@group.calendar.google.com"])
+
+        with (
+            patch.object(
+                service, "_cache_calendar_events", return_value={}
+            ) as mock_cache_events,
+            patch.object(service, "_cache_events_attendees"),
+        ):
+            service.pull_calendar_history(self.time_min_str, self.time_max_str)
+
+        self.assertEqual(
+            mock_cache_events.call_args.args[0],
+            ["c_listed@group.calendar.google.com", "alice@circlecat.org"],
+        )
 
     def test_pull_calendar_history_excludes_the_bot_account_calendar(self):
         """The bot account is listed in the domain directory like a person.
@@ -205,6 +280,92 @@ class TestGoogleCalendarSyncService(TestCase):
         synced_ids = mock_cache_events.call_args.args[0]
         self.assertIn("alice@circlecat.org", synced_ids)
         self.assertNotIn("purrf@circlecat.org", synced_ids)
+
+    def test_pull_calendar_history_reads_attendance_past_the_range(self):
+        """A meeting ending at 00:00 UTC is listed only by the pull of the day
+        before; someone who left at 00:03 is logged after that range ends, so
+        attendance is read past it."""
+        self.mock_google_service.list_directory_all_people_ldap.return_value = {}
+        self.mock_google_calendar_client.calendarList.return_value.list.return_value.execute.return_value = {
+            "items": []
+        }
+        service = self._service_listing([])
+        service.now = lambda: datetime(2026, 12, 9, 10, 50, tzinfo=timezone.utc)
+
+        with (
+            patch.object(
+                service, "_cache_calendar_events", return_value={}
+            ) as cache_events,
+            patch.object(service, "_cache_events_attendees") as cache_attendance,
+        ):
+            service.pull_calendar_history(
+                "2026-12-08T00:00:00Z", "2026-12-09T00:00:00Z"
+            )
+
+        self.assertEqual(
+            cache_events.call_args.args[1:],
+            ("2026-12-08T00:00:00Z", "2026-12-09T00:00:00Z"),
+        )
+        self.assertEqual(
+            cache_attendance.call_args.args[1:],
+            ("2026-12-08T00:00:00Z", "2026-12-09T10:50:00Z"),
+        )
+
+    def test_attendance_end_is_twelve_hours_past_a_range_long_gone(self):
+        self.service.now = lambda: datetime(2026, 12, 11, tzinfo=timezone.utc)
+
+        self.assertEqual(
+            self.service._attendance_end("2026-09-07T23:59:59.999999Z"),
+            "2026-09-08T11:59:59.999999Z",
+        )
+
+    def test_attendance_end_is_left_alone_when_already_past_now(self):
+        self.service.now = lambda: datetime(2026, 12, 11, 3, tzinfo=timezone.utc)
+
+        self.assertEqual(
+            self.service._attendance_end("2026-12-11T23:59:59.999999Z"),
+            "2026-12-11T23:59:59.999999Z",
+        )
+
+    def _daily_range_after(self, last_pulled_day):
+        self.service.now = lambda: datetime(2026, 12, 11, 10, 50, tzinfo=timezone.utc)
+        self.mock_redis_client.get.return_value = last_pulled_day
+        return self.service.daily_range()
+
+    def test_daily_range_without_a_record_is_yesterday(self):
+        self.assertEqual(
+            self._daily_range_after(None),
+            ("2026-12-10T00:00:00Z", "2026-12-11T00:00:00Z"),
+        )
+        self.mock_redis_client.get.assert_called_once_with(
+            "google:calendar:sync:last_pulled_day"
+        )
+
+    def test_daily_range_catches_up_the_days_a_failed_run_missed(self):
+        # The runs of 12-09 and 12-10 failed after 12-07 was pulled.
+        self.assertEqual(
+            self._daily_range_after("2026-12-07"),
+            ("2026-12-08T00:00:00Z", "2026-12-11T00:00:00Z"),
+        )
+
+    def test_daily_range_pulls_yesterday_again_on_a_second_run(self):
+        self.assertEqual(
+            self._daily_range_after("2026-12-10"),
+            ("2026-12-10T00:00:00Z", "2026-12-11T00:00:00Z"),
+        )
+
+    def test_daily_range_starts_no_earlier_than_reports_keeps(self):
+        self.assertEqual(
+            self._daily_range_after("2026-01-05"),
+            ("2026-06-14T00:00:00Z", "2026-12-11T00:00:00Z"),
+        )
+
+    def test_record_daily_pull_keeps_the_day_before_the_range_end(self):
+        self.service.record_daily_pull("2026-12-11T00:00:00Z")
+
+        self.mock_redis_client.set.assert_called_once_with(
+            "google:calendar:sync:last_pulled_day", "2026-12-10"
+        )
 
     def test_get_calendar_list_api_error_handling(self):
         """Verify that an empty list is returned and no crash occurs when the Calendar List API fails."""
@@ -325,7 +486,7 @@ class TestGoogleCalendarSyncService(TestCase):
                 {
                     "events": [
                         {
-                            "actor": {"email": "bob@circlecat.org"},
+                            "actor": {"email": "Bob@circlecat.org"},
                             "parameters": [
                                 {
                                     "name": "start_timestamp_seconds",
@@ -362,6 +523,70 @@ class TestGoogleCalendarSyncService(TestCase):
         self.assertEqual(len(result["morn"]), 1)
         self.assertEqual(len(result["aftn"]), 0)
         self.assertEqual(result["morn"][0].ldap, "bob")
+
+    @patch("backend.historical_data.google_calendar_sync_service.time.sleep")
+    def test_get_events_attendees_reads_every_page(self, _sleep):
+        """A meeting code with more records than one page holds is read to
+        its last page."""
+        code = "code123"
+        events = {
+            "evt1": CalendarEventDTO(
+                event_id="evt1",
+                calendar_id="c",
+                summary="S",
+                start="2025-11-19T10:00:00Z",
+                meeting_code=code,
+            )
+        }
+        join_ts = int(datetime(2025, 11, 19, 10, 5, tzinfo=timezone.utc).timestamp())
+
+        def call_ended(email):
+            return {
+                "events": [
+                    {
+                        "actor": {"email": email},
+                        "parameters": [
+                            {"name": "start_timestamp_seconds", "intValue": join_ts},
+                            {"name": "duration_seconds", "intValue": 1800},
+                        ],
+                    }
+                ]
+            }
+
+        pages = {
+            None: {"items": [call_ended("bob@circlecat.org")], "nextPageToken": "p2"},
+            "p2": {"items": [call_ended("alice@circlecat.org")]},
+        }
+        # Each request is its list() arguments, so a batch can answer by page.
+        self.mock_google_reports_client.activities.return_value.list.side_effect = (
+            lambda **kwargs: kwargs
+        )
+
+        def batch_side_effect(callback):
+            mock_batch = MagicMock()
+            added = []
+            mock_batch.add.side_effect = lambda req, request_id: added.append((
+                req,
+                request_id,
+            ))
+            mock_batch.execute.side_effect = lambda: [
+                callback(request_id, pages[req["pageToken"]], None)
+                for req, request_id in added
+            ]
+            return mock_batch
+
+        self.mock_google_reports_client.new_batch_http_request.side_effect = (
+            batch_side_effect
+        )
+
+        result = self.service._get_events_attendees(events, "min", "max")
+
+        self.assertEqual(sorted(a.ldap for a in result["evt1"]), ["alice", "bob"])
+        tokens = [
+            c.kwargs["pageToken"]
+            for c in self.mock_google_reports_client.activities.return_value.list.call_args_list
+        ]
+        self.assertEqual(tokens, [None, "p2"])
 
     def test_get_events_attendees_outside_window(self):
         """Verify that attendance records are discarded when the join time is more than 2 hours away from the scheduled start."""

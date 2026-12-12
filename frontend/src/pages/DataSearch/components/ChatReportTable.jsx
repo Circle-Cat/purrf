@@ -10,11 +10,15 @@ import {
   flattenGoogleChatData,
 } from "@/utils/flattenScheduleData";
 import handleMultiplePromises from "@/utils/promiseUtils";
+import { chatReportNote, codeWeeksRange } from "@/utils/codeWeeks";
+import { useViewerTimezone } from "@/hooks/useViewerTimezone";
 
 /**
  * ChatReportTable
  *
  * React component to display a report table of chat messages for given search parameters.
+ * When the counts cover other days than picked, a line above the table says
+ * which.
  *
  * @param {Object} props - Component props
  * @param {Object} props.chatReportProps - Props containing search parameters
@@ -38,6 +42,18 @@ export const ChatReportTable = ({ chatReportProps }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [sortConfig, setSortConfig] = useState({ key: null, direction: "asc" });
+  // The days the counts cover, as the backend gave them.
+  const [covered, setCovered] = useState(null);
+  const viewerTimezone = useViewerTimezone();
+  const chatWeeks =
+    covered &&
+    codeWeeksRange({
+      startDate: chatReportProps.searchParams.startDate,
+      endDate: chatReportProps.searchParams.endDate,
+      weekStart: covered.start,
+      weekEnd: covered.end,
+      tz: viewerTimezone,
+    });
 
   const columns = [
     { header: "LDAP", accessor: "ldap", sortable: true },
@@ -46,6 +62,9 @@ export const ChatReportTable = ({ chatReportProps }) => {
   ];
 
   useEffect(() => {
+    // False once a newer search replaces this one, whose answers then arrive
+    // too late to show.
+    let alive = true;
     /**
      * Fetch chat data from backend for all configured providers,
      * flatten it, and set it to state for table display.
@@ -55,6 +74,15 @@ export const ChatReportTable = ({ chatReportProps }) => {
     const fetchChatData = async () => {
       setLoading(true);
       setError(null);
+      setCovered(null);
+      // Every provider splits the range the same way, so any one's days do.
+      let days = null;
+      const noteCovered = (response) => {
+        days = {
+          start: response.data.start_date?.slice(0, 10),
+          end: response.data.end_date?.slice(0, 10),
+        };
+      };
 
       try {
         const promises = chatReportProps.searchParams.chatProviderList.map(
@@ -65,6 +93,7 @@ export const ChatReportTable = ({ chatReportProps }) => {
                 endDate: chatReportProps.searchParams.endDate,
                 ldaps: chatReportProps.searchParams.ldaps,
               }).then((response) => {
+                noteCovered(response);
                 const flattenedData = flattenMicrosoftChatData({
                   data: response.data.result,
                   defaultChatSpace: chatReportProps.microsoftChatSpaceName,
@@ -78,6 +107,7 @@ export const ChatReportTable = ({ chatReportProps }) => {
                 ldaps: chatReportProps.searchParams.ldaps,
                 spaceIds: providerConfig.googleChatSpaceIds,
               }).then((response) => {
+                noteCovered(response);
                 const flattenedData = flattenGoogleChatData({
                   data: response.data.result,
                   spaceMap: chatReportProps.googleChatSpaceMap,
@@ -100,15 +130,21 @@ export const ChatReportTable = ({ chatReportProps }) => {
           providerNames,
           "Chat count API:",
         );
+        if (!alive) return;
         setFlatEvents(successfulData);
+        setCovered(days);
       } catch (err) {
+        if (!alive) return;
         setError("An unexpected error occurred while fetching data.");
         console.error("Unexpected error:", err);
       } finally {
-        setLoading(false);
+        if (alive) setLoading(false);
       }
     };
     fetchChatData();
+    return () => {
+      alive = false;
+    };
   }, [chatReportProps]);
 
   /**
@@ -161,16 +197,29 @@ export const ChatReportTable = ({ chatReportProps }) => {
     return <div className="error">{error}</div>;
   }
 
+  const note = chatWeeks && (
+    <p
+      className="m-0 mb-2 text-xs text-muted-foreground"
+      data-testid="chat-weeks-note"
+    >
+      {chatReportNote(chatWeeks)}
+    </p>
+  );
+
   if (flatEvents.length === 0) {
     return (
-      <div className="no-data">
-        No chat messages found for the given parameters.
-      </div>
+      <>
+        {note}
+        <div className="no-data">
+          No chat messages found for the given parameters.
+        </div>
+      </>
     );
   }
 
   return (
     <div className="chat-report-container">
+      {note}
       <Table
         columns={columns}
         data={sortedEvents}

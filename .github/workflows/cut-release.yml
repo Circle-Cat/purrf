@@ -22,8 +22,12 @@ on:
         required: false
         default: ''
       notes:
-        description: Release summary (becomes the GitHub Release notes)
-        required: true
+        description: >-
+          High-level summary of what the release brings, shown above the
+          list of changes. Optional to the workflow, but write one: the list
+          itself is built from the commits since the previous release.
+        required: false
+        default: ''
       tag:
         description: >-
           Tag name override. Leave empty for release/<YYYY.MM.DD> (UTC today).
@@ -115,7 +119,24 @@ jobs:
             exit 1
           fi
 
-          printf -v BODY '%s\n\nStaging-tested image: `%s`\nRelease point: %s' "$NOTES" "$IMAGE_TAG" "$SHA"
+          # The changes are the PR commits since the previous release, read
+          # from their titles. Promote merges and image pins are left out:
+          # they move code, they do not change it.
+          PREV_TAG=$(git describe --tags --abbrev=0 --match 'release/*' "$SHA^" 2>/dev/null || true)
+          if [ -n "$PREV_TAG" ]; then
+            CHANGES=$(git log --no-merges --format='- %s' "$PREV_TAG..$SHA" | grep -E '^- (\[|Revert )' || true)
+            CHANGES_HEADING="## Changes since ${PREV_TAG#release/}"
+          else
+            CHANGES=''
+            CHANGES_HEADING='## Changes'
+          fi
+          CHANGES=${CHANGES:-"- None found."}
+
+          BODY=''
+          if [ -n "$NOTES" ]; then
+            BODY="$NOTES"$'\n\n'
+          fi
+          printf -v BODY '%s%s\n%s\n\nStaging-tested image: `%s`\nRelease point: %s' "$BODY" "$CHANGES_HEADING" "$CHANGES" "$IMAGE_TAG" "$SHA"
           gh release create "$TAG" \
             --repo "$REPO" \
             --target "$SHA" \

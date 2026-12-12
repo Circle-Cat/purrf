@@ -1,11 +1,15 @@
 import asyncio
+from datetime import datetime, timezone
+import os
 import unittest
+from contextlib import asynccontextmanager
 from unittest.mock import MagicMock, AsyncMock, patch
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from http import HTTPStatus
 
 from backend.historical_data.historical_controller import HistoricalController
+from backend.common.environment_constants import GERRIT_COLLECTION_ENABLED
 from backend.common.api_endpoints import (
     MICROSOFT_BACKFILL_LDAPS_ENDPOINT,
     MICROSOFT_BACKFILL_CHAT_MESSAGES_ENDPOINT,
@@ -16,6 +20,7 @@ from backend.common.api_endpoints import (
     GERRIT_BACKFILL_CHANGES_ENDPOINT,
     GERRIT_BACKFILL_PROJECTS_ENDPOINT,
     GOOGLE_CHAT_SYNC_HISTORY_MESSAGES_ENDPOINT,
+    CHAT_WEEKLY_RECOUNT_ENDPOINT,
 )
 from backend.common.permissions import Permission
 from backend.dto.user_context_dto import UserContextDto
@@ -32,6 +37,12 @@ _ALL_SYSTEM = [
 
 class TestHistoricalController(unittest.TestCase):
     def setUp(self):
+        # Existing tests describe the enabled behaviour; the disabled cases
+        # patch the switch off explicitly.
+        env = patch.dict(os.environ, {GERRIT_COLLECTION_ENABLED: "true"})
+        env.start()
+        self.addCleanup(env.stop)
+
         # Mock authentication service (middleware dependency)
         self.mock_auth_service = MagicMock()
 
@@ -42,11 +53,36 @@ class TestHistoricalController(unittest.TestCase):
         self.mock_ms_chat_service = AsyncMock()
         self.mock_jira_service = MagicMock()
         self.mock_google_calendar_service = MagicMock()
+        self.mock_google_calendar_service.daily_range.return_value = (
+            "2026-12-08T00:00:00Z",
+            "2026-12-09T00:00:00Z",
+        )
         self.mock_datetime_utils = MagicMock()
         self.mock_gerrit_service = MagicMock()
         self.mock_google_chat_service = MagicMock()
         self.mock_employment_sync_service = AsyncMock()
         self.mock_activity_query_cache = MagicMock()
+        self.mock_jira_weekly_counter = MagicMock()
+        self.weekly_report = {"weeks": 12, "rows": 7, "first_run": False}
+        self.mock_jira_weekly_counter.recount = AsyncMock(
+            return_value=self.weekly_report
+        )
+        self.mock_meeting_weekly_counter = MagicMock()
+        self.meeting_report = {"weeks": 12, "rows": 30, "first_run": False}
+        self.mock_meeting_weekly_counter.recount = AsyncMock(
+            return_value=self.meeting_report
+        )
+        self.mock_chat_weekly_counter = MagicMock()
+        self.chat_report = {"google": {"weeks": 1, "rows": 9, "first_run": False}}
+        self.mock_chat_weekly_counter.recount = AsyncMock(return_value=self.chat_report)
+        self.mock_session = MagicMock()
+        self.mock_database = MagicMock()
+
+        @asynccontextmanager
+        async def session():
+            yield self.mock_session
+
+        self.mock_database.session = session
 
         # Initialize controller with mocked services
         self.controller = HistoricalController(
@@ -60,6 +96,10 @@ class TestHistoricalController(unittest.TestCase):
             google_chat_history_sync_service=self.mock_google_chat_service,
             employment_sync_service=self.mock_employment_sync_service,
             activity_query_cache=self.mock_activity_query_cache,
+            jira_weekly_counter=self.mock_jira_weekly_counter,
+            meeting_weekly_counter=self.mock_meeting_weekly_counter,
+            chat_weekly_counter=self.mock_chat_weekly_counter,
+            database=self.mock_database,
         )
 
         # Assemble FastAPI app. Instead of the real AuthMiddleware (whose
@@ -151,6 +191,40 @@ class TestHistoricalController(unittest.TestCase):
             chat_id
         )
 
+    def test_chat_weekly_recount_counts_both_sources(self):
+        self._set_authenticated_user()
+
+        response = self.client.post(CHAT_WEEKLY_RECOUNT_ENDPOINT, headers=self.headers)
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.mock_chat_weekly_counter.recount.assert_awaited_once_with(
+            self.mock_session
+        )
+        self.assertEqual(response.json()["data"]["weekly_counts"], self.chat_report)
+        self.mock_activity_query_cache.clear.assert_called_once()
+
+    def test_chat_syncs_leave_the_weekly_totals_alone(self):
+        self._set_authenticated_user()
+        self.mock_google_chat_service.sync_history_messages.return_value = 42
+
+        for url in (
+            MICROSOFT_BACKFILL_CHAT_MESSAGES_ENDPOINT.format(chatId="c1"),
+            GOOGLE_CHAT_SYNC_HISTORY_MESSAGES_ENDPOINT,
+        ):
+            with self.subTest(url=url):
+                response = self.client.post(url, headers=self.headers)
+                self.assertEqual(response.status_code, HTTPStatus.OK)
+
+        self.mock_chat_weekly_counter.recount.assert_not_awaited()
+
+    def test_chat_weekly_recount_needs_system_sync(self):
+        self._set_authenticated_user(permissions=[Permission.SYSTEM_BACKFILL])
+
+        response = self.client.post(CHAT_WEEKLY_RECOUNT_ENDPOINT, headers=self.headers)
+
+        self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN)
+        self.mock_chat_weekly_counter.recount.assert_not_awaited()
+
     def test_update_jira_issues_with_query_param(self):
         """Test Jira update endpoint with query parameter (CRON_RUNNER role)."""
         self._set_authenticated_user()
@@ -163,22 +237,105 @@ class TestHistoricalController(unittest.TestCase):
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.mock_jira_service.process_update_jira_issues.assert_called_once_with(hours)
+        self.mock_jira_weekly_counter.recount.assert_awaited_once_with(
+            self.mock_session
+        )
+        self.assertEqual(response.json()["data"]["weekly_counts"], self.weekly_report)
+
+    def test_backfill_jira_issues_recounts_the_weeks(self):
+        self._set_authenticated_user()
+        order = []
+        self.mock_jira_service.backfill_all_jira_issues.side_effect = (
+            lambda: order.append("backfill") or 0
+        )
+        self.mock_jira_weekly_counter.recount.side_effect = (
+            lambda session: order.append("recount") or self.weekly_report
+        )
+
+        response = self.client.post(JIRA_BACKFILL_ISSUES_ENDPOINT, headers=self.headers)
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(order, ["backfill", "recount"])
+
+    def test_failed_jira_update_does_not_recount(self):
+        self._set_authenticated_user()
+        self.mock_jira_service.process_update_jira_issues.side_effect = RuntimeError(
+            "Jira unreachable"
+        )
+
+        with self.assertRaises(RuntimeError):
+            self.client.post(
+                f"{JIRA_UPDATE_ISSUES_ENDPOINT}?hours=1", headers=self.headers
+            )
+
+        self.mock_jira_weekly_counter.recount.assert_not_awaited()
 
     def test_update_jira_issues_invalid_param(self):
-        """Test Jira update endpoint with missing or invalid parameter (should return 400)."""
+        """Test Jira update endpoint with an invalid parameter (should return 400)."""
         self._set_authenticated_user()
 
-        response = self.client.post(JIRA_UPDATE_ISSUES_ENDPOINT, headers=self.headers)
+        response = self.client.post(
+            f"{JIRA_UPDATE_ISSUES_ENDPOINT}?hours=0", headers=self.headers
+        )
 
         # Should pass auth check and return 400 from business logic
         self.assertEqual(response.status_code, HTTPStatus.BAD_REQUEST)
+        self.mock_jira_service.record_update.assert_not_called()
+
+    def test_scheduled_jira_update_reads_back_to_the_last_one(self):
+        """Without hours, the update reads what the service says and records
+        when it began once the update and recount succeed."""
+        self._set_authenticated_user()
+        started = datetime(2026, 12, 11, 10, 40, tzinfo=timezone.utc)
+        self.mock_jira_service.now.return_value = started
+        self.mock_jira_service.hours_to_update.return_value = 50
+        order = []
+        self.mock_jira_service.process_update_jira_issues.side_effect = (
+            lambda hours: order.append("update") or []
+        )
+        self.mock_jira_weekly_counter.recount.side_effect = (
+            lambda session: order.append("recount") or self.weekly_report
+        )
+        self.mock_jira_service.record_update.side_effect = lambda _: order.append(
+            "record"
+        )
+
+        response = self.client.post(JIRA_UPDATE_ISSUES_ENDPOINT, headers=self.headers)
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.mock_jira_service.process_update_jira_issues.assert_called_once_with(50)
+        self.assertEqual(order, ["update", "recount", "record"])
+        self.mock_jira_service.record_update.assert_called_once_with(started)
+
+    def test_jira_update_with_hours_records_nothing(self):
+        self._set_authenticated_user()
+
+        response = self.client.post(
+            f"{JIRA_UPDATE_ISSUES_ENDPOINT}?hours=5", headers=self.headers
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.mock_jira_service.hours_to_update.assert_not_called()
+        self.mock_jira_service.record_update.assert_not_called()
+
+    def test_failed_scheduled_jira_update_records_nothing(self):
+        self._set_authenticated_user()
+        self.mock_jira_service.hours_to_update.return_value = 26
+        self.mock_jira_service.process_update_jira_issues.side_effect = RuntimeError(
+            "Jira unreachable"
+        )
+
+        with self.assertRaises(RuntimeError):
+            self.client.post(JIRA_UPDATE_ISSUES_ENDPOINT, headers=self.headers)
+
+        self.mock_jira_service.record_update.assert_not_called()
 
     def test_pull_calendar_history_with_body(self):
         """Test Google Calendar pull history endpoint with JSON body."""
         self._set_authenticated_user()
         self.mock_datetime_utils.resolve_start_end_timestamps.return_value = (
-            "ts1",
-            "ts2",
+            "2026-06-13T00:00:00Z",
+            "2026-12-09T00:00:00Z",
         )
 
         payload = {"start_date": "2023-01-01", "end_date": "2023-01-02"}
@@ -188,8 +345,91 @@ class TestHistoricalController(unittest.TestCase):
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.mock_google_calendar_service.pull_calendar_history.assert_called_once_with(
-            "ts1", "ts2"
+            "2026-06-13T00:00:00Z", "2026-12-09T00:00:00Z"
         )
+
+    def test_pull_calendar_history_recounts_the_weeks(self):
+        self._set_authenticated_user()
+        self.mock_google_calendar_service.daily_range.return_value = (
+            "2026-12-08T00:00:00Z",
+            "2026-12-09T00:00:00Z",
+        )
+        order = []
+        self.mock_google_calendar_service.pull_calendar_history.side_effect = (
+            lambda *_: order.append("pull")
+        )
+        self.mock_meeting_weekly_counter.recount.side_effect = (
+            lambda session: order.append("recount") or self.meeting_report
+        )
+        self.mock_google_calendar_service.record_daily_pull.side_effect = (
+            lambda *_: order.append("record")
+        )
+
+        response = self.client.post(
+            GOOGLE_CALENDAR_PULL_HISTORY_ENDPOINT, json={}, headers=self.headers
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(order, ["pull", "recount", "record"])
+        self.mock_meeting_weekly_counter.recount.assert_awaited_once_with(
+            self.mock_session
+        )
+        self.assertEqual(response.json()["data"]["weekly_counts"], self.meeting_report)
+
+    def test_failed_calendar_pull_does_not_recount(self):
+        self._set_authenticated_user()
+        self.mock_google_calendar_service.daily_range.return_value = (
+            "2026-12-08T00:00:00Z",
+            "2026-12-09T00:00:00Z",
+        )
+        self.mock_google_calendar_service.pull_calendar_history.side_effect = (
+            RuntimeError("Calendar unreachable")
+        )
+
+        with self.assertRaises(RuntimeError):
+            self.client.post(
+                GOOGLE_CALENDAR_PULL_HISTORY_ENDPOINT, json={}, headers=self.headers
+            )
+
+        self.mock_meeting_weekly_counter.recount.assert_not_awaited()
+        self.mock_google_calendar_service.record_daily_pull.assert_not_called()
+
+    def test_daily_calendar_pull_reads_the_range_the_service_gives(self):
+        self._set_authenticated_user()
+        self.mock_google_calendar_service.daily_range.return_value = (
+            "2026-12-08T00:00:00Z",
+            "2026-12-11T00:00:00Z",
+        )
+
+        response = self.client.post(
+            GOOGLE_CALENDAR_PULL_HISTORY_ENDPOINT, json={}, headers=self.headers
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.mock_google_calendar_service.pull_calendar_history.assert_called_once_with(
+            "2026-12-08T00:00:00Z", "2026-12-11T00:00:00Z"
+        )
+        self.mock_google_calendar_service.record_daily_pull.assert_called_once_with(
+            "2026-12-11T00:00:00Z"
+        )
+        self.mock_datetime_utils.resolve_start_end_timestamps.assert_not_called()
+
+    def test_calendar_pull_with_dates_records_nothing(self):
+        self._set_authenticated_user()
+        self.mock_datetime_utils.resolve_start_end_timestamps.return_value = (
+            "2026-06-13T00:00:00Z",
+            "2026-12-09T00:00:00Z",
+        )
+
+        response = self.client.post(
+            GOOGLE_CALENDAR_PULL_HISTORY_ENDPOINT,
+            json={"start_date": "2026-06-13", "end_date": "2026-12-08"},
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.mock_google_calendar_service.daily_range.assert_not_called()
+        self.mock_google_calendar_service.record_daily_pull.assert_not_called()
 
     def test_backfill_gerrit_changes_with_list_body(self):
         """Test Gerrit backfill endpoint with list parameter in request body."""
@@ -287,8 +527,8 @@ class TestHistoricalController(unittest.TestCase):
         """pull_calendar_history wraps Google Discovery .execute() and time.sleep; must offload."""
         self._set_authenticated_user()
         self.mock_datetime_utils.resolve_start_end_timestamps.return_value = (
-            "ts1",
-            "ts2",
+            "2026-06-13T00:00:00Z",
+            "2026-12-09T00:00:00Z",
         )
 
         with patch(
@@ -342,6 +582,49 @@ class TestHistoricalController(unittest.TestCase):
             spy_to_thread, self.mock_gerrit_service.sync_gerrit_projects
         )
 
+    def test_backfill_gerrit_changes_returns_ok_without_writes_when_disabled(self):
+        """Return 200 with success=False and skip sync/cache clear when disabled."""
+        self._set_authenticated_user()
+
+        with patch.dict(os.environ, {GERRIT_COLLECTION_ENABLED: "false"}):
+            response = self.client.post(
+                GERRIT_BACKFILL_CHANGES_ENDPOINT,
+                json={"statuses": ["MERGED"]},
+                headers=self.headers,
+            )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        body = response.json()
+        self.assertFalse(body["success"])
+        self.assertEqual(
+            body["message"],
+            "Gerrit collection is disabled; nothing was backfilled.",
+        )
+        self.mock_gerrit_service.fetch_and_store_changes.assert_not_called()
+        self.mock_activity_query_cache.clear.assert_not_called()
+        self.assertIsNone(body.get("data"))
+
+    def test_backfill_gerrit_projects_returns_ok_without_writes_when_disabled(self):
+        """When collection is disabled, the endpoint is a no-op and reports it."""
+        self._set_authenticated_user()
+
+        with patch.dict(os.environ):
+            os.environ.pop(GERRIT_COLLECTION_ENABLED, None)
+            response = self.client.post(
+                GERRIT_BACKFILL_PROJECTS_ENDPOINT, headers=self.headers
+            )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        body = response.json()
+        self.assertFalse(body["success"])
+        self.assertEqual(
+            body["message"],
+            "Gerrit collection is disabled; nothing was backfilled.",
+        )
+        self.mock_gerrit_service.sync_gerrit_projects.assert_not_called()
+        self.mock_activity_query_cache.clear.assert_not_called()
+        self.assertIsNone(body.get("data"))
+
     def test_unauthorized_access(self):
         """Test access without required roles (should return 403 Forbidden)."""
         # Simulate a normal user without INFRA_ADMIN or CRON_RUNNER role
@@ -357,8 +640,8 @@ class TestHistoricalController(unittest.TestCase):
         """Freshly synced data must show without waiting out the cache TTL."""
         self._set_authenticated_user()
         self.mock_datetime_utils.resolve_start_end_timestamps.return_value = (
-            "ts1",
-            "ts2",
+            "2026-06-13T00:00:00Z",
+            "2026-12-09T00:00:00Z",
         )
         self.mock_jira_service.process_update_jira_issues.return_value = []
         self.mock_jira_service.backfill_all_jira_issues.return_value = 0
@@ -390,8 +673,8 @@ class TestHistoricalController(unittest.TestCase):
         """A sync failing midway may already have written part of its data."""
         self._set_authenticated_user()
         self.mock_datetime_utils.resolve_start_end_timestamps.return_value = (
-            "ts1",
-            "ts2",
+            "2026-06-13T00:00:00Z",
+            "2026-12-09T00:00:00Z",
         )
         failure = RuntimeError("source unreachable")
         self.mock_ms_member_service.sync_microsoft_members_to_redis.side_effect = (
@@ -431,7 +714,9 @@ class TestHistoricalController(unittest.TestCase):
     def test_rejected_sync_request_leaves_the_activity_query_cache_alone(self):
         self._set_authenticated_user()
 
-        response = self.client.post(JIRA_UPDATE_ISSUES_ENDPOINT, headers=self.headers)
+        response = self.client.post(
+            f"{JIRA_UPDATE_ISSUES_ENDPOINT}?hours=0", headers=self.headers
+        )
 
         self.assertEqual(response.status_code, HTTPStatus.BAD_REQUEST)
         self.mock_activity_query_cache.clear.assert_not_called()

@@ -1,6 +1,11 @@
 import request from "@/utils/request";
+import { resolveViewerTimezone } from "@/utils/dateTime";
 
-export async function getJiraIssueBrief({
+// The dates come from the browser's local calendar, so they are sent with the
+// browser's zone for the backend to take them in.
+const timeZone = () => resolveViewerTimezone();
+
+export async function getTaskBrief({
   startDate,
   endDate,
   projectIds,
@@ -10,17 +15,18 @@ export async function getJiraIssueBrief({
   const body = {
     startDate,
     endDate,
+    timeZone: timeZone(),
     projectIds,
     statusList,
     ldaps,
   };
 
-  return await request.post(`/jira/brief`, body);
+  return await request.post(`/tasks/brief`, body);
 }
 
-export async function getJiraIssueDetails({ issueIds }) {
+export async function getTaskDetails({ issueIds }) {
   const body = { issueIds };
-  return await request.post(`/jira/detail/batch`, body);
+  return await request.post(`/tasks/detail/batch`, body);
 }
 
 export async function getGoogleCalendarEvents({
@@ -32,10 +38,33 @@ export async function getGoogleCalendarEvents({
   const body = {
     startDate,
     endDate,
+    timeZone: timeZone(),
     calendarIds,
     ldaps,
   };
   return await request.post(`/calendar/events`, body);
+}
+
+/**
+ * Meeting hours per person and calendar, and the days they cover.
+ *
+ * @returns {Promise} `data` is `{start_date, end_date, result}`, result
+ *   mapping ldap to calendar ID to hours.
+ */
+export async function getGoogleCalendarHours({
+  startDate,
+  endDate,
+  calendarIds,
+  ldaps,
+}) {
+  const body = {
+    startDate,
+    endDate,
+    timeZone: timeZone(),
+    calendarIds,
+    ldaps,
+  };
+  return await request.post(`/calendar/hours`, body);
 }
 
 export async function getGoogleChatMessagesCount({
@@ -47,6 +76,7 @@ export async function getGoogleChatMessagesCount({
   const body = {
     startDate,
     endDate,
+    timeZone: timeZone(),
     spaceIds,
     ldaps,
   };
@@ -62,6 +92,7 @@ export async function getMicrosoftChatMessagesCount({
     ldaps,
     startDate,
     endDate,
+    timeZone: timeZone(),
   };
   return await request.post(`/microsoft/chat/count`, body);
 }
@@ -79,7 +110,7 @@ export async function getMicrosoftChatMessagesCount({
  *   merged, loc_merged, reviewed, closed and under_review.
  */
 export async function getCodeStats({ ldaps, startDate, endDate, repos }) {
-  const body = { ldaps, startDate, endDate, repos };
+  const body = { ldaps, startDate, endDate, timeZone: timeZone(), repos };
   return await request.post("/code/stats", body);
 }
 
@@ -95,8 +126,8 @@ export async function getGoogleCalendars() {
   return await request.get("/calendar/calendars");
 }
 
-export async function getJiraProjects() {
-  return await request.get("/jira/projects");
+export async function getTaskProjects() {
+  return await request.get("/tasks/projects");
 }
 
 /**

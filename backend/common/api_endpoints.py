@@ -27,9 +27,11 @@ JIRA_BACKFILL_ISSUES_ENDPOINT = "/jira/backfill"
 JIRA_UPDATE_ISSUES_ENDPOINT = "/jira/update"
 
 GITHUB_SYNC_ENDPOINT = "/github/sync"
+LINEAR_SYNC_ENDPOINT = "/linear/sync"
 
 GOOGLE_CALENDAR_PULL_HISTORY_ENDPOINT = "/google/calendar/history/pull"
 GOOGLE_CHAT_SYNC_HISTORY_MESSAGES_ENDPOINT = "/google/chat/spaces/messages"
+CHAT_WEEKLY_RECOUNT_ENDPOINT = "/chat/weekly/recount"
 
 GERRIT_BACKFILL_CHANGES_ENDPOINT = "/gerrit/backfill"
 GERRIT_BACKFILL_PROJECTS_ENDPOINT = "/gerrit/projects/backfill"
@@ -43,12 +45,13 @@ MICROSOFT_LDAPS_ENDPOINT = "/microsoft/{status}/ldaps"
 MICROSOFT_CHAT_COUNT_ENDPOINT = "/microsoft/chat/count"
 MICROSOFT_CHAT_TOPICS_ENDPOINT = "/microsoft/chat/topics"
 
-JIRA_PROJECTS_ENDPOINT = "/jira/projects"
-JIRA_BRIEF_ENDPOINT = "/jira/brief"
-JIRA_DETAIL_BATCH_ENDPOINT = "/jira/detail/batch"
+TASK_PROJECTS_ENDPOINT = "/tasks/projects"
+TASK_BRIEF_ENDPOINT = "/tasks/brief"
+TASK_DETAIL_BATCH_ENDPOINT = "/tasks/detail/batch"
 
 GOOGLE_CALENDAR_LIST_ENDPOINT = "/calendar/calendars"
 GOOGLE_CALENDAR_EVENTS_ENDPOINT = "/calendar/events"
+GOOGLE_CALENDAR_HOURS_ENDPOINT = "/calendar/hours"
 
 CODE_STATS_ENDPOINT = "/code/stats"
 CODE_REPOS_ENDPOINT = "/code/repos"

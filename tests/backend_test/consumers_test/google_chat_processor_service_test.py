@@ -91,20 +91,21 @@ class TestGoogleChatProcessorService(TestCase):
         )
 
     def test_process_event_batch_chat_message_created(self):
-        """Test handling of a batch chat message creation event."""
-        all_people_ldap = {"user/1": "user1.ldap", "user/2": "user2.ldap"}
+        """Senders are named users/{id}, while the directory is keyed by the
+        bare ID, so the mapping handed on is keyed by sender name."""
         batch_messages_payload = {
             "messages": [
-                {"message": {"sender": {"name": "user/1"}, "text": "batch_hello_1"}},
-                {"message": {"sender": {"name": "user/2"}, "text": "batch_hello_2"}},
+                {"message": {"sender": {"name": "users/1"}, "text": "batch_hello_1"}},
+                {"message": {"sender": {"name": "users/2"}, "text": "batch_hello_2"}},
             ]
         }
         message_type_full = "google.workspace.chat.message.v1.batchCreated"
         self.assertNotIn(message_type_full, SINGLE_GOOGLE_CHAT_EVENT_TYPES)
         self.assertIn(message_type_full, ALL_GOOGLE_CHAT_EVENT_TYPES)
-        self.google_service.list_directory_all_people_ldap.return_value = (
-            all_people_ldap
-        )
+        self.google_service.list_directory_all_people_ldap.return_value = {
+            "1": "user1.ldap",
+            "2": "user2.ldap",
+        }
 
         self.service.process_event(
             batch_messages_payload, {"ce-type": message_type_full}
@@ -112,9 +113,9 @@ class TestGoogleChatProcessorService(TestCase):
 
         self.google_service.list_directory_all_people_ldap.assert_called_once()
         self.google_chat_messages_utils.store_messages.assert_called_once_with(
-            all_people_ldap,  # ldaps_dict
-            batch_messages_payload.get("messages"),  # messages_list
-            GoogleChatEventType.BATCH_CREATED,  # message_enum
+            {"users/1": "user1.ldap", "users/2": "user2.ldap"},
+            batch_messages_payload.get("messages"),
+            GoogleChatEventType.BATCH_CREATED,
         )
 
     def test_process_event_unsupported_event_type(self):

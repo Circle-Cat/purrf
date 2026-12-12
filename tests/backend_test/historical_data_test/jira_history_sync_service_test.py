@@ -1,8 +1,9 @@
 from unittest import TestCase, main
 from unittest.mock import MagicMock, patch, call
+from datetime import datetime, timezone
 from backend.historical_data.jira_history_sync_service import JiraHistorySyncService
 from backend.common.constants import (
-    JiraIssueStatus,
+    TaskStatus,
     JIRA_ISSUE_DETAILS_KEY,
     JIRA_STORY_POINT_FIELD,
     JIRA_LDAP_PROJECT_STATUS_INDEX_KEY,
@@ -55,7 +56,8 @@ class TestJiraHistorySyncService(TestCase):
             "key": self.mock_issue_1_key,
             "fields": {
                 "project": {"id": self.mock_issue_1_project_id},
-                "assignee": {"name": self.mock_issue_1_assignee_name},
+                # Jira keeps the username as typed; it is stored lowercased.
+                "assignee": {"name": "JohnDoe"},
                 "status": {"id": "6", "name": "Done"},  # DONE status
                 "summary": self.mock_issue_1_summary,
                 JIRA_STORY_POINT_FIELD: self.mock_issue_1_story_point,
@@ -72,7 +74,7 @@ class TestJiraHistorySyncService(TestCase):
             "issue_title": self.mock_issue_1_summary,
             "project_id": self.mock_issue_1_project_id,
             "story_point": self.mock_issue_1_story_point,
-            "issue_status": JiraIssueStatus.DONE.value,
+            "issue_status": TaskStatus.DONE.value,
             "ldap": self.mock_issue_1_assignee_name,
             "finish_date": self.finish_date,
         }
@@ -105,9 +107,35 @@ class TestJiraHistorySyncService(TestCase):
             "issue_title": self.mock_issue_2_summary,
             "project_id": self.mock_issue_2_project_id,
             "story_point": self.mock_issue_2_story_point,
-            "issue_status": JiraIssueStatus.IN_PROGRESS.value,
+            "issue_status": TaskStatus.IN_PROGRESS.value,
             "ldap": self.mock_issue_2_assignee_name,
         }
+
+    def _hours_after(self, last_update):
+        self.service.now = lambda: datetime(
+            2026, 12, 11, 10, 41, 30, tzinfo=timezone.utc
+        )
+        self.mock_redis_client.get.return_value = last_update
+        return self.service.hours_to_update()
+
+    def test_hours_to_update_without_a_record_is_a_day(self):
+        self.assertEqual(self._hours_after(None), 24)
+        self.mock_redis_client.get.assert_called_once_with("jira:sync:last_update")
+
+    def test_hours_to_update_reach_back_past_the_last_update(self):
+        # Yesterday's run began at 10:40; this one began 90 s late.
+        self.assertEqual(self._hours_after("2026-12-10T10:40:00+00:00"), 27)
+
+    def test_hours_to_update_cover_a_day_a_failed_run_missed(self):
+        # The 12-10 run failed, so the last one recorded is from 12-09.
+        self.assertEqual(self._hours_after("2026-12-09T10:40:00+00:00"), 51)
+
+    def test_record_update_keeps_when_the_update_began(self):
+        self.service.record_update(datetime(2026, 12, 11, 10, 40, tzinfo=timezone.utc))
+
+        self.mock_redis_client.set.assert_called_once_with(
+            "jira:sync:last_update", "2026-12-11T10:40:00+00:00"
+        )
 
     def test_connection_is_opened_only_when_a_sync_needs_it(self):
         """Test that the service asks for the connection when it syncs, not when it is built."""
@@ -140,7 +168,8 @@ class TestJiraHistorySyncService(TestCase):
         self.assertEqual(result, 2)
 
         self.mock_jira.projects.assert_called_once()
-        self.mock_redis_client.delete.assert_called_once_with("mock:project:key")
+        # A project gone from Jira stays listed: nothing is cleared first.
+        self.mock_redis_client.delete.assert_not_called()
         self.mock_redis_client.hset.assert_called_once_with(
             "mock:project:key", mapping=expected
         )
@@ -212,11 +241,11 @@ class TestJiraHistorySyncService(TestCase):
         self.mock_retry_utils.execute_pipeline.assert_called_once_with(mock_pipeline)
 
     def test_preprocess_issue_status_valid_status(self):
-        """Should return correct JiraIssueStatus for a valid status ID."""
+        """Should return correct TaskStatus for a valid status ID."""
         status_info = {"id": "10000", "name": "To Do"}
         issue_key = "TEST-123"
         result = self.service._preprocess_issue_status(status_info, issue_key)
-        self.assertEqual(result, JiraIssueStatus.TODO)
+        self.assertEqual(result, TaskStatus.TODO)
 
     def test_preprocess_issue_status_empty_info(self):
         """Should return None and log debug for empty status_info."""
@@ -355,7 +384,7 @@ class TestJiraHistorySyncService(TestCase):
         expected_zadd_key = JIRA_LDAP_PROJECT_STATUS_INDEX_KEY.format(
             ldap=self.mock_issue_1_assignee_name,
             project_id=self.mock_issue_1_project_id,
-            status=JiraIssueStatus.DONE.value,
+            status=TaskStatus.DONE.value,
         )
         mock_pipeline.zadd.assert_called_once_with(
             expected_zadd_key,
@@ -379,7 +408,7 @@ class TestJiraHistorySyncService(TestCase):
         expected_sadd_key = JIRA_LDAP_PROJECT_STATUS_INDEX_KEY.format(
             ldap=self.mock_issue_2_assignee_name,
             project_id=self.mock_issue_2_project_id,
-            status=JiraIssueStatus.IN_PROGRESS.value,
+            status=TaskStatus.IN_PROGRESS.value,
         )
         mock_pipeline.sadd.assert_called_once_with(
             expected_sadd_key,
@@ -616,7 +645,7 @@ class TestJiraHistorySyncService(TestCase):
             "issue_title": mock_issue_3_summary,
             "project_id": mock_issue_3_raw_data["fields"]["project"]["id"],
             "story_point": mock_issue_3_story_point,
-            "issue_status": JiraIssueStatus.DONE.value,
+            "issue_status": TaskStatus.DONE.value,
             "ldap": mock_issue_3_raw_data["fields"]["assignee"]["name"],
             "finish_date": self.finish_date,
         }
@@ -659,7 +688,7 @@ class TestJiraHistorySyncService(TestCase):
             JIRA_LDAP_PROJECT_STATUS_INDEX_KEY.format(
                 ldap=self.mock_issue_1_assignee_name,
                 project_id=self.mock_issue_1_project_id,
-                status=JiraIssueStatus.DONE.value,
+                status=TaskStatus.DONE.value,
             ),
             {self.mock_issue_1_id: self.finish_date},
         )
@@ -675,6 +704,9 @@ class TestJiraHistorySyncService(TestCase):
         unassigned_issue_raw["fields"]["assignee"] = None
         unassigned_issue = MagicMock()
         unassigned_issue.raw = unassigned_issue_raw
+        self.mock_jira_search_service.fetch_issue_by_issue_id.return_value = MagicMock(
+            raw={"fields": {"assignee": None}}
+        )
 
         self.mock_jira_search_service.fetch_issues_updated_within_hours_paginated.return_value = [
             [unassigned_issue]
@@ -698,7 +730,7 @@ class TestJiraHistorySyncService(TestCase):
             JIRA_LDAP_PROJECT_STATUS_INDEX_KEY.format(
                 ldap=self.mock_issue_1_assignee_name,
                 project_id=self.mock_issue_1_project_id,
-                status=JiraIssueStatus.DONE.value,
+                status=TaskStatus.DONE.value,
             ),
             self.mock_issue_1_id,
         )
@@ -732,12 +764,13 @@ class TestJiraHistorySyncService(TestCase):
         result = self.service.process_update_jira_issues(hours=1)
 
         self.assertEqual(result, 1)
+        self.mock_jira_search_service.fetch_issue_by_issue_id.assert_not_called()
 
         updated_pipeline_mock.srem.assert_any_call(
             JIRA_LDAP_PROJECT_STATUS_INDEX_KEY.format(
                 ldap=self.mock_issue_2_assignee_name,
                 project_id=self.mock_issue_2_project_id,
-                status=JiraIssueStatus.IN_PROGRESS.value,
+                status=TaskStatus.IN_PROGRESS.value,
             ),
             self.mock_issue_2_id,
         )
@@ -754,6 +787,40 @@ class TestJiraHistorySyncService(TestCase):
             call(updated_pipeline_mock),
         ]
         self.mock_retry_utils.execute_pipeline.assert_has_calls(expected_calls)
+
+    def test_process_update_jira_issues_keeps_a_deactivated_assignees_issue(self):
+        """Search gives no assignee for a deactivated account; the issue API
+        still does, so the issue is stored again under them, not deleted."""
+        searched = MagicMock()
+        searched.raw = {
+            **self.mock_issue_1_raw_data,
+            "fields": {**self.mock_issue_1_raw_data["fields"], "assignee": None},
+        }
+        self.mock_jira_search_service.fetch_issues_updated_within_hours_paginated.return_value = [
+            [searched]
+        ]
+        self.mock_jira_search_service.fetch_issue_by_issue_id.return_value = MagicMock(
+            raw={"fields": {"assignee": {"name": self.mock_issue_1_assignee_name}}}
+        )
+        search_pipeline_mock = MagicMock()
+        search_pipeline_mock.execute.return_value = [self.expected_detail_info_done]
+        updated_pipeline_mock = MagicMock()
+        self.mock_redis_client.pipeline.side_effect = [
+            search_pipeline_mock,
+            updated_pipeline_mock,
+        ]
+
+        result = self.service.process_update_jira_issues(hours=1)
+
+        self.assertEqual(result, 1)
+        updated_pipeline_mock.delete.assert_not_called()
+        updated_pipeline_mock.hset.assert_called_once_with(
+            JIRA_ISSUE_DETAILS_KEY.format(issue_id=self.mock_issue_1_id),
+            mapping=self.expected_detail_info_done,
+        )
+        self.mock_jira_search_service.fetch_issue_by_issue_id.assert_called_once_with(
+            self.mock_issue_1_id
+        )
 
 
 if __name__ == "__main__":

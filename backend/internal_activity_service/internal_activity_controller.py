@@ -11,7 +11,7 @@ from backend.common.fast_api_response_wrapper import api_response
 from backend.common.constants import (
     MicrosoftAccountStatus,
     MicrosoftGroups,
-    JiraIssueStatus,
+    TaskStatus,
 )
 from backend.common.permissions import Permission
 from backend.utils.permission_decorators import authenticate
@@ -19,11 +19,12 @@ from backend.common.api_endpoints import (
     MICROSOFT_LDAPS_ENDPOINT,
     MICROSOFT_CHAT_COUNT_ENDPOINT,
     MICROSOFT_CHAT_TOPICS_ENDPOINT,
-    JIRA_PROJECTS_ENDPOINT,
-    JIRA_BRIEF_ENDPOINT,
-    JIRA_DETAIL_BATCH_ENDPOINT,
+    TASK_PROJECTS_ENDPOINT,
+    TASK_BRIEF_ENDPOINT,
+    TASK_DETAIL_BATCH_ENDPOINT,
     GOOGLE_CALENDAR_LIST_ENDPOINT,
     GOOGLE_CALENDAR_EVENTS_ENDPOINT,
+    GOOGLE_CALENDAR_HOURS_ENDPOINT,
     GOOGLE_CHAT_COUNT_ENDPOINT,
     GOOGLE_CHAT_SPACES_ENDPOINT,
     SUMMARY_ENDPOINT,
@@ -31,10 +32,13 @@ from backend.common.api_endpoints import (
 )
 
 
+# timeZone, an IANA name such as "Asia/Shanghai", is the zone the dates are
+# taken in; UTC when left out.
 class MicrosoftChatCountRequest(BaseModel):
     ldaps: list[str] | None = None
     startDate: str | None = None
     endDate: str | None = None
+    timeZone: str | None = None
 
 
 class GoogleCalendarEventsRequest(BaseModel):
@@ -42,17 +46,19 @@ class GoogleCalendarEventsRequest(BaseModel):
     ldaps: list[str] | None = None
     startDate: str | None = None
     endDate: str | None = None
+    timeZone: str | None = None
 
 
-class JiraBriefRequest(BaseModel):
-    statusList: list[JiraIssueStatus]
+class TaskBriefRequest(BaseModel):
+    statusList: list[TaskStatus]
     ldaps: list[str] | None = None
     projectIds: list[str] | None = None
     startDate: str | None = None
     endDate: str | None = None
+    timeZone: str | None = None
 
 
-class JiraDetailBatchRequest(BaseModel):
+class TaskDetailBatchRequest(BaseModel):
     issueIds: list[str]
 
 
@@ -61,11 +67,13 @@ class GoogleChatCountRequest(BaseModel):
     spaceIds: list[str] | None = None
     startDate: str | None = None
     endDate: str | None = None
+    timeZone: str | None = None
 
 
 class SummaryRequest(BaseModel):
     startDate: str | None = None
     endDate: str | None = None
+    timeZone: str | None = None
     groups: list[str] = Field(min_length=1)
     includeTerminated: bool | None = False
 
@@ -76,7 +84,7 @@ class InternalActivityController:
         ldap_service,
         microsoft_chat_analytics_service,
         microsoft_meeting_chat_topic_cache_service,
-        jira_analytics_service,
+        task_analytics_service,
         google_calendar_analytics_service,
         google_chat_analytics_service,
         date_time_util,
@@ -103,7 +111,7 @@ class InternalActivityController:
         self.microsoft_meeting_chat_topic_cache_service = (
             microsoft_meeting_chat_topic_cache_service
         )
-        self.jira_analytics_service = jira_analytics_service
+        self.task_analytics_service = task_analytics_service
         self.google_calendar_analytics_service = google_calendar_analytics_service
         self.google_chat_analytics_service = google_chat_analytics_service
         self.date_time_util = date_time_util
@@ -135,9 +143,9 @@ class InternalActivityController:
             methods=["GET"],
         )
         self.router.add_api_route(
-            JIRA_PROJECTS_ENDPOINT,
+            TASK_PROJECTS_ENDPOINT,
             endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
-                self.get_all_jira_projects_api
+                self.get_task_projects_api
             ),
             methods=["GET"],
         )
@@ -156,16 +164,23 @@ class InternalActivityController:
             methods=["POST"],
         )
         self.router.add_api_route(
-            JIRA_BRIEF_ENDPOINT,
+            GOOGLE_CALENDAR_HOURS_ENDPOINT,
             endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
-                self.get_jira_brief
+                self.get_meeting_hours_api
             ),
             methods=["POST"],
         )
         self.router.add_api_route(
-            JIRA_DETAIL_BATCH_ENDPOINT,
+            TASK_BRIEF_ENDPOINT,
             endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
-                self.get_issue_detail_batch
+                self.get_task_brief
+            ),
+            methods=["POST"],
+        )
+        self.router.add_api_route(
+            TASK_DETAIL_BATCH_ENDPOINT,
+            endpoint=authenticate(permissions=[Permission.INTERNAL_ACTIVITY_READ])(
+                self.get_task_detail_batch
             ),
             methods=["POST"],
         )
@@ -209,13 +224,16 @@ class InternalActivityController:
         )
 
     async def get_google_chat_messages_count(self, body: GoogleChatCountRequest):
-        """Count chat messages in Redis within a specified date range."""
-        result = self.google_chat_analytics_service.count_messages(
-            space_ids=body.spaceIds,
-            sender_ldaps=body.ldaps,
-            start_date=body.startDate,
-            end_date=body.endDate,
-        )
+        """Count Google Chat messages per sender and space over a date range."""
+        async with self.database.session() as session:
+            result = await self.google_chat_analytics_service.count_messages(
+                session,
+                space_ids=body.spaceIds,
+                sender_ldaps=body.ldaps,
+                start_date=body.startDate,
+                end_date=body.endDate,
+                zone=body.timeZone,
+            )
         return api_response(
             success=True,
             message="Successfully.",
@@ -223,9 +241,9 @@ class InternalActivityController:
             status_code=HTTPStatus.OK,
         )
 
-    async def get_issue_detail_batch(self, body: JiraDetailBatchRequest):
-        """Get Jira issue details in batch from Redis."""
-        result = self.jira_analytics_service.process_get_issue_detail_batch(
+    async def get_task_detail_batch(self, body: TaskDetailBatchRequest):
+        """Get Jira and Linear issue details in batch from Redis."""
+        result = self.task_analytics_service.process_get_issue_detail_batch(
             body.issueIds
         )
         return api_response(
@@ -235,15 +253,18 @@ class InternalActivityController:
             status_code=HTTPStatus.OK,
         )
 
-    async def get_jira_brief(self, body: JiraBriefRequest):
-        """Get Jira issue IDs in Redis by status."""
-        result = self.jira_analytics_service.get_issues_summary(
-            status_list=body.statusList,
-            ldaps=body.ldaps,
-            project_ids=body.projectIds,
-            start_date=body.startDate,
-            end_date=body.endDate,
-        )
+    async def get_task_brief(self, body: TaskBriefRequest):
+        """Get Jira and Linear issue IDs and counts by status."""
+        async with self.database.session() as session:
+            result = await self.task_analytics_service.get_issues_summary(
+                session,
+                status_list=body.statusList,
+                ldaps=body.ldaps,
+                project_ids=body.projectIds,
+                start_date=body.startDate,
+                end_date=body.endDate,
+                zone=body.timeZone,
+            )
         return api_response(
             success=True,
             message="Successfully.",
@@ -283,12 +304,15 @@ class InternalActivityController:
         )
 
     async def count_microsoft_chat_messages(self, body: MicrosoftChatCountRequest):
-        """Count Microsoft chat messages in Redis by sender."""
-        response = self.microsoft_chat_analytics_service.count_microsoft_chat_messages_in_date_range(
-            ldap_list=body.ldaps,
-            start_date=body.startDate,
-            end_date=body.endDate,
-        )
+        """Count Microsoft chat messages by sender over a date range."""
+        async with self.database.session() as session:
+            response = await self.microsoft_chat_analytics_service.count_microsoft_chat_messages_in_date_range(
+                session,
+                ldap_list=body.ldaps,
+                start_date=body.startDate,
+                end_date=body.endDate,
+                zone=body.timeZone,
+            )
         return api_response(
             success=True,
             message="Successfully.",
@@ -296,13 +320,14 @@ class InternalActivityController:
             status_code=HTTPStatus.OK,
         )
 
-    async def get_all_jira_projects_api(self):
-        """API endpoint to get a mapping of all project IDs to their names."""
-        jira_data = self.jira_analytics_service.get_all_jira_projects()
+    async def get_task_projects_api(self):
+        """API endpoint to get a mapping of every Jira and Linear project ID
+        to its name."""
+        projects = self.task_analytics_service.get_task_projects()
         return api_response(
             success=True,
-            message="Fetch jira projects successful",
-            data=jira_data,
+            message="Fetch task projects successful",
+            data=projects,
             status_code=HTTPStatus.OK,
         )
 
@@ -316,6 +341,30 @@ class InternalActivityController:
             status_code=HTTPStatus.OK,
         )
 
+    async def get_meeting_hours_api(self, body: GoogleCalendarEventsRequest):
+        """Meeting hours per person and calendar over a date range."""
+        if not body.calendarIds:
+            return api_response(
+                success=False,
+                message="Missing required query parameters: calendarIds.",
+                status_code=HTTPStatus.BAD_REQUEST,
+            )
+        start_dt, end_dt = self.date_time_util.get_start_end_timestamps(
+            body.startDate, body.endDate, body.timeZone
+        )
+        async with self.database.session() as session:
+            result = (
+                await self.google_calendar_analytics_service.meeting_hours_by_calendar(
+                    session, body.calendarIds, body.ldaps, start_dt, end_dt
+                )
+            )
+        return api_response(
+            success=True,
+            message="Successfully.",
+            data=result,
+            status_code=HTTPStatus.OK,
+        )
+
     async def get_all_events_api(self, body: GoogleCalendarEventsRequest):
         """API endpoint to get Google Calendar events for users from Redis."""
         if not body.calendarIds:
@@ -326,18 +375,16 @@ class InternalActivityController:
             )
 
         start_dt, end_dt = self.date_time_util.get_start_end_timestamps(
-            body.startDate, body.endDate
+            body.startDate, body.endDate, body.timeZone
         )
 
         ldaps = body.ldaps or []
 
-        calendar_data = (
-            self.google_calendar_analytics_service.get_all_events_from_calendars(
-                body.calendarIds,
-                ldaps,
-                start_dt,
-                end_dt,
-            )
+        calendar_data = self.google_calendar_analytics_service.list_window_events(
+            body.calendarIds,
+            ldaps,
+            start_dt,
+            end_dt,
         )
         return api_response(
             success=True,
@@ -348,9 +395,15 @@ class InternalActivityController:
 
     async def get_summary(self, body: SummaryRequest):
         """API endpoint to retrieve the summary on the dashboard."""
-        summary_data = await self.summary_service.get_summary(
-            body.startDate, body.endDate, body.groups, body.includeTerminated
-        )
+        async with self.database.session() as session:
+            summary_data = await self.summary_service.get_summary(
+                session,
+                body.startDate,
+                body.endDate,
+                body.groups,
+                body.includeTerminated,
+                body.timeZone,
+            )
         return api_response(
             success=True,
             message="Summary fetched successfully",
@@ -386,6 +439,7 @@ class InternalActivityController:
                     user=current_user,
                     start_date=body.start_date,
                     end_date=body.end_date,
+                    zone=body.time_zone,
                 )
             return api_response(
                 success=True,

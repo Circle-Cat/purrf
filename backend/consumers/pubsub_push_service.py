@@ -21,8 +21,8 @@ from backend.common.constants import (
 from backend.internal_activity_service.activity_query_cache import (
     GOOGLE_CHAT_COUNT_QUERY,
     MICROSOFT_CHAT_COUNT_QUERY,
-    SUMMARY_QUERY,
 )
+from backend.common.gerrit_collection import is_gerrit_collection_enabled
 
 
 class PubSubPushOutcome(StrEnum):
@@ -102,18 +102,28 @@ class PubSubPushService:
         authorization: str,
         envelope,
         process_fn,
-        cached_queries: set[str],
-        clears_past_ranges: bool = False,
+        cached_queries: frozenset[str] = frozenset(),
+        collection_enabled: bool = True,
     ) -> PubSubPushOutcome:
         """Await ``process_fn(data, attributes)`` on the message a push envelope carries.
 
+        When ``collection_enabled`` is False, an authorized request returns
+        ``ACK`` immediately without decoding ``envelope``, calling
+        ``process_fn``, or clearing cache.
+
         ``process_fn`` returns whether it stored activity; if so, the cached
-        results of ``cached_queries`` are dropped: today's only, or every
-        range when ``clears_past_ranges``.
+        results of ``cached_queries`` for ranges reaching today are dropped.
         """
         refusal = self._caller_refusal(authorization)
         if refusal is not None:
             return refusal
+
+        if not collection_enabled:
+            self.logger.info(
+                "[PubSubPush] %s collection is disabled; acknowledging without storing",
+                source,
+            )
+            return PubSubPushOutcome.ACK
 
         try:
             message = envelope["message"]
@@ -132,11 +142,8 @@ class PubSubPushService:
                 message.get("messageId"),
             )
             return PubSubPushOutcome.RETRY
-        if stored:
-            if clears_past_ranges:
-                self.activity_query_cache.clear_methods(cached_queries)
-            else:
-                self.activity_query_cache.clear_current(cached_queries)
+        if stored and cached_queries:
+            self.activity_query_cache.clear_current(cached_queries)
         return PubSubPushOutcome.ACK
 
     async def _process_google_chat(self, data: dict, attributes: dict) -> bool:
@@ -190,7 +197,7 @@ class PubSubPushService:
             authorization,
             envelope,
             self._process_google_chat,
-            {GOOGLE_CHAT_COUNT_QUERY, SUMMARY_QUERY},
+            frozenset({GOOGLE_CHAT_COUNT_QUERY}),
         )
 
     async def receive_microsoft_chat(
@@ -212,7 +219,7 @@ class PubSubPushService:
             authorization,
             envelope,
             self._process_microsoft_chat,
-            {MICROSOFT_CHAT_COUNT_QUERY, SUMMARY_QUERY},
+            frozenset({MICROSOFT_CHAT_COUNT_QUERY}),
         )
 
     async def receive_gerrit(self, authorization: str, envelope) -> PubSubPushOutcome:
@@ -223,16 +230,15 @@ class PubSubPushService:
             envelope: The decoded JSON body, or None when it could not be read.
 
         Returns:
-            PubSubPushOutcome: REFUSED for an unknown caller; RETRY when the
-                message could not be read or processed; ACK otherwise.
+            PubSubPushOutcome: REFUSED for an unknown caller; RETRY when
+                collection is enabled and the message could not be read or
+                processed; ACK otherwise, including unreadable pushes from a
+                known caller when Gerrit collection is disabled.
         """
         return await self._receive(
             "Gerrit",
             authorization,
             envelope,
             self._process_gerrit,
-            {SUMMARY_QUERY},
-            # Gerrit stats are stored per week, and a range that ended earlier
-            # this week reads the same bucket this event just changed.
-            clears_past_ranges=True,
+            collection_enabled=is_gerrit_collection_enabled(),
         )

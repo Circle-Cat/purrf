@@ -11,12 +11,12 @@ export const ChatProvider = {
 
 export const DataSourceNames = {
   CHAT: "Chat",
-  JIRA: "Jira",
+  TASKS: "Tasks",
   CODE: "Code",
   CALENDAR: "Calendar",
 };
 
-export const JiraIssueStatus = {
+export const TaskStatus = {
   TODO: "todo",
   IN_PROGRESS: "in_progress",
   DONE: "done",

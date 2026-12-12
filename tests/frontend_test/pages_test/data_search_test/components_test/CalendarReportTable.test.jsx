@@ -1,12 +1,31 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { CalendarReportTable } from "@/pages/DataSearch/components/CalendarReportTable";
 import { getGoogleCalendarEvents } from "@/api/dataSearchApi";
+import { activityWindowStart } from "@/utils/codeWeeks";
+
+const meetingHoursMounts = vi.hoisted(() => []);
+
+vi.mock("@/pages/DataSearch/components/MeetingHoursTable", async () => {
+  const { useEffect } = await import("react");
+  return {
+    MeetingHoursTable: ({ searchParams }) => {
+      useEffect(() => {
+        meetingHoursMounts.push(searchParams);
+      }, []);
+      return <div data-testid="meeting-hours" />;
+    },
+  };
+});
 
 vi.mock("@/api/dataSearchApi", () => ({
   getGoogleCalendarEvents: vi.fn(),
+}));
+
+vi.mock("@/hooks/useViewerTimezone", () => ({
+  useViewerTimezone: () => "Asia/Shanghai",
 }));
 
 vi.mock("@/components/common/Table", () => ({
@@ -59,6 +78,15 @@ const mockDatePrototypes = (dateMap, timeMap) => {
 const restoreDatePrototypes = () => {
   toLocaleDateStringSpy?.mockRestore();
   toLocaleTimeStringSpy?.mockRestore();
+};
+
+/** A promise with its resolve handle, to answer requests out of order. */
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
 };
 
 describe("CalendarReportTable", () => {
@@ -164,6 +192,95 @@ describe("CalendarReportTable", () => {
 
   afterEach(() => {
     restoreDatePrototypes();
+  });
+
+  it("says from when events are listed when the range starts before the window", async () => {
+    getGoogleCalendarEvents.mockResolvedValue({ data: {} });
+
+    render(<CalendarReportTable {...defaultProps} />);
+
+    const note = await screen.findByTestId("calendar-window-note");
+    expect(note).toHaveTextContent(
+      /^Events are kept for the last 12 weeks, so only those from .* 08:00 \(Asia\/Shanghai\) on are listed\.$/,
+    );
+  });
+
+  it("says nothing when the range starts inside the kept weeks", async () => {
+    getGoogleCalendarEvents.mockResolvedValue({ data: {} });
+    const props = {
+      googleCalendarReportProps: {
+        searchParams: {
+          ...defaultProps.googleCalendarReportProps.searchParams,
+          startDate: activityWindowStart(),
+        },
+      },
+    };
+
+    render(<CalendarReportTable {...props} />);
+
+    await screen.findByText("No events found for the given parameters.");
+    expect(
+      screen.queryByTestId("calendar-window-note"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the newer search's answer when an older one arrives last", async () => {
+    const older = deferred();
+    const newer = deferred();
+    getGoogleCalendarEvents
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(newer.promise);
+    const props = (endDate) => ({
+      googleCalendarReportProps: {
+        searchParams: {
+          ...defaultProps.googleCalendarReportProps.searchParams,
+          endDate,
+        },
+      },
+    });
+
+    const { rerender } = render(
+      <CalendarReportTable {...props("2025-09-29")} />,
+    );
+    rerender(<CalendarReportTable {...props("2025-09-30")} />);
+    await act(async () => {
+      newer.resolve({ data: mockCalendarEventsData });
+    });
+    await act(async () => {
+      older.resolve({ data: {} });
+    });
+
+    expect(screen.getByTestId("mock-table")).toBeInTheDocument();
+    expect(
+      screen.queryByText("No events found for the given parameters."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("puts the meeting hours above the meetings", async () => {
+    getGoogleCalendarEvents.mockResolvedValue({ data: mockCalendarEventsData });
+
+    render(<CalendarReportTable {...defaultProps} />);
+
+    await screen.findByTestId("mock-table");
+    const hours = screen.getByTestId("meeting-hours");
+    const meetings = screen.getByText("Meetings");
+    expect(screen.getByText("Meeting hours")).toBeInTheDocument();
+    expect(
+      hours.compareDocumentPosition(meetings) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("keeps the meeting hours mounted while the meetings load", async () => {
+    meetingHoursMounts.length = 0;
+    getGoogleCalendarEvents.mockResolvedValue({ data: mockCalendarEventsData });
+
+    render(<CalendarReportTable {...defaultProps} />);
+
+    await screen.findByTestId("mock-table");
+    expect(meetingHoursMounts).toEqual([
+      defaultProps.googleCalendarReportProps.searchParams,
+    ]);
   });
 
   it("should display loading state initially", () => {

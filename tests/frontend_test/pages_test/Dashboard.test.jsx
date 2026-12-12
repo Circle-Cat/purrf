@@ -1,4 +1,10 @@
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+  fireEvent,
+  cleanup,
+} from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { useState } from "react";
 import "@testing-library/jest-dom/vitest";
@@ -91,7 +97,7 @@ const formatDate = (date) => date.toISOString().split("T")[0];
 const mockSummaryData = [
   {
     ldap: "test.user1",
-    jira_issue_done: 5,
+    task_done: 5,
     cl_merged: 10,
     loc_merged: 100,
     meeting_hours: 50,
@@ -99,7 +105,7 @@ const mockSummaryData = [
   },
   {
     ldap: "test.user2",
-    jira_issue_done: 2,
+    task_done: 2,
     cl_merged: 20,
     loc_merged: 200,
     meeting_hours: 20,
@@ -107,13 +113,22 @@ const mockSummaryData = [
   },
   {
     ldap: "test.user3",
-    jira_issue_done: 8,
+    task_done: 8,
     cl_merged: 5,
     loc_merged: 50,
     meeting_hours: 10,
     chat_count: 50,
   },
 ];
+
+/** A promise with its resolve handle, to answer requests out of order. */
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+};
 
 describe("Dashboard", () => {
   beforeEach(() => {
@@ -144,9 +159,7 @@ describe("Dashboard", () => {
 
     await vi.waitFor(() => {
       expect(screen.getByTestId("card-Members")).toHaveTextContent("3"); // one per summary row
-      expect(screen.getByTestId("card-Jira-Tickets-(Done)")).toHaveTextContent(
-        "15",
-      ); // 5+2+8
+      expect(screen.getByTestId("card-Tasks-(Done)")).toHaveTextContent("15"); // 5+2+8
       expect(screen.getByTestId("card-Merged-PRs")).toHaveTextContent("35"); // 10+20+5
       expect(screen.getByTestId("card-Merged-LOC")).toHaveTextContent("350"); // 100+200+50
       expect(screen.getByTestId("card-Meeting-Hours")).toHaveTextContent("80"); // 50+20+10
@@ -162,7 +175,7 @@ describe("Dashboard", () => {
     });
   });
 
-  it("marks the merged counts and footnotes the weeks they cover", async () => {
+  it("marks every count and footnotes the days they cover", async () => {
     // The default range, 1 to 15 Feb 2024, reads as Mon 29 Jan to Sun 18 Feb.
     getSummary.mockResolvedValue({
       data: mockSummaryData.map((row) => ({
@@ -176,7 +189,7 @@ describe("Dashboard", () => {
 
     await vi.waitFor(() => {
       expect(screen.getByTestId("code-weeks-note")).toHaveTextContent(
-        "* Merged PRs and Merged LOC count whole weeks: Jan 29, 2024 08:00 – Feb 19, 2024 08:00 (Asia/Shanghai).",
+        "* Counts cover Jan 29, 2024 08:00 – Feb 19, 2024 08:00 (Asia/Shanghai), where some weeks can only be counted whole.",
       );
     });
     expect(screen.getByTestId("card-Merged-PRs")).toHaveTextContent(
@@ -185,13 +198,32 @@ describe("Dashboard", () => {
     expect(screen.getByTestId("card-Merged-LOC")).toHaveTextContent(
       "Merged LOC*",
     );
-    expect(screen.getByTestId("card-Meeting-Hours")).not.toHaveTextContent("*");
+    for (const title of [
+      "Tasks (Done)",
+      "Meeting Hours",
+      "Chat Messages Sent",
+    ]) {
+      expect(
+        screen.getByTestId(`card-${title.replace(/\s+/g, "-")}`),
+      ).toHaveTextContent(`${title}*`);
+    }
+    expect(screen.getByTestId("card-Members")).not.toHaveTextContent("*");
     expect(screen.getByTestId("table-header-mergedCls")).toHaveTextContent(
       "Merged PRs*",
     );
     expect(screen.getByTestId("table-header-mergedLoc")).toHaveTextContent(
       "Merged LOC*",
     );
+    for (const [accessor, header] of [
+      ["tasksDone", "Tasks (Done)*"],
+      ["meetingHours", "Meeting Hours*"],
+      ["chatMessagesSent", "Chat Messages Sent*"],
+    ]) {
+      expect(screen.getByTestId(`table-header-${accessor}`)).toHaveTextContent(
+        header,
+      );
+    }
+    expect(screen.getByTestId("table-header-ldap")).toHaveTextContent(/^LDAP$/);
   });
 
   it("says nothing about weeks when the range is whole weeks", async () => {
@@ -224,7 +256,7 @@ describe("Dashboard", () => {
 
       const cards = [
         "Members",
-        "Jira-Tickets-(Done)",
+        "Tasks-(Done)",
         "Merged-PRs",
         "Merged-LOC",
         "Meeting-Hours",
@@ -280,6 +312,45 @@ describe("Dashboard", () => {
     );
   });
 
+  it("keeps the newer search's answer when an older one arrives last", async () => {
+    const older = deferred();
+    const newer = deferred();
+    getSummary
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(newer.promise);
+
+    render(<Dashboard />);
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    await act(async () => {
+      newer.resolve({ data: mockSummaryData });
+    });
+    await act(async () => {
+      older.resolve({ data: [mockSummaryData[0]] });
+    });
+
+    expect(screen.getByTestId("card-Members")).toHaveTextContent("3");
+    expect(screen.getByTestId("card-Tasks-(Done)")).toHaveTextContent("15");
+  });
+
+  it("ignores an older search's failure that arrives last", async () => {
+    const older = deferred();
+    getSummary
+      .mockReturnValueOnce(older.promise)
+      .mockResolvedValueOnce({ data: mockSummaryData });
+
+    render(<Dashboard />);
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("card-Members")).toHaveTextContent("3"),
+    );
+    await act(async () => {
+      older.resolve(Promise.reject(refusal("Something went wrong.")));
+    });
+
+    expect(screen.getByTestId("card-Members")).toHaveTextContent("3");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("clears the failure once a query succeeds", async () => {
     getSummary.mockRejectedValueOnce(refusal("Something went wrong."));
     render(<Dashboard />);
@@ -296,7 +367,7 @@ describe("Dashboard", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("sorts table data correctly by numeric column (jiraTicketsDone) in ascending and descending order", async () => {
+  it("sorts table data correctly by numeric column (tasksDone) in ascending and descending order", async () => {
     getSummary.mockResolvedValue({ data: mockSummaryData });
 
     render(<Dashboard />);
@@ -305,7 +376,7 @@ describe("Dashboard", () => {
       expect(screen.getByText("test.user1")).toBeInTheDocument();
     });
 
-    const jiraHeader = screen.getByTestId("table-header-jiraTicketsDone");
+    const tasksHeader = screen.getByTestId("table-header-tasksDone");
 
     let tableRows = screen
       .getByTestId("mock-table")
@@ -314,7 +385,7 @@ describe("Dashboard", () => {
     expect(tableRows[1]).toHaveTextContent("test.user2");
     expect(tableRows[2]).toHaveTextContent("test.user3");
 
-    fireEvent.click(jiraHeader);
+    fireEvent.click(tasksHeader);
     tableRows = screen
       .getByTestId("mock-table")
       .querySelectorAll("tbody tr td:first-child");
@@ -322,7 +393,7 @@ describe("Dashboard", () => {
     expect(tableRows[1]).toHaveTextContent("test.user1"); // 5 tickets
     expect(tableRows[2]).toHaveTextContent("test.user3"); // 8 tickets
 
-    fireEvent.click(jiraHeader);
+    fireEvent.click(tasksHeader);
     tableRows = screen
       .getByTestId("mock-table")
       .querySelectorAll("tbody tr td:first-child");
@@ -553,7 +624,7 @@ describe("Dashboard", () => {
     const mockDecimalSummaryData = [
       {
         ldap: "test.user1",
-        jira_issue_done: 1,
+        task_done: 1,
         cl_merged: 1,
         loc_merged: 1,
         meeting_hours: 0.65,
@@ -561,7 +632,7 @@ describe("Dashboard", () => {
       },
       {
         ldap: "test.user2",
-        jira_issue_done: 1,
+        task_done: 1,
         cl_merged: 1,
         loc_merged: 1,
         meeting_hours: 0.71,
@@ -569,7 +640,7 @@ describe("Dashboard", () => {
       },
       {
         ldap: "test.user3",
-        jira_issue_done: 1,
+        task_done: 1,
         cl_merged: 1,
         loc_merged: 1,
         meeting_hours: 0.82,

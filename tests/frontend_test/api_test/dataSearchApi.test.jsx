@@ -1,15 +1,16 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
-  getJiraIssueBrief,
-  getJiraIssueDetails,
+  getTaskBrief,
+  getTaskDetails,
   getGoogleCalendarEvents,
+  getGoogleCalendarHours,
   getGoogleChatMessagesCount,
   getMicrosoftChatMessagesCount,
   getCodeStats,
   getMicrosoftChatTopics,
   getGoogleChatSpaces,
   getGoogleCalendars,
-  getJiraProjects,
+  getTaskProjects,
   getCodeRepos,
 } from "@/api/dataSearchApi";
 import request from "@/utils/request";
@@ -24,9 +25,17 @@ vi.mock("@/utils/request", () => ({
 describe("dataSearchApi", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The runner's zone is UTC; a browser east of it shows the zone is read.
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
+      timeZone: "Asia/Shanghai",
+    });
   });
 
-  describe("getJiraIssueBrief", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  describe("getTaskBrief", () => {
     it("should call request.post with the correct URL and body", async () => {
       const params = {
         startDate: "2024-01-01",
@@ -38,10 +47,13 @@ describe("dataSearchApi", () => {
       const mockResponse = { data: { success: true } };
       request.post.mockResolvedValue(mockResponse);
 
-      await getJiraIssueBrief(params);
+      await getTaskBrief(params);
 
       expect(request.post).toHaveBeenCalledTimes(1);
-      expect(request.post).toHaveBeenCalledWith("/jira/brief", params);
+      expect(request.post).toHaveBeenCalledWith("/tasks/brief", {
+        ...params,
+        timeZone: "Asia/Shanghai",
+      });
     });
 
     it("should return the data from the response on success", async () => {
@@ -49,7 +61,7 @@ describe("dataSearchApi", () => {
       const mockResponse = { data: { user1: { done: [] } } };
       request.post.mockResolvedValue(mockResponse);
 
-      const result = await getJiraIssueBrief(params);
+      const result = await getTaskBrief(params);
 
       expect(result).toEqual(mockResponse);
     });
@@ -59,20 +71,20 @@ describe("dataSearchApi", () => {
       const errorMessage = "Network Error";
       request.post.mockRejectedValue(new Error(errorMessage));
 
-      await expect(getJiraIssueBrief(params)).rejects.toThrow(errorMessage);
+      await expect(getTaskBrief(params)).rejects.toThrow(errorMessage);
     });
   });
 
-  describe("getJiraIssueDetails", () => {
+  describe("getTaskDetails", () => {
     it("should call request.post with the correct URL and body", async () => {
       const params = { issueIds: ["JIRA-1", "JIRA-2"] };
       const mockResponse = { data: { "JIRA-1": {} } };
       request.post.mockResolvedValue(mockResponse);
 
-      await getJiraIssueDetails(params);
+      await getTaskDetails(params);
 
       expect(request.post).toHaveBeenCalledTimes(1);
-      expect(request.post).toHaveBeenCalledWith("/jira/detail/batch", params);
+      expect(request.post).toHaveBeenCalledWith("/tasks/detail/batch", params);
     });
 
     it("should throw an error if the request fails", async () => {
@@ -80,7 +92,7 @@ describe("dataSearchApi", () => {
       const errorMessage = "API failure";
       request.post.mockRejectedValue(new Error(errorMessage));
 
-      await expect(getJiraIssueDetails(params)).rejects.toThrow(errorMessage);
+      await expect(getTaskDetails(params)).rejects.toThrow(errorMessage);
     });
   });
 
@@ -98,7 +110,10 @@ describe("dataSearchApi", () => {
       await getGoogleCalendarEvents(params);
 
       expect(request.post).toHaveBeenCalledTimes(1);
-      expect(request.post).toHaveBeenCalledWith("/calendar/events", params);
+      expect(request.post).toHaveBeenCalledWith("/calendar/events", {
+        ...params,
+        timeZone: "Asia/Shanghai",
+      });
     });
 
     it("should return the data from the response on success", async () => {
@@ -150,10 +165,10 @@ describe("dataSearchApi", () => {
       await getGoogleChatMessagesCount(mockGoogleParams);
 
       expect(request.post).toHaveBeenCalledTimes(1);
-      expect(request.post).toHaveBeenCalledWith(
-        "/google/chat/count",
-        mockGoogleParams,
-      );
+      expect(request.post).toHaveBeenCalledWith("/google/chat/count", {
+        ...mockGoogleParams,
+        timeZone: "Asia/Shanghai",
+      });
     });
 
     it("should return the data from the response on success", async () => {
@@ -198,10 +213,10 @@ describe("dataSearchApi", () => {
 
       expect(request.post).toHaveBeenCalledTimes(1);
 
-      expect(request.post).toHaveBeenCalledWith(
-        "/microsoft/chat/count",
-        mockMicrosoftParams,
-      );
+      expect(request.post).toHaveBeenCalledWith("/microsoft/chat/count", {
+        ...mockMicrosoftParams,
+        timeZone: "Asia/Shanghai",
+      });
     });
 
     it("should return the data from the response on success", async () => {
@@ -230,6 +245,25 @@ describe("dataSearchApi", () => {
     });
   });
 
+  describe("getGoogleCalendarHours", () => {
+    it("should send the dates in the browser's zone", async () => {
+      const params = {
+        startDate: "2024-03-01",
+        endDate: "2024-03-31",
+        calendarIds: ["calendar1"],
+        ldaps: ["userA"],
+      };
+      request.post.mockResolvedValue({ data: {} });
+
+      await getGoogleCalendarHours(params);
+
+      expect(request.post).toHaveBeenCalledWith("/calendar/hours", {
+        ...params,
+        timeZone: "Asia/Shanghai",
+      });
+    });
+  });
+
   describe("getCodeStats", () => {
     it("should call request.post with the correct URL and body", async () => {
       const input = {
@@ -244,10 +278,13 @@ describe("dataSearchApi", () => {
       await getCodeStats(input);
 
       expect(request.post).toHaveBeenCalledTimes(1);
-      expect(request.post).toHaveBeenCalledWith("/code/stats", input);
+      expect(request.post).toHaveBeenCalledWith("/code/stats", {
+        ...input,
+        timeZone: "Asia/Shanghai",
+      });
     });
 
-    it("should send only ldaps, dates and repos", async () => {
+    it("should send only ldaps, dates, the zone and repos", async () => {
       request.post.mockResolvedValue({ data: {} });
 
       await getCodeStats({
@@ -262,6 +299,7 @@ describe("dataSearchApi", () => {
         ldaps: ["alice"],
         startDate: "2024-05-01",
         endDate: "2024-05-31",
+        timeZone: "Asia/Shanghai",
         repos: undefined,
       });
     });
@@ -277,6 +315,7 @@ describe("dataSearchApi", () => {
         ldaps: undefined,
         startDate: undefined,
         endDate: undefined,
+        timeZone: "Asia/Shanghai",
         repos: undefined,
       });
     });
@@ -400,30 +439,30 @@ describe("getGoogleCalendars", () => {
   });
 });
 
-describe("getJiraProjects", () => {
+describe("getTaskProjects", () => {
   it("should call request.get with the correct URL", async () => {
     const mockResponse = { data: { PROJ1: "Project Alpha" } };
     request.get.mockResolvedValue(mockResponse);
 
-    await getJiraProjects();
+    await getTaskProjects();
 
-    expect(request.get).toHaveBeenCalledWith("/jira/projects");
+    expect(request.get).toHaveBeenCalledWith("/tasks/projects");
   });
 
   it("should return the data from the response on success", async () => {
     const mockResponse = { data: { PROJ1: "Project Alpha" } };
     request.get.mockResolvedValue(mockResponse);
 
-    const result = await getJiraProjects();
+    const result = await getTaskProjects();
 
     expect(result).toEqual(mockResponse);
   });
 
   it("should throw an error if the request fails", async () => {
-    const errorMessage = "Failed to fetch Jira projects";
+    const errorMessage = "Failed to fetch task projects";
     request.get.mockRejectedValue(new Error(errorMessage));
 
-    await expect(getJiraProjects()).rejects.toThrow(errorMessage);
+    await expect(getTaskProjects()).rejects.toThrow(errorMessage);
   });
 });
 

@@ -1,9 +1,13 @@
-import fnmatch
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 from backend.code_activity.github_counting import PullRecord
+from backend.code_activity.github_events import (
+    EVENT_ACCOUNTS_KEY,
+    EVENTS_KEY,
+    EVENTS_SINCE_KEY,
+)
 from backend.code_activity.github_sync_service import (
     LAST_SUCCESS_KEY,
     OPEN_PULLS_KEY,
@@ -12,56 +16,13 @@ from backend.code_activity.github_sync_service import (
 )
 from backend.common.github_client import Activity, Actor, PullActivity
 from backend.repository.code_weekly_stats_repository import CodeWeekCounts
+from tests.backend_test.code_activity_test.fake_redis import FakeRedis
 
 UTC = timezone.utc
 NOW = datetime(2026, 11, 28, 6, 0, tzinfo=UTC)
 THIS_WEEK = date(2026, 11, 23)
 AUTHOR = Actor(1001, "author-one", False)
 REVIEWER = Actor(1002, "reviewer-two", False)
-
-
-class FakeRedis:
-    """Just enough of redis-py, with decoded responses, for this service."""
-
-    def __init__(self):
-        self.values: dict[str, str] = {}
-        self.expiry: dict[str, timedelta] = {}
-        self.hashes: dict[str, dict[str, str]] = {}
-
-    def get(self, key):
-        return self.values.get(key)
-
-    def set(self, key, value, ex=None):
-        self.values[key] = value
-        if ex is not None:
-            self.expiry[key] = ex
-
-    def mget(self, keys):
-        return [self.values.get(k) for k in keys]
-
-    def scan_iter(self, match, count=None):
-        return [k for k in list(self.values) if fnmatch.fnmatchcase(k, match)]
-
-    def delete(self, key):
-        self.values.pop(key, None)
-        self.hashes.pop(key, None)
-
-    def hset(self, key, mapping):
-        self.hashes.setdefault(key, {}).update({k: str(v) for k, v in mapping.items()})
-
-    def pipeline(self, transaction=True):
-        redis = self
-        calls = []
-
-        class Pipe:
-            def __getattr__(self, name):
-                return lambda *a, **k: calls.append((name, a, k))
-
-            def execute(self):
-                for name, args, kwargs in calls:
-                    getattr(redis, name)(*args, **kwargs)
-
-        return Pipe()
 
 
 def _pull(number, merged_at=None, reviews=(), state="MERGED", is_draft=False):
@@ -143,9 +104,7 @@ class TestGitHubSyncService(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(report["backfill"])
         # Only the pull request inside the expiry window is kept.
-        self.assertEqual(
-            list(self.redis.values), ["github:pr:purrf#2", LAST_SUCCESS_KEY]
-        )
+        self.assertEqual(self.redis.scan_iter("github:pr:*"), ["github:pr:purrf#2"])
         self.assertEqual(self.redis.expiry["github:pr:purrf#2"], PULL_RECORD_TTL)
 
     async def test_later_run_reads_from_a_day_before_the_last_success(self):
@@ -201,6 +160,38 @@ class TestGitHubSyncService(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
+    async def test_rebuilds_the_event_sets_for_the_window(self):
+        in_window = datetime(2026, 11, 25, 10, tzinfo=UTC)
+        before_window = datetime(2026, 9, 6, 23, tzinfo=UTC)
+        self.pulls = [
+            _pull(2, in_window, reviews=[Activity(in_window, REVIEWER)]),
+            _pull(1, before_window),
+        ]
+        # Left from a run when someone else had events.
+        self.redis.zadd(EVENTS_KEY.format(github_id=999), {"merged:purrf#1": 1.0})
+        self.redis.sadd(EVENT_ACCOUNTS_KEY, "999")
+
+        report = await self.service.sync(self.session)
+
+        # This week and the 11 before it: from Monday Sep 7.
+        self.assertEqual(self.redis.get(EVENTS_SINCE_KEY), "2026-09-07T00:00:00+00:00")
+        self.assertEqual(
+            self.redis.zsets,
+            {
+                EVENTS_KEY.format(github_id=AUTHOR.id): {
+                    "merged:purrf#2": in_window.timestamp()
+                },
+                EVENTS_KEY.format(github_id=REVIEWER.id): {
+                    "reviewed:purrf#2": in_window.timestamp()
+                },
+            },
+        )
+        self.assertEqual(
+            self.redis.smembers(EVENT_ACCOUNTS_KEY),
+            {str(AUTHOR.id), str(REVIEWER.id)},
+        )
+        self.assertEqual(report["event_accounts"], 2)
+
     async def test_writes_open_counts_and_last_success_after_commit(self):
         self.open_pulls = [
             _pull(8, state="OPEN"),
@@ -224,6 +215,28 @@ class TestGitHubSyncService(unittest.IsolatedAsyncioTestCase):
 
         self.session.commit.assert_not_awaited()
         self.assertEqual(self.redis.get(LAST_SUCCESS_KEY), "2026-11-27T06:00:00+00:00")
+        self.assertIsNone(self.redis.get(EVENTS_SINCE_KEY))
+
+    async def test_failed_commit_leaves_the_event_sets_alone(self):
+        self.pulls = [_pull(2, datetime(2026, 11, 25, 10, tzinfo=UTC))]
+        self.session.commit.side_effect = RuntimeError("commit failed")
+
+        with self.assertRaises(RuntimeError):
+            await self.service.sync(self.session)
+
+        self.assertIsNone(self.redis.get(EVENTS_SINCE_KEY))
+        self.assertEqual(self.redis.zsets, {})
+
+    async def test_window_follows_the_utc_date_of_a_start_in_another_zone(self):
+        # 01:00 on Monday Nov 30 in UTC+8 is still Sunday Nov 29 in UTC.
+        start = datetime(2026, 11, 30, 1, tzinfo=timezone(timedelta(hours=8)))
+        service = GitHubSyncService(
+            MagicMock(), self.client, self.redis, self.repo, now=lambda: start
+        )
+
+        await service.sync(self.session)
+
+        self.assertEqual(self.redis.get(EVENTS_SINCE_KEY), "2026-09-07T00:00:00+00:00")
 
 
 if __name__ == "__main__":

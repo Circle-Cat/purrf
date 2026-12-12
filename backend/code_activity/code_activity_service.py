@@ -1,105 +1,162 @@
 from datetime import date, datetime, timedelta, timezone
 
+from backend.code_activity.github_events import GitHubEvents
 from backend.code_activity.github_sync_service import OPEN_PULLS_KEY
+from backend.common.activity_window import (
+    ActivityRange,
+    SplitRange,
+    day_end,
+    split_moments,
+    week_monday,
+)
 from backend.repository.code_weekly_stats_repository import CodeTotals
-
-
-def _monday(day: date) -> date:
-    return day - timedelta(days=day.weekday())
-
-
-def _sunday(monday: date) -> date:
-    return monday + timedelta(days=6)
 
 
 class CodeActivityService:
     """Code activity per person, Gerrit and GitHub added together.
 
-    Counts live in weekly rows, so a date range reads every week it touches,
-    from the Monday of its first day to the week of its last -- the same weeks
-    Gerrit's Redis buckets were read by.
+    Weeks before the activity window (see ``backend.common.activity_window``)
+    are read whole from the weekly rows; the window's days are counted to the
+    day from the GitHub event sets the sync keeps, and a range across the
+    window start adds the two. Gerrit stopped before the window, so it has
+    nothing in the sets. When the sets cannot count the window's days (not
+    built yet, or left stale by a long sync outage), those days are read as
+    whole weeks from the weekly rows too.
     """
 
     def __init__(
         self,
         logger,
-        database,
         code_weekly_stats_repository,
         redis_client,
         ldap_service,
         date_time_util,
         today=lambda: datetime.now(timezone.utc).date(),
+        now=lambda: datetime.now(timezone.utc),
     ):
         """
         Args:
             logger: Logger instance.
-            database: Database, for read-only sessions.
             code_weekly_stats_repository: CodeWeeklyStatsRepository.
             redis_client: Redis client with decoded responses, for the open
                 pull request counts the sync keeps.
             ldap_service: LdapService, for the default list of people.
             date_time_util: DateTimeUtil, for reading date ranges.
             today: Today's UTC date; replaceable in tests.
+            now: The current moment; replaceable in tests.
         """
         self.logger = logger
-        self.database = database
         self.code_weekly_stats_repository = code_weekly_stats_repository
         self.redis_client = redis_client
+        self.events = GitHubEvents(redis_client)
         self.ldap_service = ldap_service
         self.date_time_util = date_time_util
         self.today = today
+        self.now = now
 
-    def _weeks(
-        self, start_date: str | None, end_date: str | None
-    ) -> tuple[date, date, date]:
-        """The first and last Mondays a range touches, and its last day."""
-        start, end = self.date_time_util.get_start_end_timestamps(start_date, end_date)
-        return _monday(start.date()), _monday(end.date()), end.date()
+    def _range(
+        self, start_date: str | None, end_date: str | None, zone: str | None = None
+    ) -> SplitRange:
+        """Which weeks code counts for a range read whole and which days to the day."""
+        start, end = self.date_time_util.get_start_end_timestamps(
+            start_date, end_date, zone
+        )
+        split = split_moments(start, end, self.today())
+        recent = split.recent
+        # The end of today stands in for now: a check that passes for it
+        # passes for any moment today.
+        if recent is None or self.events.covers(recent.start, day_end(self.today())):
+            return split
+        first_week = split.weeks[0] if split.weeks else recent.first_week
+        last_week = week_monday(recent.last_day)
+        return SplitRange(
+            covered=ActivityRange(
+                first_week, last_week + timedelta(days=6), exact=False
+            ),
+            weeks=(first_week, last_week),
+            recent=None,
+        )
 
-    def week_range(
-        self, start_date: str | None, end_date: str | None
+    def covered_days(
+        self, start_date: str | None, end_date: str | None, zone: str | None = None
     ) -> tuple[date, date]:
         """The days code counts for a range really cover.
 
-        Counts are per week, so a range is read as every whole week it
-        touches, which can be wider than the range asked for.
+        The range itself when it is counted to the day. Weeks read whole
+        start on a Monday, so a range starting before the window starts on
+        that week's Monday; it ends on the day asked for unless the window's
+        days were read as whole weeks too, when it ends on a Sunday.
 
         Args:
             start_date: First day, "YYYY-MM-DD"; None for the default range.
             end_date: Last day, "YYYY-MM-DD"; None for the default range.
+            zone: Time zone the days are taken in; None for UTC.
 
         Returns:
-            tuple[date, date]: The Monday of the first week and the Sunday of
-            the last.
+            tuple[date, date]: The first and last day counted, days counted
+            to the moment in the zone, whole weeks in UTC.
         """
-        first_week, last_week, _ = self._weeks(start_date, end_date)
-        return first_week, _sunday(last_week)
+        covered = self._range(start_date, end_date, zone).covered
+        return covered.start.date(), covered.end.date()
+
+    async def _totals(
+        self,
+        session,
+        ldaps: list[str],
+        split: SplitRange,
+        repos: list[str] | None = None,
+    ) -> dict[str, CodeTotals]:
+        """Counts per ldap: the weekly rows' weeks plus the event sets' days."""
+        totals: dict[str, CodeTotals] = {}
+        if split.weeks is not None:
+            totals = await self.code_weekly_stats_repository.totals_by_ldap(
+                session, ldaps, *split.weeks, repos
+            )
+        if split.recent is None:
+            return totals
+        github_ids = await self.code_weekly_stats_repository.github_ids_by_ldap(
+            session, ldaps
+        )
+        by_id = self.events.totals(
+            github_ids.values(), split.recent.start, split.recent.end, repos
+        )
+        for ldap, github_id in github_ids.items():
+            if github_id in by_id:
+                totals[ldap] = _added(totals.get(ldap), by_id[github_id])
+        return totals
 
     async def totals_by_ldap(
-        self, ldaps: list[str], start_date: str | None, end_date: str | None
+        self,
+        session,
+        ldaps: list[str],
+        start_date: str | None,
+        end_date: str | None,
+        zone: str | None = None,
     ) -> dict[str, CodeTotals]:
         """Merged pull requests, merged lines, reviews and closed-unmerged per ldap.
 
         Args:
+            session: AsyncSession, for the weekly totals.
             ldaps: Whose counts to add up.
             start_date: First day, "YYYY-MM-DD"; None for the default range.
             end_date: Last day, "YYYY-MM-DD"; None for the default range.
+            zone: Time zone the days are taken in; None for UTC.
 
         Returns:
             dict[str, CodeTotals]: Per ldap with any counts.
         """
-        first_week, last_week, _ = self._weeks(start_date, end_date)
-        async with self.database.session() as session:
-            return await self.code_weekly_stats_repository.totals_by_ldap(
-                session, ldaps, first_week, last_week
-            )
+        return await self._totals(
+            session, ldaps, self._range(start_date, end_date, zone)
+        )
 
     async def stats(
         self,
+        session,
         ldaps: list[str] | None,
         start_date: str | None,
         end_date: str | None,
         repos: list[str] | None = None,
+        zone: str | None = None,
     ) -> dict[str, dict]:
         """Every column of the Code report, per ldap.
 
@@ -109,33 +166,38 @@ class CodeActivityService:
         open changes were not archived; this counts GitHub's alone.
 
         Args:
+            session: AsyncSession, for the weekly totals.
             ldaps: Whose counts to show; None or empty for every active intern
                 and employee.
             start_date: First day, "YYYY-MM-DD".
             end_date: Last day, "YYYY-MM-DD".
             repos: Only these repositories; None or empty for all.
+            zone: Time zone the days are taken in; None for UTC.
 
         Returns:
             dict[str, dict]: ldap to ``merged``, ``loc_merged``, ``reviewed``,
             ``closed``, ``under_review``, and ``code_week_start`` and
-            ``code_week_end`` (see ``week_range``), for every requested ldap.
+            ``code_week_end``, the first and last day counted (see
+            ``covered_days``), for every requested ldap.
         """
         if not ldaps:
             ldaps = self.ldap_service.get_all_active_interns_and_employees_ldaps()
         if not ldaps:
             return {}
-        first_week, last_week, last_day = self._weeks(start_date, end_date)
-        week_end = _sunday(last_week)
+        _, end = self.date_time_util.get_start_end_timestamps(
+            start_date, end_date, zone
+        )
+        split = self._range(start_date, end_date, zone)
+        covered = split.covered
         repos = [r for r in (repos or []) if r] or None
-        async with self.database.session() as session:
-            totals = await self.code_weekly_stats_repository.totals_by_ldap(
-                session, ldaps, first_week, last_week, repos
-            )
-            open_counts = (
-                await self._open_counts(session, ldaps)
-                if last_day == self.today()
-                else None
-            )
+        totals = await self._totals(session, ldaps, split, repos)
+        # Today is the asker's, as on the date picker: the end comes back in
+        # their zone.
+        open_counts = (
+            await self._open_counts(session, ldaps)
+            if end.date() == self.now().astimezone(end.tzinfo).date()
+            else None
+        )
         result = {}
         for ldap in ldaps:
             counts = totals.get(ldap, CodeTotals())
@@ -147,15 +209,14 @@ class CodeActivityService:
                 "under_review": (
                     None if open_counts is None else open_counts.get(ldap, 0)
                 ),
-                "code_week_start": first_week.isoformat(),
-                "code_week_end": week_end.isoformat(),
+                "code_week_start": covered.start.date().isoformat(),
+                "code_week_end": covered.end.date().isoformat(),
             }
         return result
 
-    async def list_repos(self) -> list[str]:
+    async def list_repos(self, session) -> list[str]:
         """Every repository with any counts, Gerrit or GitHub."""
-        async with self.database.session() as session:
-            return await self.code_weekly_stats_repository.list_repos(session)
+        return await self.code_weekly_stats_repository.list_repos(session)
 
     async def _open_counts(self, session, ldaps: list[str]) -> dict[str, int]:
         """Open, non-draft pull requests per ldap, from the sync's Redis hash.
@@ -172,3 +233,15 @@ class CodeActivityService:
             ldap: int(by_id.get(str(github_id), 0))
             for ldap, github_id in github_ids.items()
         }
+
+
+def _added(first: CodeTotals | None, second: CodeTotals) -> CodeTotals:
+    """Two sets of counts added together."""
+    if first is None:
+        return second
+    return CodeTotals(
+        merged=first.merged + second.merged,
+        loc_merged=first.loc_merged + second.loc_merged,
+        reviewed=first.reviewed + second.reviewed,
+        closed=first.closed + second.closed,
+    )
