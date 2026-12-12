@@ -5,7 +5,7 @@ import { ChatReportTable } from "@/pages/DataSearch/components/ChatReportTable";
 import TaskReportTable from "@/pages/DataSearch/components/TaskReportTable";
 import CodeReportTable from "@/pages/DataSearch/components/CodeReportTable";
 import { ChatProvider, DataSourceNames, TaskStatus } from "@/constants/Groups";
-import { formatLocalYmd } from "@/utils/dateTime";
+import { todayYmdInTz } from "@/utils/dateTime";
 
 /** Lightweight inline SVG icons */
 const IconChat = (props) => (
@@ -43,7 +43,7 @@ const IconCalendar = (props) => (
 
 /**
  * Utility function to check if the core query parameters
- * (ldaps, startDate, endDate, selectedDataSources) are complete.
+ * (ldaps, startDate, endDate, timeZone, selectedDataSources) are complete.
  *
  * @param {object} params - The committed search params.
  * @returns {boolean} True if all core params are present, false otherwise.
@@ -55,6 +55,7 @@ const areCoreSearchParamsValidStrict = (params) => {
     params.ldaps.length > 0 &&
     !!params.startDate &&
     !!params.endDate &&
+    !!params.timeZone &&
     params.selectedDataSources
   );
 };
@@ -68,11 +69,18 @@ const areCoreSearchParamsValidStrict = (params) => {
  * @returns {object|null} Props object suitable for a report component, or null if invalid.
  */
 const getReportTableProps = (sourceName, committedSearchParams) => {
-  const { ldaps, startDate, endDate, selectedDataSources } =
+  const { ldaps, startDate, endDate, timeZone, selectedDataSources } =
     committedSearchParams || {};
-  const commonParams = { ldaps, startDate, endDate };
+  // Every report takes the dates in the zone they were searched in.
+  const commonParams = { ldaps, startDate, endDate, timeZone };
 
-  if (!ldaps?.length || !startDate || !endDate || !selectedDataSources) {
+  if (
+    !ldaps?.length ||
+    !startDate ||
+    !endDate ||
+    !timeZone ||
+    !selectedDataSources
+  ) {
     return null;
   }
 
@@ -126,7 +134,7 @@ const getReportTableProps = (sourceName, committedSearchParams) => {
     case DataSourceNames.TASKS: {
       const taskConfig = selectedDataSources[sourceName];
       if (!taskConfig?.length) return null;
-      const today = formatLocalYmd(new Date());
+      const today = todayYmdInTz(timeZone);
       const endDate = commonParams.endDate;
       const isPast = endDate < today;
       const statusList = isPast

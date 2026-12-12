@@ -1,9 +1,7 @@
 import request from "@/utils/request";
-import { resolveViewerTimezone } from "@/utils/dateTime";
 
-// The dates come from the browser's local calendar, so they are sent with the
-// browser's zone for the backend to take them in.
-const timeZone = () => resolveViewerTimezone();
+// Every read takes its dates in `timeZone`, the viewer's profile zone (see
+// useViewerTimezone), which the page also takes today and its footnotes in.
 
 export async function getTaskBrief({
   startDate,
@@ -11,11 +9,12 @@ export async function getTaskBrief({
   projectIds,
   statusList,
   ldaps,
+  timeZone,
 }) {
   const body = {
     startDate,
     endDate,
-    timeZone: timeZone(),
+    timeZone,
     projectIds,
     statusList,
     ldaps,
@@ -34,11 +33,12 @@ export async function getGoogleCalendarEvents({
   endDate,
   calendarIds,
   ldaps,
+  timeZone,
 }) {
   const body = {
     startDate,
     endDate,
-    timeZone: timeZone(),
+    timeZone,
     calendarIds,
     ldaps,
   };
@@ -56,11 +56,12 @@ export async function getGoogleCalendarHours({
   endDate,
   calendarIds,
   ldaps,
+  timeZone,
 }) {
   const body = {
     startDate,
     endDate,
-    timeZone: timeZone(),
+    timeZone,
     calendarIds,
     ldaps,
   };
@@ -72,11 +73,12 @@ export async function getGoogleChatMessagesCount({
   endDate,
   spaceIds,
   ldaps,
+  timeZone,
 }) {
   const body = {
     startDate,
     endDate,
-    timeZone: timeZone(),
+    timeZone,
     spaceIds,
     ldaps,
   };
@@ -87,12 +89,13 @@ export async function getMicrosoftChatMessagesCount({
   ldaps,
   startDate,
   endDate,
+  timeZone,
 }) {
   const body = {
     ldaps,
     startDate,
     endDate,
-    timeZone: timeZone(),
+    timeZone,
   };
   return await request.post(`/microsoft/chat/count`, body);
 }
@@ -106,11 +109,20 @@ export async function getMicrosoftChatMessagesCount({
  * @param {string} params.startDate - First day, YYYY-MM-DD.
  * @param {string} params.endDate - Last day, YYYY-MM-DD.
  * @param {string[]} [params.repos] - Only these repositories; omit for all.
+ * @param {string} params.timeZone - IANA zone the days are taken in.
  * @returns {Promise<Object>} The response; its data maps each ldap to
- *   merged, loc_merged, reviewed, closed and under_review.
+ *   merged, loc_merged, reviewed, closed, under_review, and
+ *   code_covered_start and code_covered_end, the first and last moment
+ *   counted.
  */
-export async function getCodeStats({ ldaps, startDate, endDate, repos }) {
-  const body = { ldaps, startDate, endDate, timeZone: timeZone(), repos };
+export async function getCodeStats({
+  ldaps,
+  startDate,
+  endDate,
+  repos,
+  timeZone,
+}) {
+  const body = { ldaps, startDate, endDate, timeZone, repos };
   return await request.post("/code/stats", body);
 }
 

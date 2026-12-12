@@ -48,27 +48,13 @@ vi.mock("@/pages/DataSearch/components/CodeReportTable", () => ({
   )),
 }));
 
-// The test runner's zone is UTC and cannot be changed from a test, so a zone
-// seven hours behind is stood in for by shifting the local calendar getters.
-const withLocalZoneBehindUtc = (hours) => {
-  const shifted = (date) => new Date(date.getTime() - hours * 3600 * 1000);
-  vi.spyOn(Date.prototype, "getFullYear").mockImplementation(function () {
-    return shifted(this).getUTCFullYear();
-  });
-  vi.spyOn(Date.prototype, "getMonth").mockImplementation(function () {
-    return shifted(this).getUTCMonth();
-  });
-  vi.spyOn(Date.prototype, "getDate").mockImplementation(function () {
-    return shifted(this).getUTCDate();
-  });
-};
-
 describe("DataSourceReportTabs Component", () => {
   // Common search parameters for testing
   const commonSearchParams = {
     ldaps: ["ldap1", "ldap2"],
     startDate: "2023-01-01",
     endDate: "2023-01-31",
+    timeZone: "Asia/Shanghai",
   };
 
   beforeEach(() => {
@@ -83,11 +69,38 @@ describe("DataSourceReportTabs Component", () => {
     vi.restoreAllMocks();
   });
 
-  it("treats a range ending on the local today as still open", async () => {
+  it("treats a range ending on today in the zone searched in as still open", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    // 19:00 on Mar 10 seven hours behind UTC, already Mar 11 in UTC.
+    // 19:00 on Mar 10 in Los Angeles, already Mar 11 in the runner's UTC.
     vi.setSystemTime(new Date("2026-03-11T02:00:00Z"));
-    withLocalZoneBehindUtc(7);
+
+    render(
+      <DataSourceReportTabs
+        committedSearchParams={{
+          ...commonSearchParams,
+          endDate: "2026-03-10",
+          timeZone: "America/Los_Angeles",
+          selectedDataSources: { [DataSourceNames.TASKS]: ["jira-project-1"] },
+        }}
+      />,
+    );
+
+    await waitFor(() => expect(TaskReportTable).toHaveBeenCalled());
+    const props = TaskReportTable.mock.calls.at(-1)[0];
+    expect(props.taskReportProps.searchParams.statusList).toEqual([
+      TaskStatus.DONE,
+      TaskStatus.IN_PROGRESS,
+      TaskStatus.TODO,
+    ]);
+    expect(props.taskReportProps.searchParams.timeZone).toBe(
+      "America/Los_Angeles",
+    );
+  });
+
+  it("treats a range ending before today in the zone searched in as past", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // 04:00 on Mar 11 in Shanghai, still Mar 10 in the runner's UTC.
+    vi.setSystemTime(new Date("2026-03-10T20:00:00Z"));
 
     render(
       <DataSourceReportTabs
@@ -103,9 +116,28 @@ describe("DataSourceReportTabs Component", () => {
     const props = TaskReportTable.mock.calls.at(-1)[0];
     expect(props.taskReportProps.searchParams.statusList).toEqual([
       TaskStatus.DONE,
-      TaskStatus.IN_PROGRESS,
-      TaskStatus.TODO,
     ]);
+  });
+
+  it("renders no report until the search has a zone", () => {
+    render(
+      <DataSourceReportTabs
+        committedSearchParams={{
+          ...commonSearchParams,
+          timeZone: null,
+          selectedDataSources: {
+            [DataSourceNames.TASKS]: ["jira-project-1"],
+            [DataSourceNames.CALENDAR]: ["calendar-id-1"],
+          },
+        }}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("tab", { name: DataSourceNames.TASKS }),
+    ).not.toBeInTheDocument();
+    expect(TaskReportTable).not.toHaveBeenCalled();
+    expect(CalendarReportTable).not.toHaveBeenCalled();
   });
 
   it("should not render tabs (no committedSearchParams)", () => {
@@ -145,6 +177,7 @@ describe("DataSourceReportTabs Component", () => {
       ldaps: [], // Missing ldaps
       startDate: "2023-01-01",
       endDate: "2023-01-31",
+      timeZone: "Asia/Shanghai",
       selectedDataSources: {
         [DataSourceNames.CHAT]: [
           { provider: ChatProvider.Google, id: "g1", name: "G1" },
@@ -171,6 +204,7 @@ describe("DataSourceReportTabs Component", () => {
       ldaps: ["ldap1"],
       startDate: "", // Missing startDate
       endDate: "2023-01-31",
+      timeZone: "Asia/Shanghai",
       selectedDataSources: {
         [DataSourceNames.TASKS]: ["j1"],
       },
@@ -700,7 +734,10 @@ describe("DataSourceReportTabs Component", () => {
   });
 
   it("should pass all three Jira issue statuses when endDate is today", async () => {
-    const today = new Date().toISOString().split("T")[0]; // "YYYY-MM-DD" format
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // Mar 11 in Shanghai, the zone searched in.
+    vi.setSystemTime(new Date("2026-03-10T20:00:00Z"));
+    const today = "2026-03-11";
 
     const committedSearchParamsToday = {
       ...commonSearchParams,
@@ -725,6 +762,7 @@ describe("DataSourceReportTabs Component", () => {
         ldaps: ["ldap1", "ldap2"],
         startDate: "2023-01-01",
         endDate: today,
+        timeZone: "Asia/Shanghai",
         projectIds: ["jira-project-1"],
         statusList: [TaskStatus.DONE, TaskStatus.IN_PROGRESS, TaskStatus.TODO],
       });

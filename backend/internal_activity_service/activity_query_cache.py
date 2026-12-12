@@ -63,8 +63,8 @@ class ActivityQueryCache:
         return tuple(values) if values else None
 
     def _reaches_today(self, range_end: datetime | None, now: datetime) -> bool:
-        # "Today" is the UTC date: DateTimeUtil turns request dates into UTC
-        # day boundaries and caps ranges at the end of today in UTC.
+        # A range reaches today when it ends on or after today's UTC date;
+        # one ending later today in a zone ahead or behind does too.
         return range_end is None or (
             range_end.astimezone(timezone.utc).date()
             >= now.astimezone(timezone.utc).date()

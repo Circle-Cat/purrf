@@ -43,6 +43,23 @@ describe("DateRangePicker", () => {
     );
   });
 
+  it("caps both dates at the today it is given over the browser's", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // Mar 10 in UTC, the runner's zone; Mar 11 where the caller is.
+    vi.setSystemTime(new Date("2026-03-10T20:00:00Z"));
+
+    render(<DateRangePicker today="2026-03-11" />);
+
+    expect(screen.getByTestId("start-date-input")).toHaveAttribute(
+      "max",
+      "2026-03-11",
+    );
+    expect(screen.getByTestId("end-date-input")).toHaveAttribute(
+      "max",
+      "2026-03-11",
+    );
+  });
+
   it("renders with default empty values", () => {
     render(<DateRangePicker />);
     expect(screen.getByTestId("start-date-input")).toHaveValue("");

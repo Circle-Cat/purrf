@@ -10,7 +10,10 @@ class ActivitySummaryDto(BaseDto):
     loc_merged: int = 0
     # Jira and Linear issues finished.
     task_done: int = 0
-    # The Monday and Sunday of the whole weeks the code counts cover,
-    # "YYYY-MM-DD". Every summary row carries them.
+    # The first and last moment the code counts cover, ISO 8601 with offset.
+    # Every summary row carries them.
+    code_covered_start: str | None = None
+    code_covered_end: str | None = None
+    # The days those moments fall on, "YYYY-MM-DD".
     code_week_start: str | None = None
     code_week_end: str | None = None

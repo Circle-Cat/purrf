@@ -48,7 +48,7 @@ vi.mock("@/pages/PersonalDashboard/components/MyApplicationsCard", () => ({
 
 vi.mock("@/pages/PersonalDashboard/components/WorkActivityDataCard", () => ({
   WorkActivityDataCard: (props) => (
-    <div data-testid="work-activity-card">
+    <div data-testid="work-activity-card" data-today={props.today}>
       <button disabled={props.isLoading}>Mock Work Card</button>
       {props.loadError && <p>Work card load error</p>}
     </div>
@@ -375,6 +375,23 @@ describe("PersonalDashboard", () => {
     render(<PersonalDashboard />);
 
     expect(screen.getByTestId("work-activity-card")).toBeInTheDocument();
+  });
+
+  it("hands the work activity card today in the viewer's zone", () => {
+    useAuth.mockReturnValue({
+      permissions: [PERMISSIONS.DASHBOARD_ACTIVITY_SUMMARY_READ],
+    });
+    useWorkActivityData.mockReturnValue({
+      ...defaultWorkActivityMock,
+      today: "2026-04-01",
+    });
+
+    render(<PersonalDashboard />);
+
+    expect(screen.getByTestId("work-activity-card")).toHaveAttribute(
+      "data-today",
+      "2026-04-01",
+    );
   });
 
   it("tells the work activity card that its search failed", () => {
