@@ -50,6 +50,7 @@ vi.mock("@/pages/PersonalDashboard/components/WorkActivityDataCard", () => ({
   WorkActivityDataCard: (props) => (
     <div data-testid="work-activity-card">
       <button disabled={props.isLoading}>Mock Work Card</button>
+      {props.loadError && <p>Work card load error</p>}
     </div>
   ),
 }));
@@ -374,6 +375,23 @@ describe("PersonalDashboard", () => {
     render(<PersonalDashboard />);
 
     expect(screen.getByTestId("work-activity-card")).toBeInTheDocument();
+  });
+
+  it("tells the work activity card that its search failed", () => {
+    useAuth.mockReturnValue({
+      permissions: [PERMISSIONS.DASHBOARD_ACTIVITY_SUMMARY_READ],
+    });
+
+    useWorkActivityData.mockReturnValue({
+      summary: {},
+      isPersonalSummaryLoading: false,
+      loadError: true,
+      fetchPersonalSummary: vi.fn(),
+    });
+
+    render(<PersonalDashboard />);
+
+    expect(screen.getByText("Work card load error")).toBeInTheDocument();
   });
 
   it("does not show work activity card for non internal users", () => {

@@ -23,6 +23,7 @@ from backend.internal_activity_service.activity_query_cache import (
     MICROSOFT_CHAT_COUNT_QUERY,
     SUMMARY_QUERY,
 )
+from backend.common.gerrit_collection import is_gerrit_collection_enabled
 
 
 class PubSubPushOutcome(StrEnum):
@@ -104,8 +105,13 @@ class PubSubPushService:
         process_fn,
         cached_queries: set[str],
         clears_past_ranges: bool = False,
+        collection_enabled: bool = True,
     ) -> PubSubPushOutcome:
         """Await ``process_fn(data, attributes)`` on the message a push envelope carries.
+
+        When ``collection_enabled`` is False, an authorized request returns
+        ``ACK`` immediately without decoding ``envelope``, calling
+        ``process_fn``, or clearing cache.
 
         ``process_fn`` returns whether it stored activity; if so, the cached
         results of ``cached_queries`` are dropped: today's only, or every
@@ -114,6 +120,13 @@ class PubSubPushService:
         refusal = self._caller_refusal(authorization)
         if refusal is not None:
             return refusal
+
+        if not collection_enabled:
+            self.logger.info(
+                "[PubSubPush] %s collection is disabled; acknowledging without storing",
+                source,
+            )
+            return PubSubPushOutcome.ACK
 
         try:
             message = envelope["message"]
@@ -223,8 +236,10 @@ class PubSubPushService:
             envelope: The decoded JSON body, or None when it could not be read.
 
         Returns:
-            PubSubPushOutcome: REFUSED for an unknown caller; RETRY when the
-                message could not be read or processed; ACK otherwise.
+            PubSubPushOutcome: REFUSED for an unknown caller; RETRY when
+                collection is enabled and the message could not be read or
+                processed; ACK otherwise, including unreadable pushes from a
+                known caller when Gerrit collection is disabled.
         """
         return await self._receive(
             "Gerrit",
@@ -235,4 +250,5 @@ class PubSubPushService:
             # Gerrit stats are stored per week, and a range that ended earlier
             # this week reads the same bucket this event just changed.
             clears_past_ranges=True,
+            collection_enabled=is_gerrit_collection_enabled(),
         )
