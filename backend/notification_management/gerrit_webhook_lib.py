@@ -39,6 +39,9 @@ def run_gerrit_webhook_registration():
     """
     Registers or updates a Webhook subscription on a Gerrit server.
     Reads configuration from environment variables.
+    If Gerrit collection is disabled, skip registration and return a skipped status.
+    Registering while disabled would only produce Gerrit pushes that the 
+    backend acknowledges without storing.
     """
     logger = get_logger()
 
