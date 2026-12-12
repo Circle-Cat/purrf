@@ -13,14 +13,20 @@ describe("useViewerTimezone", () => {
     vi.clearAllMocks();
   });
 
-  it("gives the zone on the profile once it arrives", async () => {
-    getMyProfile.mockResolvedValue({
-      data: { profile: { user: { timezone: "Asia/Shanghai" } } },
-    });
+  it("is null until the profile arrives, then gives its zone", async () => {
+    let answer;
+    getMyProfile.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
 
     const { result } = renderHook(() => useViewerTimezone());
 
-    await waitFor(() => expect(result.current).toBe("Asia/Shanghai"));
+    expect(result.current).toBeNull();
+    // A zone no test machine runs in, so the browser's cannot pass for it.
+    answer({ data: { profile: { user: { timezone: "Pacific/Chatham" } } } });
+    await waitFor(() => expect(result.current).toBe("Pacific/Chatham"));
   });
 
   it("falls back to the browser's zone when the profile names none", async () => {
@@ -28,8 +34,18 @@ describe("useViewerTimezone", () => {
 
     const { result } = renderHook(() => useViewerTimezone());
 
-    await waitFor(() => expect(getMyProfile).toHaveBeenCalled());
-    expect(result.current).toBe(browserZone);
+    expect(result.current).toBeNull();
+    await waitFor(() => expect(result.current).toBe(browserZone));
+  });
+
+  it("falls back to the browser's zone when this browser does not know the profile's", async () => {
+    getMyProfile.mockResolvedValue({
+      data: { profile: { user: { timezone: "Mars/Olympus_Mons" } } },
+    });
+
+    const { result } = renderHook(() => useViewerTimezone());
+
+    await waitFor(() => expect(result.current).toBe(browserZone));
   });
 
   it("falls back to the browser's zone when the profile cannot be read", async () => {
@@ -38,8 +54,9 @@ describe("useViewerTimezone", () => {
 
     const { result } = renderHook(() => useViewerTimezone());
 
-    await waitFor(() => expect(consoleSpy).toHaveBeenCalled());
-    expect(result.current).toBe(browserZone);
+    expect(result.current).toBeNull();
+    await waitFor(() => expect(result.current).toBe(browserZone));
+    expect(consoleSpy).toHaveBeenCalled();
     consoleSpy.mockRestore();
   });
 });

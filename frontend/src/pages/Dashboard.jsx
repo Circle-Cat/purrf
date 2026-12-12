@@ -1,10 +1,10 @@
 import { useState, useMemo, useEffect, useRef } from "react";
-import { formatLocalYmd } from "@/utils/dateTime";
+import { todayYmdInTz } from "@/utils/dateTime";
 import { Group } from "@/constants/Groups";
 import DateRangePicker from "@/components/common/DateRangePicker";
 import {
   CODE_WEEKS_MARK,
-  codeWeeksRange,
+  coveredRange,
   activityCountsNote,
 } from "@/utils/codeWeeks";
 import { useViewerTimezone } from "@/hooks/useViewerTimezone";
@@ -88,18 +88,17 @@ const EMPTY_SUMMARY = {
  * @returns {JSX.Element} The rendered Dashboard page.
  */
 const Dashboard = () => {
-  const today = new Date();
-  const firstDayOfThisMonth = new Date(
-    today.getFullYear(),
-    today.getMonth(),
-    1,
-  );
+  // Every date here is taken in the viewer's profile zone: today, the
+  // default range, the range asked for and the footnote. Nothing is asked
+  // until it is known.
+  const viewerTimezone = useViewerTimezone();
+  const today = viewerTimezone ? todayYmdInTz(viewerTimezone) : "";
+  // This month so far.
+  const defaultStart = today ? `${today.slice(0, 8)}01` : "";
+  const defaultEnd = today;
 
-  const defaultStart = formatLocalYmd(firstDayOfThisMonth);
-  const defaultEnd = formatLocalYmd(today);
-
-  const [selectedStartDate, setSelectedStartDate] = useState(defaultStart);
-  const [selectedEndDate, setSelectedEndDate] = useState(defaultEnd);
+  const [selectedStartDate, setSelectedStartDate] = useState("");
+  const [selectedEndDate, setSelectedEndDate] = useState("");
 
   const [includeTerminated, setIncludeTerminated] = useState(false);
 
@@ -116,9 +115,7 @@ const Dashboard = () => {
   const [codeWeekInfo, setCodeWeekInfo] = useState(null);
   // Counts the searches made, so an answer to an older one can be told apart.
   const latestRequest = useRef(0);
-  const viewerTimezone = useViewerTimezone();
-  const codeWeeks =
-    codeWeekInfo && codeWeeksRange({ ...codeWeekInfo, tz: viewerTimezone });
+  const codeWeeks = codeWeekInfo && coveredRange(codeWeekInfo);
   const codeMark = codeWeeks ? CODE_WEEKS_MARK : "";
 
   const [sortColumn, setSortColumn] = useState(null);
@@ -201,6 +198,8 @@ const Dashboard = () => {
     includeTerminated,
   }) => {
     const request = ++latestRequest.current;
+    // The zone this search is asked in, kept with its answer.
+    const timeZone = viewerTimezone;
     try {
       // The summary has one row per member of the selected groups, members
       // with no activity included, so its length is the member count.
@@ -209,6 +208,7 @@ const Dashboard = () => {
         endDate: endDate,
         groups: groups,
         includeTerminated: includeTerminated,
+        timeZone,
       });
       // A newer search was made meanwhile; its answer is the one to show.
       if (request !== latestRequest.current) return;
@@ -249,8 +249,9 @@ const Dashboard = () => {
       setCodeWeekInfo({
         startDate,
         endDate,
-        weekStart: summaryResult[0]?.code_week_start,
-        weekEnd: summaryResult[0]?.code_week_end,
+        from: summaryResult[0]?.code_covered_start,
+        until: summaryResult[0]?.code_covered_end,
+        tz: timeZone,
       });
 
       setSummaryData({
@@ -277,6 +278,8 @@ const Dashboard = () => {
    * Handler for the initial data fetch when the component mounts.
    */
   const handleInitialLoad = () => {
+    setSelectedStartDate(defaultStart);
+    setSelectedEndDate(defaultEnd);
     fetchDataAndRender({
       startDate: defaultStart,
       endDate: defaultEnd,
@@ -289,6 +292,7 @@ const Dashboard = () => {
    * Handler for the search button click.
    */
   const handleSearchClick = () => {
+    if (!viewerTimezone) return;
     if (groups.length === 0) {
       setError("Groups are required.");
     } else {
@@ -342,7 +346,7 @@ const Dashboard = () => {
   /**
    * Effect hook to trigger an initial data fetch and set the user's name from the Cloudflare JWT cookie.
    *
-   * This hook runs once on component mount. It first triggers the `handleInitialLoad` function to perform
+   * This hook runs once the viewer's zone is known. It first triggers the `handleInitialLoad` function to perform
    * the initial data fetch. Then, it checks if a Cloudflare JWT Authorization cookie (`CF_Authorization`)
    * is present. If found, it extracts the user's name and sets the greeting message accordingly.
    *
@@ -353,10 +357,11 @@ const Dashboard = () => {
    */
 
   useEffect(() => {
+    if (!viewerTimezone) return;
     handleInitialLoad();
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [viewerTimezone]);
 
   return (
     <div className="flex flex-col p-5">
@@ -421,6 +426,7 @@ const Dashboard = () => {
         <DateRangePicker
           defaultStartDate={defaultStart}
           defaultEndDate={defaultEnd}
+          today={today || undefined}
           onChange={handleDateChange}
         />
 

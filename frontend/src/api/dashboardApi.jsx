@@ -1,6 +1,5 @@
 import request from "@/utils/request";
 import { API_ENDPOINTS } from "@/constants/ApiEndpoints";
-import { resolveViewerTimezone } from "@/utils/dateTime";
 
 /**
  * Sends a POST request to get a summary report.
@@ -9,19 +8,20 @@ import { resolveViewerTimezone } from "@/utils/dateTime";
  * @param {string} params.endDate - The end date for the report.
  * @param {boolean} params.includeTerminated - Whether to include terminated members.
  * @param {string[]} params.groups - A list of groups to filter by.
+ * @param {string} params.timeZone - IANA zone the dates are taken in, the
+ *   viewer's profile zone.
  */
 export async function getSummary({
   startDate,
   endDate,
   includeTerminated,
   groups,
+  timeZone,
 }) {
-  // The dates come from the browser's local calendar, so they are taken in
-  // the browser's zone.
   const body = {
     startDate,
     endDate,
-    timeZone: resolveViewerTimezone(),
+    timeZone,
     includeTerminated,
     groups,
   };
@@ -41,10 +41,10 @@ export async function getLdapsAndDisplayNames({ status, groups }) {
   return await request.get(url);
 }
 
-export async function getMySummary({ startDate, endDate }) {
+export async function getMySummary({ startDate, endDate, timeZone }) {
   return await request.post(API_ENDPOINTS.MY_INTERNAL_ACTIVITY_SUMMARY, {
     startDate,
     endDate,
-    timeZone: resolveViewerTimezone(),
+    timeZone,
   });
 }

@@ -2,15 +2,12 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { WorkActivityDataCard } from "@/pages/PersonalDashboard/components/WorkActivityDataCard";
 
-vi.mock("@/hooks/useViewerTimezone", () => ({
-  useViewerTimezone: () => "Asia/Shanghai",
-}));
-
 // mock DateRangePicker
 vi.mock("@/components/common/DateRangePicker", () => ({
-  default: ({ onChange }) => (
+  default: ({ onChange, today }) => (
     <button
       data-testid="date-picker"
+      data-today={today}
       onClick={() =>
         onChange({
           startDate: "2026-01-01",
@@ -26,6 +23,7 @@ vi.mock("@/components/common/DateRangePicker", () => ({
 const mockData = {
   startDate: "2026-01-01",
   endDate: "2026-01-31",
+  timeZone: "Asia/Shanghai",
   summary: {
     tasksDone: 5,
     mergedCLs: 3,
@@ -51,8 +49,10 @@ describe("WorkActivityDataCard", () => {
       <WorkActivityDataCard
         initialData={{
           ...mockData,
-          codeWeekStart: "2025-12-29",
-          codeWeekEnd: "2026-02-01",
+          // Older weeks whole from 00:00 UTC, the rest to the end of Jan 31
+          // in Shanghai.
+          codeCoveredStart: "2025-12-29T00:00:00+00:00",
+          codeCoveredEnd: "2026-01-31T23:59:59.999999+08:00",
         }}
         isLoading={false}
       />,
@@ -64,15 +64,110 @@ describe("WorkActivityDataCard", () => {
     expect(screen.getByText("Meeting Hours*")).toBeInTheDocument();
     expect(screen.getByText("Chat Messages Sent*")).toBeInTheDocument();
     expect(screen.getByTestId("code-weeks-note")).toHaveTextContent(
-      "* Counts cover Dec 29, 2025 08:00 – Feb 2, 2026 08:00 (Asia/Shanghai), where some weeks can only be counted whole.",
+      "* Counts cover Dec 29, 2025 08:00 – Feb 1, 2026 00:00 (Asia/Shanghai), where some weeks can only be counted whole.",
     );
   });
 
-  it("says nothing about weeks when the range is whole weeks", () => {
+  it("says nothing about weeks when the counts cover the days searched", () => {
+    render(
+      <WorkActivityDataCard
+        initialData={{
+          ...mockData,
+          codeCoveredStart: "2026-01-01T00:00:00+08:00",
+          codeCoveredEnd: "2026-01-31T23:59:59.999999+08:00",
+        }}
+        isLoading={false}
+      />,
+    );
+
+    expect(screen.getByText("Merged PRs")).toBeInTheDocument();
+    expect(screen.queryByTestId("code-weeks-note")).not.toBeInTheDocument();
+  });
+
+  it("says nothing about weeks when the moments are not known", () => {
     render(<WorkActivityDataCard initialData={mockData} isLoading={false} />);
 
     expect(screen.getByText("Merged PRs")).toBeInTheDocument();
     expect(screen.queryByTestId("code-weeks-note")).not.toBeInTheDocument();
+  });
+
+  it("caps the picker at the today it is given", () => {
+    render(
+      <WorkActivityDataCard
+        initialData={mockData}
+        today="2026-01-31"
+        isLoading={false}
+      />,
+    );
+
+    expect(screen.getByTestId("date-picker")).toHaveAttribute(
+      "data-today",
+      "2026-01-31",
+    );
+  });
+
+  it("searches the range last searched until another is picked", () => {
+    const onSearch = vi.fn();
+    const empty = { ...mockData, startDate: "", endDate: "", timeZone: null };
+    const { rerender } = render(
+      <WorkActivityDataCard
+        initialData={empty}
+        onSearch={onSearch}
+        isLoading={false}
+      />,
+    );
+
+    // The zone arrives and this month in it is searched.
+    rerender(
+      <WorkActivityDataCard
+        initialData={{
+          ...mockData,
+          startDate: "2026-02-01",
+          endDate: "2026-02-10",
+        }}
+        onSearch={onSearch}
+        isLoading={false}
+      />,
+    );
+    fireEvent.click(screen.getByText("Search"));
+
+    expect(onSearch).toHaveBeenCalledWith({
+      startDate: "2026-02-01",
+      endDate: "2026-02-10",
+    });
+  });
+
+  it("drops a range picked before the zone arrived for this month's", () => {
+    const onSearch = vi.fn();
+    const empty = { ...mockData, startDate: "", endDate: "", timeZone: null };
+    const { rerender } = render(
+      <WorkActivityDataCard
+        initialData={empty}
+        onSearch={onSearch}
+        isLoading={true}
+      />,
+    );
+    // Picked while the profile loads: Jan 1 to Jan 31.
+    fireEvent.click(screen.getByTestId("date-picker"));
+
+    // The zone arrives and this month in it is searched.
+    rerender(
+      <WorkActivityDataCard
+        initialData={{
+          ...mockData,
+          startDate: "2026-02-01",
+          endDate: "2026-02-10",
+        }}
+        onSearch={onSearch}
+        isLoading={false}
+      />,
+    );
+    fireEvent.click(screen.getByText("Search"));
+
+    expect(onSearch).toHaveBeenCalledWith({
+      startDate: "2026-02-01",
+      endDate: "2026-02-10",
+    });
   });
 
   it("should show loading state", () => {

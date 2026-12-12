@@ -3,7 +3,6 @@ import { getGoogleCalendarEvents } from "@/api/dataSearchApi";
 import Table from "@/components/common/Table";
 import { flattenGoogleCalendarScheduleData } from "@/utils/flattenScheduleData";
 import { activityWindowStart, calendarReportNote } from "@/utils/codeWeeks";
-import { useViewerTimezone } from "@/hooks/useViewerTimezone";
 import { MeetingHoursTable } from "@/pages/DataSearch/components/MeetingHoursTable";
 
 const SECTION_TITLE = "m-0 mb-2 text-sm font-semibold";
@@ -27,7 +26,6 @@ const SECTION_TITLE = "m-0 mb-2 text-sm font-semibold";
 export const CalendarReportTable = ({ googleCalendarReportProps }) => {
   const [flatEvents, setFlatEvents] = useState([]);
   const [loading, setLoading] = useState(true);
-  const viewerTimezone = useViewerTimezone();
   const windowStart = activityWindowStart();
   const startsBeforeWindow =
     googleCalendarReportProps.searchParams.startDate < windowStart;
@@ -57,6 +55,7 @@ export const CalendarReportTable = ({ googleCalendarReportProps }) => {
         const { data: eventDetails } = await getGoogleCalendarEvents({
           startDate: googleCalendarReportProps.searchParams.startDate,
           endDate: googleCalendarReportProps.searchParams.endDate,
+          timeZone: googleCalendarReportProps.searchParams.timeZone,
           calendarIds: googleCalendarReportProps.searchParams.calendarIds,
           ldaps: googleCalendarReportProps.searchParams.ldaps,
         });
@@ -121,7 +120,10 @@ export const CalendarReportTable = ({ googleCalendarReportProps }) => {
       className="m-0 mb-2 text-xs text-muted-foreground"
       data-testid="calendar-window-note"
     >
-      {calendarReportNote(windowStart, viewerTimezone)}
+      {calendarReportNote(
+        windowStart,
+        googleCalendarReportProps.searchParams.timeZone,
+      )}
     </p>
   );
 

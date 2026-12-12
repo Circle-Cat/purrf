@@ -112,6 +112,7 @@ const PersonalDashboard = () => {
 
   const {
     summary,
+    today: activityToday,
     isPersonalSummaryLoading,
     loadError: summaryLoadError,
     fetchPersonalSummary,
@@ -221,6 +222,7 @@ const PersonalDashboard = () => {
       {canViewActivitySummary && (
         <WorkActivityDataCard
           initialData={summary}
+          today={activityToday}
           isLoading={isPersonalSummaryLoading}
           loadError={summaryLoadError}
           onSearch={({ startDate, endDate }) =>

@@ -11,10 +11,6 @@ vi.mock("@/api/dataSearchApi", () => ({
   getCodeStats: vi.fn(),
 }));
 
-vi.mock("@/hooks/useViewerTimezone", () => ({
-  useViewerTimezone: () => "Asia/Shanghai",
-}));
-
 vi.mock("@/components/common/Table", () => ({
   __esModule: true,
   default: ({ columns, data, onSort }) => (
@@ -75,8 +71,8 @@ describe("CodeReportTable", () => {
       data: {
         alice: {
           merged: 1,
-          code_week_start: "2026-11-30",
-          code_week_end: "2026-12-06",
+          code_covered_start: "2026-11-30T00:00:00+00:00",
+          code_covered_end: "2026-12-06T23:59:59.999999+00:00",
         },
       },
     });
@@ -88,6 +84,7 @@ describe("CodeReportTable", () => {
             ldaps: ["alice"],
             startDate: "2026-12-01",
             endDate: "2026-12-03",
+            timeZone: "Asia/Shanghai",
           },
         }}
       />,
@@ -98,13 +95,42 @@ describe("CodeReportTable", () => {
     );
   });
 
-  it("says nothing about weeks when the range is whole weeks", async () => {
+  it("ends the note at the zone's midnight when only older weeks are whole", async () => {
     getCodeStats.mockResolvedValueOnce({
       data: {
         alice: {
           merged: 1,
-          code_week_start: "2026-11-30",
-          code_week_end: "2026-12-06",
+          code_covered_start: "2026-08-31T00:00:00+00:00",
+          code_covered_end: "2026-12-06T23:59:59.999999+08:00",
+        },
+      },
+    });
+
+    render(
+      <CodeReportTable
+        codeReportProps={{
+          searchParams: {
+            ldaps: ["alice"],
+            startDate: "2026-09-02",
+            endDate: "2026-12-06",
+            timeZone: "Asia/Shanghai",
+          },
+        }}
+      />,
+    );
+
+    expect(await screen.findByTestId("code-weeks-note")).toHaveTextContent(
+      "Code counts cover Aug 31, 2026 08:00 – Dec 7, 2026 00:00 (Asia/Shanghai), where some weeks can only be counted whole.",
+    );
+  });
+
+  it("says nothing about weeks when the counts cover the days picked", async () => {
+    getCodeStats.mockResolvedValueOnce({
+      data: {
+        alice: {
+          merged: 1,
+          code_covered_start: "2026-11-30T00:00:00+08:00",
+          code_covered_end: "2026-12-06T23:59:59.999999+08:00",
         },
       },
     });
@@ -116,6 +142,7 @@ describe("CodeReportTable", () => {
             ldaps: ["alice"],
             startDate: "2026-11-30",
             endDate: "2026-12-06",
+            timeZone: "Asia/Shanghai",
           },
         }}
       />,
@@ -152,6 +179,7 @@ describe("CodeReportTable", () => {
             ldaps: ["alice", "bob"],
             startDate: "2025-09-01",
             endDate: "2025-09-21",
+            timeZone: "America/Los_Angeles",
           },
         }}
       />,
@@ -168,6 +196,7 @@ describe("CodeReportTable", () => {
       startDate: "2025-09-01",
       endDate: "2025-09-21",
       repos: undefined,
+      timeZone: "America/Los_Angeles",
     });
 
     // Spot-check formatted number appears (locale-safe matcher)
@@ -247,6 +276,7 @@ describe("CodeReportTable", () => {
             startDate: "2025-09-01",
             endDate: "2025-09-21",
             repos: ["circlecat/purrf", "purrf/backend"],
+            timeZone: "America/Los_Angeles",
           },
         }}
       />,
@@ -259,6 +289,7 @@ describe("CodeReportTable", () => {
       startDate: "2025-09-01",
       endDate: "2025-09-21",
       repos: ["circlecat/purrf", "purrf/backend"],
+      timeZone: "America/Los_Angeles",
     });
 
     const headers = within(table)

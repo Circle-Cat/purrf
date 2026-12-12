@@ -10,8 +10,7 @@ import {
   flattenGoogleChatData,
 } from "@/utils/flattenScheduleData";
 import handleMultiplePromises from "@/utils/promiseUtils";
-import { chatReportNote, codeWeeksRange } from "@/utils/codeWeeks";
-import { useViewerTimezone } from "@/hooks/useViewerTimezone";
+import { chatReportNote, coveredRange } from "@/utils/codeWeeks";
 
 /**
  * ChatReportTable
@@ -42,17 +41,16 @@ export const ChatReportTable = ({ chatReportProps }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [sortConfig, setSortConfig] = useState({ key: null, direction: "asc" });
-  // The days the counts cover, as the backend gave them.
+  // The first and last moment the counts cover, as the backend gave them.
   const [covered, setCovered] = useState(null);
-  const viewerTimezone = useViewerTimezone();
   const chatWeeks =
     covered &&
-    codeWeeksRange({
+    coveredRange({
       startDate: chatReportProps.searchParams.startDate,
       endDate: chatReportProps.searchParams.endDate,
-      weekStart: covered.start,
-      weekEnd: covered.end,
-      tz: viewerTimezone,
+      from: covered.start,
+      until: covered.end,
+      tz: chatReportProps.searchParams.timeZone,
     });
 
   const columns = [
@@ -75,12 +73,12 @@ export const ChatReportTable = ({ chatReportProps }) => {
       setLoading(true);
       setError(null);
       setCovered(null);
-      // Every provider splits the range the same way, so any one's days do.
+      // Every provider splits the range the same way, so any one's do.
       let days = null;
       const noteCovered = (response) => {
         days = {
-          start: response.data.start_date?.slice(0, 10),
-          end: response.data.end_date?.slice(0, 10),
+          start: response.data.start_date,
+          end: response.data.end_date,
         };
       };
 
@@ -91,6 +89,7 @@ export const ChatReportTable = ({ chatReportProps }) => {
               return getMicrosoftChatMessagesCount({
                 startDate: chatReportProps.searchParams.startDate,
                 endDate: chatReportProps.searchParams.endDate,
+                timeZone: chatReportProps.searchParams.timeZone,
                 ldaps: chatReportProps.searchParams.ldaps,
               }).then((response) => {
                 noteCovered(response);
@@ -104,6 +103,7 @@ export const ChatReportTable = ({ chatReportProps }) => {
               return getGoogleChatMessagesCount({
                 startDate: chatReportProps.searchParams.startDate,
                 endDate: chatReportProps.searchParams.endDate,
+                timeZone: chatReportProps.searchParams.timeZone,
                 ldaps: chatReportProps.searchParams.ldaps,
                 spaceIds: providerConfig.googleChatSpaceIds,
               }).then((response) => {

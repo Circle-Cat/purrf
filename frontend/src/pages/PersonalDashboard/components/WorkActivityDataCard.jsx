@@ -1,13 +1,12 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import DateRangePicker from "@/components/common/DateRangePicker";
 import {
   CODE_WEEKS_MARK,
-  codeWeeksRange,
+  coveredRange,
   activityCountsNote,
 } from "@/utils/codeWeeks";
-import { useViewerTimezone } from "@/hooks/useViewerTimezone";
 import {
   CheckCircle2,
   GitMerge,
@@ -27,8 +26,9 @@ import {
  *   initialData: {
  *     startDate: string,
  *     endDate: string,
- *     codeWeekStart?: string|null,
- *     codeWeekEnd?: string|null,
+ *     timeZone?: string|null,
+ *     codeCoveredStart?: string|null,
+ *     codeCoveredEnd?: string|null,
  *     summary: {
  *       tasksDone: number,
  *       mergedCLs: number,
@@ -37,6 +37,7 @@ import {
  *       chatMessages: number,
  *     }
  *   },
+ *   today?: string,
  *   onSearch: (range: { startDate: string, endDate: string }) => void,
  *   isLoading: boolean,
  *   loadError?: boolean
@@ -44,27 +45,35 @@ import {
  */
 export function WorkActivityDataCard({
   initialData,
+  today,
   onSearch,
   isLoading,
   loadError,
 }) {
-  const [dateRange, setDateRange] = useState({
+  // The range picked; until one is, the range last searched, which is
+  // this month's once the viewer's zone is known.
+  const [pickedRange, setPickedRange] = useState(null);
+  // A new range searched, or this month once the zone arrives, replaces
+  // whatever was picked meanwhile, so the picker shows what the counts are for.
+  useEffect(() => {
+    setPickedRange(null);
+  }, [initialData?.startDate, initialData?.endDate]);
+  const dateRange = pickedRange ?? {
     startDate: initialData?.startDate || "",
     endDate: initialData?.endDate || "",
-  });
+  };
 
   const handleSearch = () => {
     onSearch?.(dateRange);
   };
 
-  const viewerTimezone = useViewerTimezone();
   // Of the range last searched, not the one in the picker.
-  const codeWeeks = codeWeeksRange({
+  const codeWeeks = coveredRange({
     startDate: initialData?.startDate,
     endDate: initialData?.endDate,
-    weekStart: initialData?.codeWeekStart,
-    weekEnd: initialData?.codeWeekEnd,
-    tz: viewerTimezone,
+    from: initialData?.codeCoveredStart,
+    until: initialData?.codeCoveredEnd,
+    tz: initialData?.timeZone,
   });
   const codeMark = codeWeeks ? CODE_WEEKS_MARK : "";
 
@@ -113,7 +122,8 @@ export function WorkActivityDataCard({
             <DateRangePicker
               defaultStartDate={dateRange.startDate}
               defaultEndDate={dateRange.endDate}
-              onChange={setDateRange}
+              today={today || undefined}
+              onChange={setPickedRange}
             />
             <Button
               variant="outline"
