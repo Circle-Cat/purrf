@@ -197,7 +197,7 @@ class MicrosoftService:
             )
             return None
         ldap, _ = mail.split("@")
-        return ldap
+        return ldap.lower()
 
     async def get_message_by_id(self, chat_id: str, message_id: str) -> ChatMessage:
         """
@@ -246,7 +246,7 @@ class MicrosoftService:
         for user in result:
             if user.mail and "@" in user.mail:
                 email_local_part, _ = user.mail.split("@")
-                users_info[user.id] = email_local_part
+                users_info[user.id] = email_local_part.lower()
 
         return users_info
 

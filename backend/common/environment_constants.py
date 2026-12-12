@@ -19,6 +19,11 @@ GERRIT_WEBHOOK_TARGET_URL = "GERRIT_WEBHOOK_TARGET_URL"
 GERRIT_WEBHOOK_EVENTS = "GERRIT_WEBHOOK_EVENTS"
 GERRIT_WEBHOOK_PROJECT = "GERRIT_WEBHOOK_PROJECT"
 
+# Master switch for Gerrit data collection. Off unless the value is exactly
+# "true". It gates the Pub/Sub push endpoint, both Gerrit backfill endpoints,
+# and the webhook-registration script.
+GERRIT_COLLECTION_ENABLED = "GERRIT_COLLECTION_ENABLED"
+
 AZURE_CLIENT_ID = "AZURE_CLIENT_ID"
 AZURE_CLIENT_SECRET = "AZURE_CLIENT_SECRET"
 AZURE_TENANT_ID = "AZURE_TENANT_ID"
@@ -33,6 +38,9 @@ JIRA_PASSWORD = "JIRA_PASSWORD"
 GITHUB_APP_ID = "GITHUB_APP_ID"
 GITHUB_APP_INSTALLATION_ID = "GITHUB_APP_INSTALLATION_ID"
 GITHUB_APP_PRIVATE_KEY = "GITHUB_APP_PRIVATE_KEY"
+# The read-only Linear OAuth app that counts finished issues.
+LINEAR_CLIENT_ID = "LINEAR_CLIENT_ID"
+LINEAR_CLIENT_SECRET = "LINEAR_CLIENT_SECRET"
 
 MICROSOFT_ADMIN_LDAP = "MICROSOFT_ADMIN_LDAP"
 MICROSOFT_USER_LDAP = "MICROSOFT_USER_LDAP"
@@ -72,6 +80,11 @@ RESUME_BUCKET = "RESUME_BUCKET"
 # calendar is exactly the behaviour these variables exist to eliminate.
 MENTORSHIP_CALENDAR_ID = "MENTORSHIP_CALENDAR_ID"
 INTERVIEW_CALENDAR_ID = "INTERVIEW_CALENDAR_ID"
+
+# Comma-separated IDs of the shared calendars work activity counts meetings
+# from, beside members' own calendars, which always count. Unset means only
+# members' own calendars count.
+ACTIVITY_CALENDAR_IDS = "ACTIVITY_CALENDAR_IDS"
 
 # Auth0 multi-IdP email OTP / account-link flow.
 # Passwordless app drives the OTP send + verify; the M2M app holds Management

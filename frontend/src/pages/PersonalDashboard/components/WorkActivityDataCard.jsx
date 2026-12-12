@@ -5,7 +5,7 @@ import DateRangePicker from "@/components/common/DateRangePicker";
 import {
   CODE_WEEKS_MARK,
   codeWeeksRange,
-  mergedCountsNote,
+  activityCountsNote,
 } from "@/utils/codeWeeks";
 import { useViewerTimezone } from "@/hooks/useViewerTimezone";
 import {
@@ -19,7 +19,7 @@ import {
 /**
  * Displays the current user's work activity metrics for a selected date range.
  *
- * Shows Jira tickets, merged pull requests, lines of code, meeting hours, and chat messages.
+ * Shows finished Jira and Linear tasks, merged pull requests, lines of code, meeting hours, and chat messages.
  * The date range is controlled locally; data is only re-fetched when the user
  * clicks the Search button.
  *
@@ -30,7 +30,7 @@ import {
  *     codeWeekStart?: string|null,
  *     codeWeekEnd?: string|null,
  *     summary: {
- *       jiraTickets: number,
+ *       tasksDone: number,
  *       mergedCLs: number,
  *       mergedLOC: number,
  *       meetingHours: number,
@@ -38,10 +38,16 @@ import {
  *     }
  *   },
  *   onSearch: (range: { startDate: string, endDate: string }) => void,
- *   isLoading: boolean
+ *   isLoading: boolean,
+ *   loadError?: boolean
  * }} props
  */
-export function WorkActivityDataCard({ initialData, onSearch, isLoading }) {
+export function WorkActivityDataCard({
+  initialData,
+  onSearch,
+  isLoading,
+  loadError,
+}) {
   const [dateRange, setDateRange] = useState({
     startDate: initialData?.startDate || "",
     endDate: initialData?.endDate || "",
@@ -65,10 +71,10 @@ export function WorkActivityDataCard({ initialData, onSearch, isLoading }) {
   const metricsConfig = useMemo(
     () => [
       {
-        key: "jiraTickets",
-        label: "Jira Tickets (Done)",
+        key: "tasksDone",
+        label: `Tasks (Done)${codeMark}`,
         icon: CheckCircle2,
-        value: initialData?.summary?.jiraTickets ?? 0,
+        value: initialData?.summary?.tasksDone ?? 0,
       },
       {
         key: "mergedCLs",
@@ -84,13 +90,13 @@ export function WorkActivityDataCard({ initialData, onSearch, isLoading }) {
       },
       {
         key: "meetingHours",
-        label: "Meeting Hours",
+        label: `Meeting Hours${codeMark}`,
         icon: Clock,
         value: initialData?.summary?.meetingHours ?? 0,
       },
       {
         key: "chatMessages",
-        label: "Chat Messages Sent",
+        label: `Chat Messages Sent${codeMark}`,
         icon: MessageSquare,
         value: initialData?.summary?.chatMessages ?? 0,
       },
@@ -126,6 +132,14 @@ export function WorkActivityDataCard({ initialData, onSearch, isLoading }) {
           <div className="py-10 text-center text-gray-500">
             Loading activity data...
           </div>
+        ) : loadError ? (
+          // The counts held are an earlier range's, so none are shown.
+          <div className="flex flex-col items-start gap-3">
+            <p className="m-0 text-sm text-muted-foreground">
+              Couldn't load your work activity.
+            </p>
+            <Button onClick={handleSearch}>Retry</Button>
+          </div>
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
             {metricsConfig.map((item) => {
@@ -150,7 +164,7 @@ export function WorkActivityDataCard({ initialData, onSearch, isLoading }) {
                 className="col-span-full m-0 text-xs text-gray-500"
                 data-testid="code-weeks-note"
               >
-                {mergedCountsNote(codeWeeks)}
+                {activityCountsNote(codeWeeks)}
               </p>
             )}
           </div>

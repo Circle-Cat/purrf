@@ -2,9 +2,18 @@ import { useState, useEffect } from "react";
 import { getGoogleCalendarEvents } from "@/api/dataSearchApi";
 import Table from "@/components/common/Table";
 import { flattenGoogleCalendarScheduleData } from "@/utils/flattenScheduleData";
+import { activityWindowStart, calendarReportNote } from "@/utils/codeWeeks";
+import { useViewerTimezone } from "@/hooks/useViewerTimezone";
+import { MeetingHoursTable } from "@/pages/DataSearch/components/MeetingHoursTable";
+
+const SECTION_TITLE = "m-0 mb-2 text-sm font-semibold";
 
 /**
  * React component to display a report table of Google Calendar events for given Google Calendar search parameters.
+ * Above the events, the meeting hours per person and calendar over the
+ * whole range.
+ * Events are kept for the last 12 weeks only, so when the range starts
+ * earlier a line above the table says from when they are listed.
  *
  * @param {Object} props
  * @param {Object} props.googleCalendarReportProps - Props containing search parameters.
@@ -18,6 +27,10 @@ import { flattenGoogleCalendarScheduleData } from "@/utils/flattenScheduleData";
 export const CalendarReportTable = ({ googleCalendarReportProps }) => {
   const [flatEvents, setFlatEvents] = useState([]);
   const [loading, setLoading] = useState(true);
+  const viewerTimezone = useViewerTimezone();
+  const windowStart = activityWindowStart();
+  const startsBeforeWindow =
+    googleCalendarReportProps.searchParams.startDate < windowStart;
   const [error, setError] = useState(null);
   const [sortConfig, setSortConfig] = useState({ key: null, direction: "asc" });
 
@@ -31,6 +44,9 @@ export const CalendarReportTable = ({ googleCalendarReportProps }) => {
   ];
 
   useEffect(() => {
+    // False once a newer search replaces this one, whose answer then arrives
+    // too late to show.
+    let alive = true;
     /**
      * Fetches Google Calendar events from backend and flattens them for table display.
      */
@@ -44,16 +60,21 @@ export const CalendarReportTable = ({ googleCalendarReportProps }) => {
           calendarIds: googleCalendarReportProps.searchParams.calendarIds,
           ldaps: googleCalendarReportProps.searchParams.ldaps,
         });
+        if (!alive) return;
         const flattened = flattenGoogleCalendarScheduleData(eventDetails);
         setFlatEvents(flattened);
       } catch (err) {
+        if (!alive) return;
         setError("Failed to fetch data. Please check the provided parameters.");
         console.error(err);
       } finally {
-        setLoading(false);
+        if (alive) setLoading(false);
       }
     };
     fetchScheduleData();
+    return () => {
+      alive = false;
+    };
   }, [googleCalendarReportProps.searchParams]);
 
   /**
@@ -95,29 +116,54 @@ export const CalendarReportTable = ({ googleCalendarReportProps }) => {
     return direction === "asc" ? comparisonResult : -comparisonResult;
   });
 
+  const note = startsBeforeWindow && (
+    <p
+      className="m-0 mb-2 text-xs text-muted-foreground"
+      data-testid="calendar-window-note"
+    >
+      {calendarReportNote(windowStart, viewerTimezone)}
+    </p>
+  );
+
+  let events;
   if (loading) {
-    return <div className="loading">Loading schedule data...</div>;
-  }
-
-  if (error) {
-    return <div className="error">{error}</div>;
-  }
-
-  if (flatEvents.length === 0) {
-    return (
-      <div className="no-data">No events found for the given parameters.</div>
+    events = <div className="loading">Loading schedule data...</div>;
+  } else if (error) {
+    events = <div className="error">{error}</div>;
+  } else if (flatEvents.length === 0) {
+    events = (
+      <>
+        {note}
+        <div className="no-data">No events found for the given parameters.</div>
+      </>
+    );
+  } else {
+    events = (
+      <>
+        {note}
+        <Table
+          columns={columns}
+          data={sortedEvents}
+          onSort={handleSort}
+          sortColumn={sortConfig.key}
+          sortDirection={sortConfig.direction}
+        />
+      </>
     );
   }
 
+  // One shape in every state, so the hours stay mounted while the events
+  // load and fetch once per search.
   return (
     <div className="schedule-container">
-      <Table
-        columns={columns}
-        data={sortedEvents}
-        onSort={handleSort}
-        sortColumn={sortConfig.key}
-        sortDirection={sortConfig.direction}
-      />
+      <section className="mb-6">
+        <h3 className={SECTION_TITLE}>Meeting hours</h3>
+        <MeetingHoursTable
+          searchParams={googleCalendarReportProps.searchParams}
+        />
+      </section>
+      <h3 className={SECTION_TITLE}>Meetings</h3>
+      {events}
     </div>
   );
 };

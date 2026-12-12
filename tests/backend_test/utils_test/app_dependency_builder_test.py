@@ -17,6 +17,7 @@ from backend.common.environment_constants import (
     GMAIL_WATCH_TOPIC,
     MENTORSHIP_CALENDAR_ID,
     INTERVIEW_CALENDAR_ID,
+    ACTIVITY_CALENDAR_IDS,
     NOTIFICATION_TOPIC,
     USER_EMAIL,
     EXPECTED_TEAMS_CHATS,
@@ -76,7 +77,7 @@ from backend.common.environment_constants import (
 @patch("backend.utils.app_dependency_builder.GoogleService")
 @patch("backend.utils.app_dependency_builder.GoogleChatMessagesUtils")
 @patch("backend.utils.app_dependency_builder.GoogleCalendarAnalyticsService")
-@patch("backend.utils.app_dependency_builder.JiraAnalyticsService")
+@patch("backend.utils.app_dependency_builder.TaskAnalyticsService")
 @patch("backend.utils.app_dependency_builder.MicrosoftChatHistorySyncService")
 @patch("backend.utils.app_dependency_builder.JiraSearchService")
 @patch("backend.utils.app_dependency_builder.MicrosoftMeetingChatTopicCacheService")
@@ -126,7 +127,7 @@ class TestAppDependencyBuilder(TestCase):
         mock_microsoft_meeting_chat_topic_cache_service_cls,
         mock_jira_search_service_cls,
         mock_microsoft_chat_history_sync_service_cls,
-        mock_jira_analytics_service_cls,
+        mock_task_analytics_service_cls,
         mock_google_calendar_analytics_service_cls,
         mock_google_chat_messages_utils,
         mock_google_service,
@@ -258,6 +259,7 @@ class TestAppDependencyBuilder(TestCase):
             # forgetting to pass the id is a TypeError right here.
             MENTORSHIP_CALENDAR_ID: "cal-mentorship",
             INTERVIEW_CALENDAR_ID: "cal-interview",
+            ACTIVITY_CALENDAR_IDS: "c_one@group.calendar.google.com, c_two@group.calendar.google.com,",
             NOTIFICATION_TOPIC: "projects/test-project/topics/notifications",
             USER_EMAIL: "purrf@circlecat.org",
             EXPECTED_TEAMS_CHATS: "19:a@thread.v2, 19:b@thread.v2,",
@@ -386,6 +388,10 @@ class TestAppDependencyBuilder(TestCase):
             retry_utils=mock_retry_utils_instance,
             google_service=mock_google_service.return_value,
             bot_account_email="purrf@circlecat.org",
+            activity_calendar_ids=[
+                "c_one@group.calendar.google.com",
+                "c_two@group.calendar.google.com",
+            ],
         )
         mock_gerrit_sync_service_cls.assert_called_once_with(
             logger=mock_logger,
@@ -415,6 +421,21 @@ class TestAppDependencyBuilder(TestCase):
             google_chat_history_sync_service=mock_google_chat_history_sync_service,
             employment_sync_service=mock_employment_sync_service_cls.return_value,
             activity_query_cache=activity_query_cache,
+            jira_weekly_counter=builder.jira_weekly_counter,
+            meeting_weekly_counter=builder.meeting_weekly_counter,
+            chat_weekly_counter=builder.chat_weekly_counter,
+            database=mock_database_cls.return_value,
+        )
+        self.assertIs(builder.jira_weekly_counter.redis_client, mock_redis_client)
+        self.assertIs(builder.meeting_weekly_counter.redis_client, mock_redis_client)
+        self.assertIs(
+            builder.meeting_weekly_counter.meeting_weekly_stats_repository,
+            builder.meeting_weekly_stats_repository,
+        )
+        self.assertIs(builder.chat_weekly_counter.redis_client, mock_redis_client)
+        self.assertIs(
+            builder.chat_weekly_counter.chat_weekly_stats_repository,
+            builder.chat_weekly_stats_repository,
         )
         mock_ldap_service_cls.assert_called_once_with(
             logger=mock_logger,
@@ -428,6 +449,7 @@ class TestAppDependencyBuilder(TestCase):
             ldap_service=mock_ldap_service_cls.return_value,
             retry_utils=mock_retry_utils_instance,
             activity_query_cache=activity_query_cache,
+            chat_weekly_stats_repository=builder.chat_weekly_stats_repository,
         )
         mock_microsoft_meeting_chat_topic_cache_service_cls.assert_called_once_with(
             logger=mock_logger,
@@ -435,13 +457,24 @@ class TestAppDependencyBuilder(TestCase):
             microsoft_service=mock_microsoft_service.return_value,
             retry_utils=mock_retry_utils_instance,
         )
-        mock_jira_analytics_service_cls.assert_called_once_with(
+        mock_task_analytics_service_cls.assert_called_once_with(
             logger=mock_logger,
             redis_client=mock_redis_client,
             retry_utils=mock_retry_utils_instance,
             date_time_util=mock_date_time_util_cls.return_value,
             ldap_service=mock_ldap_service_cls.return_value,
             activity_query_cache=activity_query_cache,
+            issue_weekly_stats_repository=builder.issue_weekly_stats_repository,
+            linear_issues=ANY,
+        )
+        linear_issues = mock_task_analytics_service_cls.call_args.kwargs[
+            "linear_issues"
+        ]
+        self.assertIs(linear_issues.redis_client, mock_redis_client)
+        self.assertIs(linear_issues.retry_utils, mock_retry_utils_instance)
+        self.assertIs(
+            builder.jira_weekly_counter.issue_weekly_stats_repository,
+            builder.issue_weekly_stats_repository,
         )
         mock_google_calendar_analytics_service_cls.assert_called_once_with(
             logger=mock_logger,
@@ -449,6 +482,7 @@ class TestAppDependencyBuilder(TestCase):
             retry_utils=mock_retry_utils_instance,
             ldap_service=mock_ldap_service_cls.return_value,
             activity_query_cache=activity_query_cache,
+            meeting_weekly_stats_repository=builder.meeting_weekly_stats_repository,
         )
         mock_google_chat_analytics_service_cls.assert_called_once_with(
             logger=mock_logger,
@@ -458,17 +492,17 @@ class TestAppDependencyBuilder(TestCase):
             google_service=mock_google_service.return_value,
             ldap_service=mock_ldap_service_cls.return_value,
             activity_query_cache=activity_query_cache,
+            chat_weekly_stats_repository=builder.chat_weekly_stats_repository,
         )
         mock_summary_service_cls.assert_called_once_with(
             ldap_service=mock_ldap_service_cls.return_value,
             microsoft_chat_analytics_service=mock_microsoft_chat_analytics_service_cls.return_value,
             google_calendar_analytics_service=mock_google_calendar_analytics_service_cls.return_value,
             google_chat_analytics_service=mock_google_chat_analytics_service_cls.return_value,
-            jira_analytics_service=mock_jira_analytics_service_cls.return_value,
+            task_analytics_service=mock_task_analytics_service_cls.return_value,
             code_activity_service=ANY,
             date_time_util=mock_date_time_util_cls.return_value,
             user_emails_repository=mock_user_emails_repo_cls.return_value,
-            activity_query_cache=activity_query_cache,
         )
         mock_launchdarkly_service_cls.assert_called_once_with(
             logger=mock_logger,
@@ -739,6 +773,7 @@ class TestAppDependencyBuilder(TestCase):
             training_content_host=ANY,
             leave_job_controller=ANY,
             github_sync_controller=ANY,
+            linear_sync_controller=ANY,
             code_activity_controller=ANY,
             leave_request_controller=ANY,
             leave_calendar_controller=ANY,
@@ -783,6 +818,10 @@ class TestAppDependencyBuilder(TestCase):
             builder.guide_progress_controller.database,
             mock_database_cls.return_value,
         )
+        self.assertIs(
+            builder.code_activity_controller.database,
+            mock_database_cls.return_value,
+        )
 
         # Assert that the builder's internal attributes are the created mock instances
         mock_google_client_instance.create_chat_client.assert_called_once()
@@ -819,13 +858,14 @@ class TestAppDependencyBuilder(TestCase):
             google_service=mock_google_service.return_value,
             ldap_service=mock_ldap_service_cls.return_value,
             activity_query_cache=activity_query_cache,
+            chat_weekly_stats_repository=builder.chat_weekly_stats_repository,
         )
 
         mock_internal_activity_controller_cls.assert_called_once_with(
             ldap_service=mock_ldap_service_cls.return_value,
             microsoft_chat_analytics_service=mock_microsoft_chat_analytics_service_cls.return_value,
             microsoft_meeting_chat_topic_cache_service=mock_microsoft_meeting_chat_topic_cache_service_cls.return_value,
-            jira_analytics_service=mock_jira_analytics_service_cls.return_value,
+            task_analytics_service=mock_task_analytics_service_cls.return_value,
             google_calendar_analytics_service=mock_google_calendar_analytics_service_cls.return_value,
             date_time_util=mock_date_time_util_cls.return_value,
             google_chat_analytics_service=mock_google_chat_analytics_service_cls.return_value,
@@ -932,8 +972,8 @@ class TestAppDependencyBuilder(TestCase):
             mock_microsoft_chat_analytics_service_cls.return_value,
         )
         self.assertEqual(
-            builder.jira_analytics_service,
-            mock_jira_analytics_service_cls.return_value,
+            builder.task_analytics_service,
+            mock_task_analytics_service_cls.return_value,
         )
         self.assertEqual(
             builder.google_calendar_analytics_service,

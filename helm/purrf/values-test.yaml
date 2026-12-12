@@ -48,10 +48,16 @@ suspendCronjobs:
   - gmail-watch-maintain
   - sync-meet-attendance
   # Prod-only jobs: prod holds the real chat subscriptions, and test syncs
-  # GitHub by hand.
+  # GitHub and Linear by hand.
   - check-chat-subscriptions
   - update-github-activity
+  - update-linear-issues
   # The leave jobs, always together (see values.yaml). Run them by hand when a
   # test needs a week's accrual or a year's close.
   - leave-weekly-accrual
   - leave-annual-close
+# No health probes here: a few seconds of 502 while a deploy rolls, and a
+# hung pod waiting for a manual restart, are fine outside prod, and the probe
+# hits every few seconds only crowd the logs.
+livenessProbe: null
+readinessProbe: null

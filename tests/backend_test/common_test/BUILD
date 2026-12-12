@@ -1,6 +1,14 @@
 load("@rules_python//python:defs.bzl", "py_test")
 
 py_test(
+    name = "activity_window_test",
+    srcs = ["activity_window_test.py"],
+    deps = [
+        "//backend/common:activity_window",
+    ],
+)
+
+py_test(
     name = "constants_test",
     srcs = ["constants_test.py"],
     deps = [
@@ -129,6 +137,15 @@ py_test(
     srcs = ["gerrit_client_test.py"],
     deps = [
         "//backend/common:gerrit_client",
+    ],
+)
+
+py_test(
+    name = "linear_client_test",
+    srcs = ["linear_client_test.py"],
+    deps = [
+        "//backend/common:linear_client",
+        "@pypi//requests",
     ],
 )
 
@@ -268,5 +285,14 @@ py_test(
     srcs = ["linkedin_url_test.py"],
     deps = [
         "//backend/common:linkedin_url",
+    ],
+)
+
+py_test(
+    name = "gerrit_collection_test",
+    srcs = ["gerrit_collection_test.py"],
+    deps = [
+        "//backend/common:environment_constants",
+        "//backend/common:gerrit_collection",
     ],
 )

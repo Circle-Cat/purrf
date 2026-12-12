@@ -43,8 +43,8 @@ from backend.historical_data.google_calendar_sync_service import (
 )
 from backend.historical_data.gerrit_sync_service import GerritSyncService
 from backend.internal_activity_service.ldap_service import LdapService
-from backend.internal_activity_service.jira_analytics_service import (
-    JiraAnalyticsService,
+from backend.internal_activity_service.task_analytics_service import (
+    TaskAnalyticsService,
 )
 from backend.internal_activity_service.google_calendar_analytics_service import (
     GoogleCalendarAnalyticsService,
@@ -62,6 +62,16 @@ from backend.historical_data.microsoft_chat_history_sync_service import (
     MicrosoftChatHistorySyncService,
 )
 from backend.historical_data.jira_history_sync_service import JiraHistorySyncService
+from backend.historical_data.jira_weekly_counter import JiraWeeklyCounter
+from backend.historical_data.meeting_weekly_counter import MeetingWeeklyCounter
+from backend.historical_data.chat_weekly_counter import ChatWeeklyCounter
+from backend.repository.chat_weekly_stats_repository import ChatWeeklyStatsRepository
+from backend.repository.meeting_weekly_stats_repository import (
+    MeetingWeeklyStatsRepository,
+)
+from backend.repository.issue_weekly_stats_repository import (
+    IssueWeeklyStatsRepository,
+)
 from backend.service.jira_search_service import JiraSearchService
 from backend.internal_activity_service.google_chat_analytics_service import (
     GoogleChatAnalyticsService,
@@ -82,6 +92,7 @@ from backend.common.environment_constants import (
     JIRA_USER,
     MENTORSHIP_CALENDAR_ID,
     INTERVIEW_CALENDAR_ID,
+    ACTIVITY_CALENDAR_IDS,
     MATCHER_JOB_SUBS,
     NOTIFICATION_PUSHER_SUBS,
     NOTIFICATION_TOPIC,
@@ -168,6 +179,10 @@ from backend.code_activity.github_identity_service import GitHubIdentityService
 from backend.code_activity.github_sync_controller import GitHubSyncController
 from backend.code_activity.github_sync_service import GitHubSyncService
 from backend.common.github_client import GitHubClient
+from backend.common.linear_client import LinearClient
+from backend.historical_data.linear_issues import LinearIssues
+from backend.historical_data.linear_sync_controller import LinearSyncController
+from backend.historical_data.linear_sync_service import LinearSyncService
 from backend.repository.code_weekly_stats_repository import (
     CodeWeeklyStatsRepository,
 )
@@ -405,6 +420,12 @@ class AppDependencyBuilder:
         except ValueError as error:
             self.logger.warning("GitHub disabled: %s", error)
             self.github_client = None
+        # Likewise for Linear.
+        try:
+            self.linear_client = LinearClient(logger=self.logger)
+        except ValueError as error:
+            self.logger.warning("Linear disabled: %s", error)
+            self.linear_client = None
         self.redis_client = RedisClient(
             logger=self.logger,
             retry_utils=self.retry_utils,
@@ -573,6 +594,25 @@ class AppDependencyBuilder:
             date_time_util=self.date_time_util,
             retry_utils=self.retry_utils,
         )
+        self.issue_weekly_stats_repository = IssueWeeklyStatsRepository()
+        self.jira_weekly_counter = JiraWeeklyCounter(
+            logger=self.logger,
+            redis_client=self.redis_client,
+            issue_weekly_stats_repository=self.issue_weekly_stats_repository,
+            date_time_util=self.date_time_util,
+        )
+        self.meeting_weekly_stats_repository = MeetingWeeklyStatsRepository()
+        self.meeting_weekly_counter = MeetingWeeklyCounter(
+            logger=self.logger,
+            redis_client=self.redis_client,
+            meeting_weekly_stats_repository=self.meeting_weekly_stats_repository,
+        )
+        self.chat_weekly_stats_repository = ChatWeeklyStatsRepository()
+        self.chat_weekly_counter = ChatWeeklyCounter(
+            logger=self.logger,
+            redis_client=self.redis_client,
+            chat_weekly_stats_repository=self.chat_weekly_stats_repository,
+        )
         self.ldap_service = LdapService(
             logger=self.logger,
             redis_client=self.redis_client,
@@ -586,6 +626,11 @@ class AppDependencyBuilder:
             retry_utils=self.retry_utils,
             google_service=self.google_service,
             bot_account_email=user_email,
+            activity_calendar_ids=[
+                calendar_id.strip()
+                for calendar_id in (os.getenv(ACTIVITY_CALENDAR_IDS) or "").split(",")
+                if calendar_id.strip()
+            ],
         )
         self.google_chat_history_sync_service = GoogleChatHistorySyncService(
             logger=self.logger,
@@ -604,6 +649,10 @@ class AppDependencyBuilder:
             google_chat_history_sync_service=self.google_chat_history_sync_service,
             employment_sync_service=self.employment_sync_service,
             activity_query_cache=self.activity_query_cache,
+            jira_weekly_counter=self.jira_weekly_counter,
+            meeting_weekly_counter=self.meeting_weekly_counter,
+            chat_weekly_counter=self.chat_weekly_counter,
+            database=self.database,
         )
         self.microsoft_chat_analytics_service = MicrosoftChatAnalyticsService(
             logger=self.logger,
@@ -612,6 +661,7 @@ class AppDependencyBuilder:
             ldap_service=self.ldap_service,
             retry_utils=self.retry_utils,
             activity_query_cache=self.activity_query_cache,
+            chat_weekly_stats_repository=self.chat_weekly_stats_repository,
         )
         self.microsoft_meeting_chat_topic_cache_service = (
             MicrosoftMeetingChatTopicCacheService(
@@ -621,13 +671,15 @@ class AppDependencyBuilder:
                 retry_utils=self.retry_utils,
             )
         )
-        self.jira_analytics_service = JiraAnalyticsService(
+        self.task_analytics_service = TaskAnalyticsService(
             logger=self.logger,
             redis_client=self.redis_client,
             retry_utils=self.retry_utils,
             date_time_util=self.date_time_util,
             ldap_service=self.ldap_service,
             activity_query_cache=self.activity_query_cache,
+            issue_weekly_stats_repository=self.issue_weekly_stats_repository,
+            linear_issues=LinearIssues(self.redis_client, self.retry_utils),
         )
         self.google_calendar_analytics_service = GoogleCalendarAnalyticsService(
             logger=self.logger,
@@ -635,6 +687,7 @@ class AppDependencyBuilder:
             retry_utils=self.retry_utils,
             ldap_service=self.ldap_service,
             activity_query_cache=self.activity_query_cache,
+            meeting_weekly_stats_repository=self.meeting_weekly_stats_repository,
         )
         self.google_chat_analytics_service = GoogleChatAnalyticsService(
             logger=self.logger,
@@ -644,11 +697,11 @@ class AppDependencyBuilder:
             google_service=self.google_service,
             ldap_service=self.ldap_service,
             activity_query_cache=self.activity_query_cache,
+            chat_weekly_stats_repository=self.chat_weekly_stats_repository,
         )
         self.code_weekly_stats_repository = CodeWeeklyStatsRepository()
         self.code_activity_service = CodeActivityService(
             logger=self.logger,
-            database=self.database,
             code_weekly_stats_repository=self.code_weekly_stats_repository,
             redis_client=self.redis_client,
             ldap_service=self.ldap_service,
@@ -656,23 +709,23 @@ class AppDependencyBuilder:
         )
         self.code_activity_controller = CodeActivityController(
             code_activity_service=self.code_activity_service,
+            database=self.database,
         )
         self.summary_service = SummaryService(
             ldap_service=self.ldap_service,
             microsoft_chat_analytics_service=self.microsoft_chat_analytics_service,
             google_calendar_analytics_service=self.google_calendar_analytics_service,
             google_chat_analytics_service=self.google_chat_analytics_service,
-            jira_analytics_service=self.jira_analytics_service,
+            task_analytics_service=self.task_analytics_service,
             code_activity_service=self.code_activity_service,
             date_time_util=self.date_time_util,
             user_emails_repository=self.user_emails_repository,
-            activity_query_cache=self.activity_query_cache,
         )
         self.internal_activity_controller = InternalActivityController(
             ldap_service=self.ldap_service,
             microsoft_chat_analytics_service=self.microsoft_chat_analytics_service,
             microsoft_meeting_chat_topic_cache_service=self.microsoft_meeting_chat_topic_cache_service,
-            jira_analytics_service=self.jira_analytics_service,
+            task_analytics_service=self.task_analytics_service,
             google_calendar_analytics_service=self.google_calendar_analytics_service,
             date_time_util=self.date_time_util,
             google_chat_analytics_service=self.google_chat_analytics_service,
@@ -1511,6 +1564,17 @@ class AppDependencyBuilder:
             database=self.database,
             activity_query_cache=self.activity_query_cache,
         )
+        self.linear_sync_service = LinearSyncService(
+            logger=self.logger,
+            linear_client=self.linear_client,
+            redis_client=self.redis_client,
+            issue_weekly_stats_repository=self.issue_weekly_stats_repository,
+        )
+        self.linear_sync_controller = LinearSyncController(
+            linear_sync_service=self.linear_sync_service,
+            database=self.database,
+            activity_query_cache=self.activity_query_cache,
+        )
         self.training_course_service = TrainingCourseService(
             logger=self.logger,
             training_course_repository=self.training_course_repository,
@@ -1659,6 +1723,7 @@ class AppDependencyBuilder:
             training_content_host=self.training_content_host,
             leave_job_controller=self.leave_job_controller,
             github_sync_controller=self.github_sync_controller,
+            linear_sync_controller=self.linear_sync_controller,
             code_activity_controller=self.code_activity_controller,
             leave_request_controller=self.leave_request_controller,
             leave_calendar_controller=self.leave_calendar_controller,

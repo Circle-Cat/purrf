@@ -142,6 +142,17 @@ class TestMicrosoftService(IsolatedAsyncioTestCase):
             self.service.graph_service_client.users.by_user_id(self.user_id).get
         )
 
+    async def test_get_ldap_by_id_lowercases_the_ldap(self):
+        mock_user = MagicMock()
+        mock_user.mail = "Alice.Wang@circlecat.org"
+        self.service.retry_utils.get_retry_on_transient = AsyncMock(
+            return_value=mock_user
+        )
+
+        result = await self.service.get_ldap_by_id(self.user_id)
+
+        self.assertEqual(result, "alice.wang")
+
     async def test_get_ldap_by_id_user_not_found(self):
         not_found_exception = Exception("User not found")
         setattr(not_found_exception, "response_status_code", HTTPStatus.NOT_FOUND)
@@ -197,7 +208,7 @@ class TestMicrosoftService(IsolatedAsyncioTestCase):
 
     async def test_list_all_id_ldap_mapping_success(self):
         member_active = make_mock_user("alice@circlecat.org", "Alice", True, "id_1")
-        member_terminated = make_mock_user("bob@circlecat.org", "Bob", False, "id_2")
+        member_terminated = make_mock_user("Bob@circlecat.org", "Bob", False, "id_2")
 
         mock_response = [member_active, member_terminated]
 

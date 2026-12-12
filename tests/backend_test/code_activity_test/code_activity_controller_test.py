@@ -21,7 +21,13 @@ class TestCodeActivityController(unittest.IsolatedAsyncioTestCase):
         self.service = MagicMock()
         self.service.stats = AsyncMock(return_value={"alice": {"merged": 1}})
         self.service.list_repos = AsyncMock(return_value=["purrf"])
-        self.controller = CodeActivityController(self.service)
+        self.session = MagicMock()
+        self.database = MagicMock()
+        self.database.session.return_value.__aenter__ = AsyncMock(
+            return_value=self.session
+        )
+        self.database.session.return_value.__aexit__ = AsyncMock(return_value=None)
+        self.controller = CodeActivityController(self.service, self.database)
         patcher = patch("backend.code_activity.code_activity_controller.api_response")
         self.mock_api_response = patcher.start()
         self.mock_api_response.side_effect = (
@@ -43,16 +49,19 @@ class TestCodeActivityController(unittest.IsolatedAsyncioTestCase):
         response = await self.controller.get_code_stats(body)
 
         self.service.stats.assert_awaited_once_with(
+            self.session,
             ldaps=["alice"],
             start_date="2026-11-01",
             end_date="2026-11-28",
             repos=["purrf"],
+            zone=None,
         )
         self.assertEqual(response["data"], {"alice": {"merged": 1}})
 
     async def test_repos(self):
         response = await self.controller.get_code_repos()
 
+        self.service.list_repos.assert_awaited_once_with(self.session)
         self.assertEqual(response["data"], ["purrf"])
 
     def test_routes_need_the_activity_read_permission(self):

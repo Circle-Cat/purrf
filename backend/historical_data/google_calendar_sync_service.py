@@ -2,14 +2,18 @@ import json
 import re
 import uuid
 import time
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import date, datetime, timedelta, timezone
 
+from backend.common.activity_window import day_start
 from backend.common.constants import (
+    GOOGLE_CALENDAR_LAST_PULLED_DAY_KEY,
     GOOGLE_CALENDAR_LIST_INDEX_KEY,
     GOOGLE_CALENDAR_EVENT_DETAIL_KEY,
     GOOGLE_EVENT_ATTENDANCE_KEY,
     GOOGLE_CALENDAR_USER_EVENTS_KEY,
 )
+from backend.utils.date_time_util import to_rfc3339_utc
 from backend.dto.calendar_dto import CalendarDTO, AttendanceDTO, CalendarEventDTO
 
 # Google Reports API rate limits:
@@ -21,6 +25,14 @@ BATCH_SIZE = 10
 SLEEP_BETWEEN_BATCHES = 2.5
 # Define the matching window: the join time must be within ±2 hours of the scheduled start time
 MATCH_WINDOW_SECONDS = 7200
+# Meet logs attendance when a person leaves, which can be after the range
+# ends: someone who stays past midnight on a meeting that ends at 00:00 UTC.
+# The next day's pull no longer lists that meeting, so attendance is read
+# this long past the range, still matched only to the meetings it lists.
+LEAVE_GRACE = timedelta(hours=12)
+# How long the Reports API keeps Meet audit logs; attendance older than this
+# cannot be pulled.
+REPORTS_RETENTION = timedelta(days=180)
 
 
 class GoogleCalendarSyncService:
@@ -29,7 +41,7 @@ class GoogleCalendarSyncService:
     for efficient querying, analytics, and downstream processing.
 
     This service integrates multiple Google Workspace APIs and is responsible for:
-      - Discovering and caching accessible calendars.
+      - Caching the listed shared calendars as the calendar index.
       - Fetching calendar events within a given time range.
       - Extracting Google Meet meeting codes from calendar events.
       - Retrieving Google Meet attendance (join/leave) records via Admin Reports API.
@@ -87,6 +99,8 @@ class GoogleCalendarSyncService:
         retry_utils,
         google_service,
         bot_account_email=None,
+        activity_calendar_ids=None,
+        now: Callable[[], datetime] | None = None,
     ):
         """
         Initializes the GoogleCalendarSyncService with necessary clients and logger.
@@ -103,6 +117,10 @@ class GoogleCalendarSyncService:
                 creates meetings on are counted as an employee's own calendar,
                 and every environment's analytics picks up every other
                 environment's meetings.
+            activity_calendar_ids: The shared calendars whose meetings are
+                synced, beside members' own calendars, which always are.
+                Calendars shared to the account but not listed are ignored.
+            now: Returns the current UTC time; for tests.
         """
         self.logger = logger
         self.redis_client = redis_client
@@ -111,6 +129,8 @@ class GoogleCalendarSyncService:
         self.retry_utils = retry_utils
         self.google_service = google_service
         self.bot_account_email = bot_account_email
+        self.activity_calendar_ids = list(activity_calendar_ids or [])
+        self.now = now or (lambda: datetime.now(timezone.utc))
 
     def _is_circlecat_email(self, email: str) -> bool:
         """
@@ -422,18 +442,35 @@ class GoogleCalendarSyncService:
             code_to_event_ids.setdefault(dto.meeting_code, []).append(eid)
 
         results: dict[str, list[AttendanceDTO]] = {eid: [] for eid in events.keys()}
-        meeting_codes = list(code_to_event_ids.keys())
+        requests: list[tuple] = []
+
+        def _enqueue_page(code: str, page_token: str | None = None):
+            """Enqueue a single Meet call_ended activities.list request."""
+            req = self.google_reports_client.activities().list(
+                userKey="all",
+                applicationName="meet",
+                eventName="call_ended",
+                filters=f"meeting_code=={code}",
+                startTime=time_min,
+                endTime=time_max,
+                maxResults=1000,
+                pageToken=page_token,
+            )
+            requests.append((req, code))
+
+        for code in code_to_event_ids:
+            _enqueue_page(code)
 
         def _callback(request_id, response, exception):
             """Batch callback for processing Meet audit log responses."""
+            code = request_id.split(":", 1)[0]
             if exception:
                 self.logger.warning(
                     "[GoogleCalendarSyncService] audit API error for meeting_code=%s: %s",
-                    request_id,
+                    code,
                     exception,
                 )
                 return
-            code = request_id
 
             target_ids = code_to_event_ids.get(code, [])
             if exception or not target_ids:
@@ -457,7 +494,7 @@ class GoogleCalendarSyncService:
                     if join_ts == 0:
                         continue
 
-                    ldap = email.split("@")[0]
+                    ldap = email.split("@")[0].lower()
                     join_time = datetime.fromtimestamp(join_ts, tz=timezone.utc)
                     leave_time = datetime.fromtimestamp(
                         join_ts + duration, tz=timezone.utc
@@ -484,23 +521,20 @@ class GoogleCalendarSyncService:
                             )
                         )
 
-        # Call Google Admin Reports API in batches
-        for i in range(0, len(meeting_codes), BATCH_SIZE):
-            chunk = meeting_codes[i : i + BATCH_SIZE]
+            next_token = response.get("nextPageToken")
+            if next_token:
+                _enqueue_page(code, next_token)
+
+        # Call Google Admin Reports API in batches until every page is read
+        while requests:
+            current_batch = [
+                requests.pop(0) for _ in range(min(BATCH_SIZE, len(requests)))
+            ]
             batch = self.google_reports_client.new_batch_http_request(
                 callback=_callback
             )
-            for code in chunk:
-                req = self.google_reports_client.activities().list(
-                    userKey="all",
-                    applicationName="meet",
-                    eventName="call_ended",
-                    filters=f"meeting_code=={code}",
-                    startTime=time_min,
-                    endTime=time_max,
-                    maxResults=1000,
-                )
-                batch.add(req, request_id=code)
+            for req_obj, code in current_batch:
+                batch.add(req_obj, request_id=f"{code}:{uuid.uuid4()}")
             self.retry_utils.get_retry_on_transient(batch.execute)
             time.sleep(SLEEP_BETWEEN_BATCHES)
 
@@ -508,58 +542,54 @@ class GoogleCalendarSyncService:
 
     def _cache_calendars(self) -> list[str]:
         """
-        Fetch calendar metadata from the Google Calendar API and cache it in Redis.
+        Rebuild the calendar index in Redis from the listed shared calendars.
 
-        This method:
-        - Retrieves all accessible calendars via the Calendar API.
-        - Filters out personal user calendars, system-generated calendars, and
-                calendars owned by this bot account.
-        - Caches valid calendar metadata into Redis as:
-                calendar_id -> calendar summary
-        - Inserts a static alias entry:
-                "personal" -> "Personal Calendars"
+        The index maps calendar_id -> summary, plus "personal" -> "Personal
+        Calendars", and is what Data Search offers as calendar sources. It is
+        replaced as a whole in one transaction, so a calendar taken off
+        activity_calendar_ids also leaves the index.
+
+        A listed calendar missing from the account's calendar list is logged
+        and keeps the name it already has in the index, so one failed calendar
+        list call does not drop it. A listed calendar never seen before is
+        left out until it is visible.
 
         Returns:
             list[str]:
-                A list of cached calendar IDs, excluding the synthetic "personal" entry.
+                The listed calendar IDs now in the index, excluding "personal".
         """
-        calendars = self._get_calendar_list()
-        filtered_ids = []
-        pipeline = self.redis_client.pipeline()
-        pipeline.hset(GOOGLE_CALENDAR_LIST_INDEX_KEY, "personal", "Personal Calendars")
-
-        for cal in calendars:
-            cid = cal.calendar_id
-            # Skip personal user calendars or system-generated calendars
-            if self._is_circlecat_email(cid) or cid.endswith(
-                "@group.v.calendar.google.com"
-            ):
-                continue
-            # Skip calendars this bot account owns. They are Purrf's own
-            # operational containers -- the per-scenario, per-environment
-            # calendars app-created meetings live on -- not organizational
-            # calendars. Real team calendars are created by people and shared
-            # in as reader/writer. All three environments impersonate the same
-            # account and therefore see all of these, so without this filter
-            # every environment's analytics would ingest every other
-            # environment's meetings.
-            #
-            # Nothing is lost: those meetings are also on the attendees' own
-            # calendars, which the per-person sweep covers, and events are
-            # deduplicated by event id.
-            if cal.access_role == "owner":
-                self.logger.info(
-                    "[GoogleCalendarSyncService] skipping calendar owned by this "
-                    "bot account: id=%s summary=%s",
-                    cid,
-                    cal.summary,
+        visible = {cal.calendar_id: cal.summary for cal in self._get_calendar_list()}
+        missing = [cid for cid in self.activity_calendar_ids if cid not in visible]
+        previous = {}
+        if missing:
+            self.logger.warning(
+                "[GoogleCalendarSyncService] listed calendars not visible to "
+                "this account: %s",
+                missing,
+            )
+            previous = (
+                self.retry_utils.get_retry_on_transient(
+                    self.redis_client.hgetall, GOOGLE_CALENDAR_LIST_INDEX_KEY
                 )
-                continue
-            pipeline.hset(GOOGLE_CALENDAR_LIST_INDEX_KEY, cid, cal.summary)
-            filtered_ids.append(cid)
+                or {}
+            )
 
+        names = {"personal": "Personal Calendars"}
+        calendar_ids = []
+        for cid in self.activity_calendar_ids:
+            if cid in visible:
+                names[cid] = visible[cid]
+            elif cid in previous:
+                names[cid] = previous[cid]
+            else:
+                continue
+            calendar_ids.append(cid)
+
+        pipeline = self.redis_client.pipeline()
+        pipeline.delete(GOOGLE_CALENDAR_LIST_INDEX_KEY)
+        pipeline.hset(GOOGLE_CALENDAR_LIST_INDEX_KEY, mapping=names)
         self.retry_utils.execute_pipeline(pipeline)
-        return filtered_ids
+        return calendar_ids
 
     def _cache_calendar_events(
         self, calendar_ids: list[str], time_min: str, time_max: str
@@ -649,8 +679,8 @@ class GoogleCalendarSyncService:
                 if not att.ldap:
                     continue
                 record_str = json.dumps({
-                    "join_time": att.join_time.isoformat().replace("+00:00", "Z"),
-                    "leave_time": att.leave_time.isoformat().replace("+00:00", "Z"),
+                    "join_time": to_rfc3339_utc(att.join_time),
+                    "leave_time": to_rfc3339_utc(att.leave_time),
                 })
                 pipeline.sadd(
                     GOOGLE_EVENT_ATTENDANCE_KEY.format(event_id=eid, ldap=att.ldap),
@@ -703,4 +733,36 @@ class GoogleCalendarSyncService:
 
         events_dict = self._cache_calendar_events(all_calendar_ids, time_min, time_max)
 
-        self._cache_events_attendees(events_dict, time_min, time_max)
+        self._cache_events_attendees(
+            events_dict, time_min, self._attendance_end(time_max)
+        )
+
+    def daily_range(self) -> tuple[str, str]:
+        """The daily pull's range, as (time_min, time_max) RFC3339 strings.
+
+        It runs from the day after the last daily pull up to 00:00 UTC today,
+        so a day a failed run missed is pulled by the next. It covers at least
+        yesterday, so a second run on a day pulls yesterday again, and starts
+        no earlier than the Reports API keeps attendance. Without a record of
+        a pull, it is yesterday.
+        """
+        end = day_start(self.now().date())
+        start = end - timedelta(days=1)
+        last = self.redis_client.get(GOOGLE_CALENDAR_LAST_PULLED_DAY_KEY)
+        if last:
+            after_last = day_start(date.fromisoformat(last) + timedelta(days=1))
+            start = max(min(start, after_last), end - REPORTS_RETENTION)
+        return to_rfc3339_utc(start), to_rfc3339_utc(end)
+
+    def record_daily_pull(self, time_max: str) -> None:
+        """Record that a daily pull ending at ``time_max`` (00:00 UTC) has
+        pulled every day before it."""
+        last_day = (datetime.fromisoformat(time_max) - timedelta(days=1)).date()
+        self.redis_client.set(GOOGLE_CALENDAR_LAST_PULLED_DAY_KEY, last_day.isoformat())
+
+    def _attendance_end(self, time_max: str) -> str:
+        """End of the attendance read: LEAVE_GRACE past ``time_max``, but not
+        past now, and never before ``time_max``."""
+        end = datetime.fromisoformat(time_max)
+        grace_end = min(end + LEAVE_GRACE, self.now())
+        return to_rfc3339_utc(max(end, grace_end))

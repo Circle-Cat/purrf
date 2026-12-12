@@ -11,11 +11,12 @@ from backend.common.api_endpoints import (
     MICROSOFT_LDAPS_ENDPOINT,
     MICROSOFT_CHAT_COUNT_ENDPOINT,
     MICROSOFT_CHAT_TOPICS_ENDPOINT,
-    JIRA_PROJECTS_ENDPOINT,
-    JIRA_BRIEF_ENDPOINT,
-    JIRA_DETAIL_BATCH_ENDPOINT,
+    TASK_PROJECTS_ENDPOINT,
+    TASK_BRIEF_ENDPOINT,
+    TASK_DETAIL_BATCH_ENDPOINT,
     GOOGLE_CALENDAR_LIST_ENDPOINT,
     GOOGLE_CALENDAR_EVENTS_ENDPOINT,
+    GOOGLE_CALENDAR_HOURS_ENDPOINT,
     GOOGLE_CHAT_COUNT_ENDPOINT,
     GOOGLE_CHAT_SPACES_ENDPOINT,
     SUMMARY_ENDPOINT,
@@ -28,9 +29,6 @@ from backend.internal_activity_service.internal_activity_controller import (
     InternalActivityController,
 )
 from backend.dto.internal_activity_summary_response_dto import ActivitySummaryDto
-from backend.internal_activity_service.activity_query_cache import (
-    ActivityQueryCache,
-)
 from backend.internal_activity_service.ldap_service import LdapService
 from backend.internal_activity_service.summary_service import SummaryService
 
@@ -42,7 +40,8 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         self.ldap_service = MagicMock()
         self.microsoft_chat_analytics_service = MagicMock()
         self.microsoft_meeting_chat_topic_cache_service = AsyncMock()
-        self.jira_analytics_service = MagicMock()
+        self.task_analytics_service = MagicMock()
+        self.task_analytics_service.get_issues_summary = AsyncMock(return_value={})
         self.google_calendar_analytics_service = MagicMock()
         self.google_chat_analytics_service = MagicMock()
         self.date_time_util = MagicMock()
@@ -65,7 +64,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             ldap_service=self.ldap_service,
             microsoft_chat_analytics_service=self.microsoft_chat_analytics_service,
             microsoft_meeting_chat_topic_cache_service=self.microsoft_meeting_chat_topic_cache_service,
-            jira_analytics_service=self.jira_analytics_service,
+            task_analytics_service=self.task_analytics_service,
             google_calendar_analytics_service=self.google_calendar_analytics_service,
             google_chat_analytics_service=self.google_chat_analytics_service,
             date_time_util=self.date_time_util,
@@ -137,6 +136,9 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
     def test_count_microsoft_chat_messages(self):
         """Test MICROSOFT_CHAT_COUNT_ENDPOINT (POST)."""
         self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
+        self.microsoft_chat_analytics_service.count_microsoft_chat_messages_in_date_range = AsyncMock(
+            return_value={"result": {}}
+        )
         payload = {"ldaps": ["a"], "startDate": "2023-01-01"}
         response = self.client.post(
             MICROSOFT_CHAT_COUNT_ENDPOINT,
@@ -145,7 +147,13 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.microsoft_chat_analytics_service.count_microsoft_chat_messages_in_date_range.assert_called_once()
+        self.microsoft_chat_analytics_service.count_microsoft_chat_messages_in_date_range.assert_awaited_once_with(
+            self.mock_session,
+            ldap_list=["a"],
+            start_date="2023-01-01",
+            end_date=None,
+            zone=None,
+        )
 
     def test_all_microsoft_chat_topics(self):
         """Test MICROSOFT_CHAT_TOPICS_ENDPOINT (GET)."""
@@ -156,41 +164,79 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.microsoft_meeting_chat_topic_cache_service.get_microsoft_chat_topics.assert_called_once()
 
-    # Jira API tests
+    # Task API tests
 
-    def test_get_all_jira_projects_api(self):
-        """Test JIRA_PROJECTS_ENDPOINT (GET)."""
+    def test_get_task_projects_api(self):
+        """Test TASK_PROJECTS_ENDPOINT (GET): Jira and Linear projects."""
         self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
-        response = self.client.get(JIRA_PROJECTS_ENDPOINT, headers=self.headers)
+        self.task_analytics_service.get_task_projects.return_value = {"1": "P"}
+        response = self.client.get(TASK_PROJECTS_ENDPOINT, headers=self.headers)
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.jira_analytics_service.get_all_jira_projects.assert_called_once()
+        self.assertEqual(response.json()["data"], {"1": "P"})
+        self.task_analytics_service.get_task_projects.assert_called_once()
 
-    def test_get_jira_brief(self):
-        """Test JIRA_BRIEF_ENDPOINT (POST)."""
+    def test_get_task_brief(self):
+        """Test TASK_BRIEF_ENDPOINT (POST)."""
         self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
         payload = {"statusList": ["done"], "startDate": "2023-01-01"}
         response = self.client.post(
-            JIRA_BRIEF_ENDPOINT,
+            TASK_BRIEF_ENDPOINT,
             json=payload,
             headers=self.headers,
         )
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.jira_analytics_service.get_issues_summary.assert_called_once()
+        self.task_analytics_service.get_issues_summary.assert_awaited_once()
+        self.assertIs(
+            self.task_analytics_service.get_issues_summary.await_args.args[0],
+            self.mock_session,
+        )
 
-    def test_get_issue_detail_batch(self):
-        """Test JIRA_DETAIL_BATCH_ENDPOINT (POST)."""
+    def test_get_task_brief_passes_the_time_zone(self):
+        self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
+        payload = {
+            "statusList": ["done"],
+            "startDate": "2023-01-01",
+            "timeZone": "Asia/Shanghai",
+        }
+        response = self.client.post(
+            TASK_BRIEF_ENDPOINT,
+            json=payload,
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(
+            self.task_analytics_service.get_issues_summary.await_args.kwargs["zone"],
+            "Asia/Shanghai",
+        )
+
+    def test_get_task_detail_batch(self):
+        """Test TASK_DETAIL_BATCH_ENDPOINT (POST)."""
         self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
         payload = {"issueIds": ["ISSUE-1"]}
         response = self.client.post(
-            JIRA_DETAIL_BATCH_ENDPOINT,
+            TASK_DETAIL_BATCH_ENDPOINT,
             json=payload,
             headers=self.headers,
         )
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.jira_analytics_service.process_get_issue_detail_batch.assert_called_once()
+        self.task_analytics_service.process_get_issue_detail_batch.assert_called_once()
+
+    def test_old_jira_paths_are_gone(self):
+        """The task reads are no longer served at their /jira paths."""
+        self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
+
+        self.assertEqual(
+            self.client.get("/jira/projects", headers=self.headers).status_code,
+            HTTPStatus.NOT_FOUND,
+        )
+        for path in ("/jira/brief", "/jira/detail/batch"):
+            with self.subTest(path=path):
+                response = self.client.post(path, json={}, headers=self.headers)
+                self.assertEqual(response.status_code, HTTPStatus.NOT_FOUND)
 
     # Google Calendar API tests
 
@@ -218,7 +264,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.google_calendar_analytics_service.get_all_events_from_calendars.assert_called_once()
+        self.google_calendar_analytics_service.list_window_events.assert_called_once()
 
     def test_get_all_events_api_without_ldaps(self):
         """Test GOOGLE_CALENDAR_EVENTS_ENDPOINT (POST) without ldaps."""
@@ -237,18 +283,73 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.google_calendar_analytics_service.get_all_events_from_calendars.assert_called_once_with(
+        self.google_calendar_analytics_service.list_window_events.assert_called_once_with(
             ["cal1"],
             [],
             None,
             None,
         )
 
+    def test_get_meeting_hours_api(self):
+        self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
+        start, end = object(), object()
+        self.date_time_util.get_start_end_timestamps.return_value = (start, end)
+        hours = {
+            "start_date": "2026-08-03T00:00:00+00:00",
+            "end_date": "2026-12-10T23:59:59+00:00",
+            "result": {"user1": {"cal1": 1.5}},
+        }
+        self.google_calendar_analytics_service.meeting_hours_by_calendar = AsyncMock(
+            return_value=hours
+        )
+
+        response = self.client.post(
+            GOOGLE_CALENDAR_HOURS_ENDPOINT,
+            json={
+                "calendarIds": ["cal1"],
+                "ldaps": ["user1"],
+                "startDate": "2026-08-05",
+                "endDate": "2026-12-10",
+            },
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(response.json()["data"], hours)
+        self.google_calendar_analytics_service.meeting_hours_by_calendar.assert_awaited_once_with(
+            self.mock_session, ["cal1"], ["user1"], start, end
+        )
+
+    def test_get_meeting_hours_api_needs_calendars(self):
+        self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
+
+        response = self.client.post(
+            GOOGLE_CALENDAR_HOURS_ENDPOINT,
+            json={"calendarIds": [], "startDate": "2026-08-05"},
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.BAD_REQUEST)
+
+    def test_get_meeting_hours_api_needs_the_read_permission(self):
+        self._set_auth([])
+
+        response = self.client.post(
+            GOOGLE_CALENDAR_HOURS_ENDPOINT,
+            json={"calendarIds": ["cal1"]},
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN)
+
     # Google Chat API tests
 
     def test_get_google_chat_messages_count(self):
         """Test GOOGLE_CHAT_COUNT_ENDPOINT (POST)."""
         self._set_auth([Permission.INTERNAL_ACTIVITY_READ])
+        self.google_chat_analytics_service.count_messages = AsyncMock(
+            return_value={"result": {}}
+        )
         payload = {"spaceIds": ["s1"]}
         response = self.client.post(
             GOOGLE_CHAT_COUNT_ENDPOINT,
@@ -257,7 +358,14 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.google_chat_analytics_service.count_messages.assert_called_once()
+        self.google_chat_analytics_service.count_messages.assert_awaited_once_with(
+            self.mock_session,
+            space_ids=["s1"],
+            sender_ldaps=None,
+            start_date=None,
+            end_date=None,
+            zone=None,
+        )
 
     def test_get_chat_spaces_route(self):
         """Test GOOGLE_CHAT_SPACES_ENDPOINT (GET)."""
@@ -290,6 +398,9 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.summary_service.get_summary.assert_awaited_once()
+        self.assertIs(
+            self.summary_service.get_summary.await_args.args[0], self.mock_session
+        )
 
     def test_get_summary_refuses_an_empty_group_list(self):
         """No group means no members to sum; it used to reach the LDAP lookup
@@ -317,7 +428,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             meeting_hours=0,
             cl_merged=0,
             loc_merged=0,
-            jira_issue_done=0,
+            task_done=3,
             code_week_start="2024-12-30",
             code_week_end="2026-02-01",
         )
@@ -334,9 +445,30 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         data = response.json()["data"]
         self.assertEqual(data["codeWeekStart"], "2024-12-30")
         self.assertEqual(data["codeWeekEnd"], "2026-02-01")
+        self.assertEqual(data["taskDone"], 3)
+        self.assertNotIn("jiraIssueDone", data)
         self.summary_service.get_my_summary.assert_awaited_once()
         self.assertIs(
             self.summary_service.get_my_summary.await_args.args[0], self.mock_session
+        )
+
+    def test_get_my_summary_passes_the_time_zone(self):
+        self._set_auth([Permission.DASHBOARD_ACTIVITY_SUMMARY_READ])
+        self.launchdarkly_service.is_view_personal_summary_enabled.return_value = True
+        self.summary_service.get_my_summary = AsyncMock(
+            return_value=ActivitySummaryDto(ldap="test")
+        )
+
+        response = self.client.post(
+            f"{MY_SUMMARY_ENDPOINT}?sub=test&primary_email=test@u.circlecat.org",
+            json={"startDate": "2025-01-01", "timeZone": "Asia/Shanghai"},
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(
+            self.summary_service.get_my_summary.await_args.kwargs["zone"],
+            "Asia/Shanghai",
         )
 
     def test_get_my_summary_when_ld_flag_disabled(self):
@@ -365,10 +497,10 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         """Verify that non-admin users are forbidden from accessing admin endpoints."""
         self._set_auth([])
 
-        response = self.client.get(JIRA_PROJECTS_ENDPOINT, headers=self.headers)
+        response = self.client.get(TASK_PROJECTS_ENDPOINT, headers=self.headers)
 
         self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN)
-        self.jira_analytics_service.get_all_jira_projects.assert_not_called()
+        self.task_analytics_service.get_task_projects.assert_not_called()
 
     def _client_with_exception_handlers(self):
         register_exception_handlers(self.app)
@@ -406,7 +538,6 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             datetime(2025, 10, 21, tzinfo=timezone.utc),
             datetime(2025, 10, 28, tzinfo=timezone.utc),
         )
-        cache = ActivityQueryCache(logger=MagicMock())
         ldap_service = LdapService(
             logger=MagicMock(), redis_client=redis_client, retry_utils=retry_utils
         )
@@ -415,17 +546,15 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             microsoft_chat_analytics_service=MagicMock(),
             google_calendar_analytics_service=MagicMock(),
             google_chat_analytics_service=MagicMock(),
-            jira_analytics_service=MagicMock(),
+            task_analytics_service=MagicMock(),
             code_activity_service=MagicMock(totals_by_ldap=AsyncMock(return_value={})),
             date_time_util=date_time_util,
             user_emails_repository=MagicMock(),
-            activity_query_cache=cache,
         )
-        return cache
 
-    def test_failed_ldap_read_answers_503_and_caches_nothing(self):
+    def test_failed_ldap_read_answers_503(self):
         # An empty reply is what a retried pipeline gives back after a Redis
-        # error; before, it read as "nobody" and the empty result was cached.
+        # error; it must not read as "nobody".
         self._set_auth([
             Permission.INTERNAL_ACTIVITY_READ,
             Permission.DASHBOARD_ACTIVITY_SUMMARY_READ,
@@ -439,7 +568,7 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
         for name, (url, body) in requests.items():
             for reply in ([], [Exception("connection reset")]):
                 with self.subTest(request=name, reply=reply):
-                    cache = self._wire_real_ldap_read_failing_with(reply)
+                    self._wire_real_ldap_read_failing_with(reply)
                     client = self._client_with_exception_handlers()
 
                     response = client.post(url, json=body, headers=self.headers)
@@ -447,7 +576,6 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
                     self.assertEqual(
                         response.status_code, HTTPStatus.SERVICE_UNAVAILABLE
                     )
-                    self.assertEqual(len(cache), 0)
 
 
 if __name__ == "__main__":

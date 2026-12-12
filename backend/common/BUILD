@@ -13,6 +13,19 @@ py_library(
 )
 
 py_library(
+    name = "gerrit_collection",
+    srcs = ["gerrit_collection.py"],
+    deps = [
+        ":environment_constants",
+    ],
+)
+
+py_library(
+    name = "activity_window",
+    srcs = ["activity_window.py"],
+)
+
+py_library(
     name = "exceptions",
     srcs = ["exceptions.py"],
 )
@@ -148,6 +161,17 @@ py_library(
     deps = [
         ":environment_constants",
         "@pypi//pyjwt",
+        "@pypi//requests",
+    ],
+)
+
+py_library(
+    name = "linear_client",
+    srcs = [
+        "linear_client.py",
+    ],
+    deps = [
+        ":environment_constants",
         "@pypi//requests",
     ],
 )

@@ -110,8 +110,12 @@ const PersonalDashboard = () => {
     PERMISSIONS.DASHBOARD_ACTIVITY_SUMMARY_READ,
   );
 
-  const { summary, isPersonalSummaryLoading, fetchPersonalSummary } =
-    useWorkActivityData({ enabled: canViewActivitySummary });
+  const {
+    summary,
+    isPersonalSummaryLoading,
+    loadError: summaryLoadError,
+    fetchPersonalSummary,
+  } = useWorkActivityData({ enabled: canViewActivitySummary });
 
   const { isEnabled: isLeaveEnabled } = useLeaveEnabled();
   // Whether the feature applies to the viewer at all.
@@ -218,6 +222,7 @@ const PersonalDashboard = () => {
         <WorkActivityDataCard
           initialData={summary}
           isLoading={isPersonalSummaryLoading}
+          loadError={summaryLoadError}
           onSearch={({ startDate, endDate }) =>
             fetchPersonalSummary(startDate, endDate)
           }

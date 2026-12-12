@@ -10,7 +10,6 @@ py_test(
         "//backend/common:fast_api_error_handler",
         "//backend/common:identity_type",
         "//backend/common:permissions",
-        "//backend/internal_activity_service:activity_query_cache",
         "//backend/internal_activity_service:internal_activity_controller",
         "//backend/internal_activity_service:ldap_service",
         "//backend/internal_activity_service:summary_service",
@@ -45,6 +44,7 @@ py_test(
         "//backend/common:exceptions",
         "//backend/internal_activity_service:activity_query_cache",
         "//backend/internal_activity_service:google_calendar_analytics_service",
+        "//backend/repository:repositories",
     ],
 )
 
@@ -68,12 +68,14 @@ py_test(
 )
 
 py_test(
-    name = "jira_analytics_service_test",
-    srcs = ["jira_analytics_service_test.py"],
+    name = "task_analytics_service_test",
+    srcs = ["task_analytics_service_test.py"],
     deps = [
         "//backend/common:exceptions",
+        "//backend/common:linear_client",
         "//backend/internal_activity_service:activity_query_cache",
-        "//backend/internal_activity_service:jira_analytics_service",
+        "//backend/internal_activity_service:task_analytics_service",
+        "//backend/repository:repositories",
     ],
 )
 
@@ -82,7 +84,6 @@ py_test(
     srcs = ["summary_service_test.py"],
     deps = [
         "//backend/dto",
-        "//backend/internal_activity_service:activity_query_cache",
         "//backend/internal_activity_service:summary_service",
         "//backend/repository:repositories",
     ],

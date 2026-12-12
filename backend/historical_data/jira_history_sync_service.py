@@ -1,12 +1,23 @@
+import math
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
+
 from backend.common.constants import (
-    JiraIssueStatus,
+    TaskStatus,
     JIRA_STATUS_ID_MAP,
     JIRA_EXCLUDED_STATUS_ID,
     JIRA_ISSUE_DETAILS_KEY,
+    JIRA_LAST_UPDATE_KEY,
     JIRA_LDAP_PROJECT_STATUS_INDEX_KEY,
     JIRA_PROJECTS_KEY,
     JIRA_STORY_POINT_FIELD,
 )
+
+# A scheduled update reads back this far past where the last one began, so an
+# issue updated while that one ran, or a run starting late, is still read.
+UPDATE_OVERLAP = timedelta(hours=2)
+# What a scheduled update reads with no record of a previous one.
+FIRST_UPDATE_HOURS = 24
 
 
 class JiraHistorySyncService:
@@ -18,6 +29,7 @@ class JiraHistorySyncService:
         jira_search_service,
         date_time_util,
         retry_utils,
+        now: Callable[[], datetime] | None = None,
     ):
         """
         Initialize JiraHistorySyncService.
@@ -30,6 +42,7 @@ class JiraHistorySyncService:
             jira_search_service: JiraSearchService instance
             date_time_util: A DateTimeUtil for date and time operations.
             retry_utils: A RetryUtils for handling retries on transient errors.
+            now: Returns the current UTC time; for tests.
         """
         if logger is None:
             raise ValueError("logger must not be None")
@@ -50,10 +63,28 @@ class JiraHistorySyncService:
         self.jira_search_service = jira_search_service
         self.date_time_util = date_time_util
         self.retry_utils = retry_utils
+        self.now = now or (lambda: datetime.now(timezone.utc))
+
+    def hours_to_update(self) -> int:
+        """Hours a scheduled update reads back: since the last scheduled update
+        began plus UPDATE_OVERLAP, rounded up, so a run that failed or started
+        late leaves nothing unread; FIRST_UPDATE_HOURS with no record."""
+        last = self.redis_client.get(JIRA_LAST_UPDATE_KEY)
+        if not last:
+            return FIRST_UPDATE_HOURS
+        since = self.now() - datetime.fromisoformat(last) + UPDATE_OVERLAP
+        return max(1, math.ceil(since / timedelta(hours=1)))
+
+    def record_update(self, started: datetime) -> None:
+        """Record that a scheduled update beginning at ``started`` succeeded."""
+        self.redis_client.set(JIRA_LAST_UPDATE_KEY, started.isoformat())
 
     def sync_jira_projects_id_and_name_mapping(self) -> int:
         """
         Fetch all Jira projects and store them in Redis as ID-to-name mapping.
+
+        A project no longer in Jira stays listed, so its issues are still
+        counted and can still be chosen; one renamed takes its new name.
 
         Returns:
             int: Total number of projects processed
@@ -66,9 +97,6 @@ class JiraHistorySyncService:
             return 0
 
         self.logger.info("Fetched %d Jira projects", len(project_dict))
-
-        self.redis_client.delete(JIRA_PROJECTS_KEY)
-        self.logger.info("Cleared existing project data in Redis")
 
         self.redis_client.hset(JIRA_PROJECTS_KEY, mapping=project_dict)
         self.logger.info(
@@ -83,9 +111,9 @@ class JiraHistorySyncService:
 
     def _preprocess_issue_status(
         self, status_info: dict, issue_key: str
-    ) -> JiraIssueStatus | None:
+    ) -> TaskStatus | None:
         """
-        Convert raw Jira issue status information into a standardized JiraIssueStatus enum,
+        Convert raw Jira issue status information into a TaskStatus,
         while filtering out statuses that should be ignored.
 
         Args:
@@ -93,15 +121,15 @@ class JiraHistorySyncService:
             issue_key (str): The key of the current issue, used for logging purposes.
 
         Returns:
-            JiraIssueStatus | None:
-                - Returns the corresponding standardized JiraIssueStatus enum if the status is valid.
+            TaskStatus | None:
+                - Returns the corresponding TaskStatus if the status is valid.
                 - Returns None if status_info is empty, the status is excluded, or the status is unknown.
 
         Behavior:
             1. If status_info is empty, returns None and logs a debug message.
             2. If status_id equals JIRA_EXCLUDED_STATUS_ID (obsolete status), returns None and logs a debug message.
             3. If status_id is not found in JIRA_STATUS_ID_MAP (unknown status), returns None and logs a debug message.
-            4. Otherwise, returns the standardized JiraIssueStatus.
+            4. Otherwise, returns the standardized TaskStatus.
         """
         if not status_info:
             self.logger.debug(
@@ -173,6 +201,23 @@ class JiraHistorySyncService:
                         break
         return finish_date
 
+    def _assignee(self, issue) -> dict | None:
+        """The assignee of an issue from search, or None if it has none.
+
+        Search gives no assignee when the assignee's account is deactivated,
+        so an issue without one is looked up through the issue API, which
+        still gives it. What the lookup finds is kept on the issue, so it is
+        looked up once.
+        """
+        fields = issue.raw.setdefault("fields", {})
+        if not fields.get("assignee"):
+            fields["assignee"] = (
+                self.jira_search_service.fetch_issue_by_issue_id(issue.raw.get("id"))
+                .raw.get("fields", {})
+                .get("assignee")
+            )
+        return fields["assignee"]
+
     def _queue_issues_in_redis_pipeline(self, issues: list, pipeline) -> int:
         """
         Prepare Redis commands to store a batch of Jira issues, including their details and index keys.
@@ -231,21 +276,14 @@ class JiraHistorySyncService:
                 )
                 continue
 
-            # Note: In some cases, e.g., if the user account is deactivated,
-            # the search API may return assignee=None even though it exists.
-            # We can get the correct assignee via the issue API.
-            ldap_info = fields.get(
-                "assignee"
-            ) or self.jira_search_service.fetch_issue_by_issue_id(issue_id).raw.get(
-                "fields", {}
-            ).get("assignee")
+            ldap_info = self._assignee(issue)
             if not ldap_info:
                 self.logger.warning(
                     "Skipping issue '%s': Assignee is None (possibly the account has been deactivated)",
                     issue_key,
                 )
                 continue
-            ldap = ldap_info.get("name")
+            ldap = (ldap_info.get("name") or "").lower() or None
 
             status_info = fields.get("status", {})
             standard_status = self._preprocess_issue_status(status_info, issue_key)
@@ -265,7 +303,7 @@ class JiraHistorySyncService:
                 "ldap": ldap,
             }
 
-            if JiraIssueStatus.DONE == standard_status:
+            if TaskStatus.DONE == standard_status:
                 finish_date = self._get_finish_date_for_done_status(
                     issue_key, issue_id, fields
                 )
@@ -288,7 +326,7 @@ class JiraHistorySyncService:
                 status=standard_status.value,
             )
 
-            if JiraIssueStatus.DONE == standard_status:
+            if TaskStatus.DONE == standard_status:
                 pipeline.zadd(index_key, {issue_id: finish_date})
                 self.logger.debug(
                     "Pipeline: Added ZADD for DONE issue '%s' (ID: %s) with finish_date %s to index '%s'.",
@@ -382,11 +420,10 @@ class JiraHistorySyncService:
             for i, issue in enumerate(issues_batch):
                 issue_raw_data = issue.raw
                 issue_id = issue_raw_data.get("id")
-                fields = issue_raw_data.get("fields", {})
                 new_ldap = None
-                assignee_info = fields.get("assignee", {})
+                assignee_info = self._assignee(issue)
                 if assignee_info:
-                    new_ldap = assignee_info.get("name")
+                    new_ldap = (assignee_info.get("name") or "").lower() or None
 
                 old_raw_data = old_issue_detail_raw[i]
                 if old_raw_data is None:
@@ -417,7 +454,7 @@ class JiraHistorySyncService:
                     index_key = JIRA_LDAP_PROJECT_STATUS_INDEX_KEY.format(
                         ldap=old_ldap, project_id=old_project_id, status=old_status
                     )
-                    if JiraIssueStatus.DONE.value == old_status:
+                    if TaskStatus.DONE.value == old_status:
                         updated_pipeline.zrem(index_key, issue_id)
                     else:
                         updated_pipeline.srem(index_key, issue_id)
@@ -427,7 +464,7 @@ class JiraHistorySyncService:
                     index_key = JIRA_LDAP_PROJECT_STATUS_INDEX_KEY.format(
                         ldap=old_ldap, project_id=old_project_id, status=old_status
                     )
-                    if JiraIssueStatus.DONE.value == old_status:
+                    if TaskStatus.DONE.value == old_status:
                         updated_pipeline.zrem(index_key, issue_id)
                     else:
                         updated_pipeline.srem(index_key, issue_id)

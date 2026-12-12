@@ -9,26 +9,29 @@ from backend.code_activity.github_counting import (
     count_weeks,
     open_pull_counts,
     pull_record,
-    recent_weeks,
-    week_start,
+)
+from backend.code_activity.github_events import (
+    PULL_RECORD_KEY,
+    PULL_RECORD_TTL,
+    GitHubEvents,
+)
+from backend.common.activity_window import (
+    day_start,
+    week_of,
+    window_start,
+    window_weeks,
 )
 
 GITHUB_ORG = "Circle-Cat"
 
-# Pull request records kept for recounting recent weeks. Each is stored again,
-# with a fresh expiry, every time the pull request is seen to change.
-PULL_RECORD_KEY = "github:pr:{repo}#{number}"
+# Pull request records (PULL_RECORD_KEY, kept PULL_RECORD_TTL) for recounting
+# recent weeks.
 PULL_RECORD_PATTERN = "github:pr:*"
-PULL_RECORD_TTL = timedelta(days=90)
 # Numeric GitHub id -> open, non-draft pull requests, replaced on every run.
 OPEN_PULLS_KEY = "github:open_prs"
 # When the last successful run started; the next one reads changes from there.
 LAST_SUCCESS_KEY = "github:sync:last_success"
 
-# Weeks recounted on every run. 12 weeks is 84 days, inside the records'
-# 90-day expiry: anything that happened in a recounted week happened within
-# 84 days, so its pull request changed then and was stored then.
-RECOUNT_WEEKS = 12
 # Changes are read from a day before the last successful start, so a run that
 # overlapped a change still sees it. Recounting whole weeks makes the overlap
 # harmless.
@@ -43,7 +46,9 @@ class GitHubSyncService:
     keeps a small record of each in Redis for 90 days, and recounts the last
     12 weeks from every record held, overwriting those weeks in Postgres.
     Older weeks are left as they are. The first run, with no last-success
-    time, reads every pull request ever made and counts every week.
+    time, reads every pull request ever made and counts every week. Each run
+    then rebuilds the per-account event sets (see GitHubEvents) for the same
+    12 weeks, so ranges inside them can be counted to the day.
 
     Called from a controller with the session it opened; this service commits.
     """
@@ -69,6 +74,7 @@ class GitHubSyncService:
         self.github_client = github_client
         self.redis_client = redis_client
         self.code_weekly_stats_repository = code_weekly_stats_repository
+        self.events = GitHubEvents(redis_client)
         self.now = now
 
     @property
@@ -135,13 +141,12 @@ class GitHubSyncService:
 
         self._store_records(fetched, started)
 
-        window = recent_weeks(started, RECOUNT_WEEKS)
+        today = started.astimezone(timezone.utc).date()
+        window = window_weeks(today)
         if backfill:
             records = list(fetched.values())
             weeks = window | {
-                week_start(moment)
-                for record in records
-                for moment in _event_times(record)
+                week_of(moment) for record in records for moment in _event_times(record)
             }
         else:
             records = list({**self._stored_records(), **fetched}.values())
@@ -159,6 +164,7 @@ class GitHubSyncService:
         )
         await session.commit()
 
+        event_accounts = self.events.rebuild(records, day_start(window_start(today)))
         self._replace_open_counts(open_counts)
         self.redis_client.set(LAST_SUCCESS_KEY, started.isoformat())
 
@@ -168,6 +174,7 @@ class GitHubSyncService:
             "pull_requests_read": len(fetched),
             "weeks_recounted": len(weeks),
             "rows_written": len(rows),
+            "event_accounts": event_accounts,
         }
         self.logger.info("GitHub sync finished: %s", report)
         return report

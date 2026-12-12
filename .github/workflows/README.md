@@ -114,7 +114,10 @@ workflow):
   staging tip. Must be the commit **after** its image-pin PR merged (what
   ArgoCD deployed) — the workflow refuses a point whose `values-staging.yaml`
   has no image pin.
-- `notes`: summary of what's in the release (published as a GitHub Release).
+- `notes`: a high-level summary of what the release brings, shown above the
+  list of changes. The workflow does not require it, but write one. The
+  workflow lists the changes itself: the title of every PR commit between the previous
+  `release/*` tag and this point, with promote merges and image pins left out.
 - `tag`: empty for `release/<YYYY.MM.DD>` (UTC today); pass e.g.
   `release/2026.07.16.2` for a second cut on the same day.
 

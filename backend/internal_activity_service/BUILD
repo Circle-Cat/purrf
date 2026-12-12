@@ -24,7 +24,9 @@ py_library(
     deps = [
         ":activity_query_cache",
         ":pipeline_results",
+        "//backend/common:activity_window",
         "//backend/common:constants",
+        "//backend/repository:repositories",
     ],
 )
 
@@ -45,6 +47,7 @@ py_library(
     deps = [
         ":activity_query_cache",
         ":pipeline_results",
+        "//backend/common:activity_window",
         "//backend/common:constants",
     ],
 )
@@ -68,19 +71,24 @@ py_library(
     deps = [
         ":activity_query_cache",
         ":pipeline_results",
+        "//backend/common:activity_window",
         "//backend/common:constants",
+        "//backend/repository:repositories",
     ],
 )
 
 py_library(
-    name = "jira_analytics_service",
+    name = "task_analytics_service",
     srcs = [
-        "jira_analytics_service.py",
+        "task_analytics_service.py",
     ],
     deps = [
         ":activity_query_cache",
         ":pipeline_results",
+        "//backend/common:activity_window",
         "//backend/common:constants",
+        "//backend/common:linear_client",
+        "//backend/repository:repositories",
     ],
 )
 
@@ -90,7 +98,6 @@ py_library(
         "summary_service.py",
     ],
     deps = [
-        ":activity_query_cache",
         "//backend/common:constants",
         "//backend/dto",
     ],

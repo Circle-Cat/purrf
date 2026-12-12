@@ -2,13 +2,9 @@ import { useMemo, useState, useEffect, useCallback } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CalendarReportTable } from "@/pages/DataSearch/components/CalendarReportTable";
 import { ChatReportTable } from "@/pages/DataSearch/components/ChatReportTable";
-import JiraReportTable from "@/pages/DataSearch/components/JiraReportTable";
+import TaskReportTable from "@/pages/DataSearch/components/TaskReportTable";
 import CodeReportTable from "@/pages/DataSearch/components/CodeReportTable";
-import {
-  ChatProvider,
-  DataSourceNames,
-  JiraIssueStatus,
-} from "@/constants/Groups";
+import { ChatProvider, DataSourceNames, TaskStatus } from "@/constants/Groups";
 import { formatLocalYmd } from "@/utils/dateTime";
 
 /** Lightweight inline SVG icons */
@@ -20,7 +16,7 @@ const IconChat = (props) => (
     />
   </svg>
 );
-const IconJira = (props) => (
+const IconTasks = (props) => (
   <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" {...props}>
     <path
       fill="currentColor"
@@ -127,24 +123,20 @@ const getReportTableProps = (sourceName, committedSearchParams) => {
         },
       };
     }
-    case DataSourceNames.JIRA: {
-      const jiraConfig = selectedDataSources[sourceName];
-      if (!jiraConfig?.length) return null;
+    case DataSourceNames.TASKS: {
+      const taskConfig = selectedDataSources[sourceName];
+      if (!taskConfig?.length) return null;
       const today = formatLocalYmd(new Date());
       const endDate = commonParams.endDate;
       const isPast = endDate < today;
       const statusList = isPast
-        ? [JiraIssueStatus.DONE]
-        : [
-            JiraIssueStatus.DONE,
-            JiraIssueStatus.IN_PROGRESS,
-            JiraIssueStatus.TODO,
-          ];
+        ? [TaskStatus.DONE]
+        : [TaskStatus.DONE, TaskStatus.IN_PROGRESS, TaskStatus.TODO];
       return {
-        jiraReportProps: {
+        taskReportProps: {
           searchParams: {
             ...commonParams,
-            projectIds: jiraConfig,
+            projectIds: taskConfig,
             statusList: statusList,
           },
         },
@@ -203,11 +195,11 @@ export default function DataSourceReportTabs({ committedSearchParams }) {
         sourceName: DataSourceNames.CHAT,
       },
       {
-        id: "tab-jira",
-        label: DataSourceNames.JIRA,
-        icon: <IconJira />,
-        component: JiraReportTable,
-        sourceName: DataSourceNames.JIRA,
+        id: "tab-tasks",
+        label: DataSourceNames.TASKS,
+        icon: <IconTasks />,
+        component: TaskReportTable,
+        sourceName: DataSourceNames.TASKS,
       },
       {
         id: "tab-code",

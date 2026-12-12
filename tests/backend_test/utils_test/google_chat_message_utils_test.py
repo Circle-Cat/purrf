@@ -1,7 +1,7 @@
 import json
 from unittest import TestCase, main
 from unittest.mock import Mock
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from backend.utils.google_chat_message_utils import (
     GoogleChatMessagesUtils,
@@ -121,6 +121,9 @@ class TestGoogleChatMessagesUtils(TestCase):
         self.mock_redis = Mock()
         self.mock_pipe = Mock()
         self.mock_redis.pipeline.return_value = self.mock_pipe
+        # Nothing stored for the message and no early deletion, unless a test
+        # says otherwise.
+        self.mock_redis.mget.return_value = [None, None]
 
         self.mock_retry = Mock()
         # make retry run the pipeline it receives
@@ -143,6 +146,10 @@ class TestGoogleChatMessagesUtils(TestCase):
         )
 
         self.mock_redis.pipeline.assert_called_once()
+        self.mock_redis.mget.assert_called_once_with([
+            TEST_MESSAGE_NAME,
+            f"google:chat:deleted_early:{TEST_MESSAGE_NAME}",
+        ])
         self.mock_pipe.zadd.assert_called_once_with(
             TEST_INDEX_REDIS_KEY, {REDIS_MEMBER: TEST_SCORE}
         )
@@ -250,10 +257,55 @@ class TestGoogleChatMessagesUtils(TestCase):
 
         self.mock_redis.get.assert_called_once_with(TEST_MESSAGE_NAME)
         self.mock_pipe.zrem.assert_not_called()
-        self.mock_pipe.set.assert_not_called()
+        self.mock_pipe.set.assert_called_once_with(
+            f"google:chat:deleted_early:{TEST_MESSAGE_NAME}",
+            "1",
+            ex=timedelta(days=7),
+        )
         self.mock_pipe.zadd.assert_not_called()
         self.mock_pipe.execute.assert_called_once()
         self.mock_retry.execute_pipeline.assert_called_once_with(self.mock_pipe)
+
+    def test_created_after_its_deletion_arrived_first_is_not_stored(self):
+        """bob sends a message and deletes it; the deletion is delivered
+        first and finds nothing stored, then the created event arrives."""
+        self.mock_redis.mget.return_value = [None, "1"]
+
+        self.utils.store_messages(
+            ldaps_dict=TEST_MOCK_LDAP_MAPPING,
+            batch_messages=[TEST_MOCK_CREATED_MESSAGE_PAYLOAD],
+            message_type=GoogleChatEventType.CREATED,
+        )
+
+        self.mock_pipe.zadd.assert_not_called()
+        self.mock_pipe.set.assert_not_called()
+
+    def test_created_redelivered_after_the_deletion_is_not_stored_again(self):
+        """Created and deleted were handled in order; Pub/Sub then delivers
+        the created event again."""
+        self.mock_redis.mget.return_value = [TEST_STORED_DELETED_MESSAGE, None]
+
+        self.utils.store_messages(
+            ldaps_dict=TEST_MOCK_LDAP_MAPPING,
+            batch_messages=[TEST_MOCK_CREATED_MESSAGE_PAYLOAD],
+            message_type=GoogleChatEventType.CREATED,
+        )
+
+        self.mock_pipe.zadd.assert_not_called()
+        self.mock_pipe.set.assert_not_called()
+
+    def test_created_redelivered_before_any_deletion_is_stored_again(self):
+        self.mock_redis.mget.return_value = [TEST_STORED_CREATED_MESSAGE, None]
+
+        self.utils.store_messages(
+            ldaps_dict=TEST_MOCK_LDAP_MAPPING,
+            batch_messages=[TEST_MOCK_CREATED_MESSAGE_PAYLOAD],
+            message_type=GoogleChatEventType.CREATED,
+        )
+
+        self.mock_pipe.zadd.assert_called_once_with(
+            TEST_INDEX_REDIS_KEY, {REDIS_MEMBER: TEST_SCORE}
+        )
 
     def test_store_deleted_message_already_deleted(self):
         self.mock_redis.get.return_value = (

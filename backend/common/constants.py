@@ -44,11 +44,18 @@ EXPIRATION_REMINDER_EVENT = "google.workspace.events.subscription.v1.expirationR
 # Constants for Redis keys
 CREATED_GOOGLE_CHAT_MESSAGES_INDEX_KEY = "google:chat:created:{sender_ldap}:{space_id}"
 DELETED_GOOGLE_CHAT_MESSAGES_INDEX_KEY = "google:chat:deleted:{sender_ldap}:{space_id}"
+# Marks a Google Chat message whose deletion arrived before it was stored.
+GOOGLE_CHAT_DELETED_EARLY_KEY = "google:chat:deleted_early:{name}"
+# The oldest window week the last chat weekly recount of a source wrote, as
+# YYYY-MM-DD.
+CHAT_WEEKLY_LAST_COUNTED_WEEK_KEY = "chat:weekly:{source}:last_counted_week"
 
 GOOGLE_CALENDAR_LIST_INDEX_KEY = "calendarlist"
 GOOGLE_CALENDAR_EVENT_DETAIL_KEY = "event:{event_id}"
 GOOGLE_EVENT_ATTENDANCE_KEY = "event:{event_id}:user:{ldap}:attendance"
 GOOGLE_CALENDAR_USER_EVENTS_KEY = "calendar:{calendar_id}:user:{ldap}:events"
+# The last day the daily calendar pull has pulled, as YYYY-MM-DD.
+GOOGLE_CALENDAR_LAST_PULLED_DAY_KEY = "google:calendar:sync:last_pulled_day"
 
 MICROSOFT_SUBSCRIPTION_CLIENT_STATE_SECRET_KEY = (
     "microsoft:client_state:{subscription_id}"
@@ -270,35 +277,35 @@ GERRIT_UNMERGED_CL_KEY_BY_PROJECT = "gerrit:cl:{ldap}:{project}:{cl_status}"
 GERRIT_UNMERGED_CL_KEY_GLOBAL = "gerrit:cl:{ldap}:{cl_status}"
 
 
-# Constants for Jira
-class JiraIssueStatus(str, Enum):
+# Statuses of Jira and Linear issues alike.
+class TaskStatus(str, Enum):
     TODO = "todo"
     IN_PROGRESS = "in_progress"
     DONE = "done"
 
 
-# Jira status ID mapping to standard statuses
+# Jira status ID mapping to task statuses
 JIRA_STATUS_ID_MAP: dict[str, str] = {
-    "4": JiraIssueStatus.TODO,
-    "10000": JiraIssueStatus.TODO,
-    "10301": JiraIssueStatus.TODO,
-    "10302": JiraIssueStatus.TODO,
-    "3": JiraIssueStatus.IN_PROGRESS,
-    "10303": JiraIssueStatus.IN_PROGRESS,
-    "10304": JiraIssueStatus.IN_PROGRESS,
-    "10305": JiraIssueStatus.IN_PROGRESS,
-    "10307": JiraIssueStatus.IN_PROGRESS,
-    "10309": JiraIssueStatus.IN_PROGRESS,
-    "10500": JiraIssueStatus.IN_PROGRESS,
-    "5": JiraIssueStatus.IN_PROGRESS,
-    "10200": JiraIssueStatus.IN_PROGRESS,
-    "6": JiraIssueStatus.DONE,
-    "10001": JiraIssueStatus.DONE,
-    "10201": JiraIssueStatus.DONE,
-    "10306": JiraIssueStatus.DONE,
+    "4": TaskStatus.TODO,
+    "10000": TaskStatus.TODO,
+    "10301": TaskStatus.TODO,
+    "10302": TaskStatus.TODO,
+    "3": TaskStatus.IN_PROGRESS,
+    "10303": TaskStatus.IN_PROGRESS,
+    "10304": TaskStatus.IN_PROGRESS,
+    "10305": TaskStatus.IN_PROGRESS,
+    "10307": TaskStatus.IN_PROGRESS,
+    "10309": TaskStatus.IN_PROGRESS,
+    "10500": TaskStatus.IN_PROGRESS,
+    "5": TaskStatus.IN_PROGRESS,
+    "10200": TaskStatus.IN_PROGRESS,
+    "6": TaskStatus.DONE,
+    "10001": TaskStatus.DONE,
+    "10201": TaskStatus.DONE,
+    "10306": TaskStatus.DONE,
 }
 
-ALL_JIRA_STATUSES: list[str] = [status.value for status in JiraIssueStatus]
+ALL_TASK_STATUSES: list[str] = [status.value for status in TaskStatus]
 
 # Excluded status ID (obsolete)
 JIRA_EXCLUDED_STATUS_ID = "10100"
@@ -308,6 +315,12 @@ JIRA_ISSUE_DETAILS_KEY = "jira:issue:{issue_id}"
 JIRA_LDAP_PROJECT_STATUS_INDEX_KEY = (
     "jira:ldap:{ldap}:project:{project_id}:status:{status}"
 )
+# When the last scheduled incremental update began, ISO 8601 UTC.
+JIRA_LAST_UPDATE_KEY = "jira:sync:last_update"
+
+# Where people open a Jira issue. The backend reaches Jira at JIRA_SERVER, a
+# tailnet address browsers cannot use.
+JIRA_BROWSE_URL = "https://jira.circlecat.org/browse/{issue_key}"
 
 # Jira API configuration
 JIRA_MAX_RESULTS_DEFAULT = 1000
