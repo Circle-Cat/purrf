@@ -6,6 +6,7 @@ import {
   formatDateTimeRangeWithZone,
   formatLocalYmd,
   todayInTz,
+  todayYmdInTz,
   nowInTz,
   localToUtcIso,
   getDaysSince,
@@ -212,6 +213,30 @@ describe("todayInTz", () => {
     vi.setSystemTime(new Date("2024-01-15T02:00:00Z")); // 9pm Jan 14 in New York (EST)
     const result = todayInTz("America/New_York");
     expect(result.getDate()).toBe(14);
+  });
+});
+
+describe("todayYmdInTz", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("gives the day in the zone, not the machine's", () => {
+    // Jan 1 04:00 in Shanghai, still Dec 31 12:00 in Los Angeles.
+    vi.setSystemTime(new Date("2026-12-31T20:00:00Z"));
+    expect(todayYmdInTz("Asia/Shanghai")).toBe("2027-01-01");
+    expect(todayYmdInTz("America/Los_Angeles")).toBe("2026-12-31");
+  });
+
+  it("pads the month and day", () => {
+    // Mar 5 01:00 in Shanghai, Mar 4 09:00 in Los Angeles.
+    vi.setSystemTime(new Date("2026-03-04T17:00:00Z"));
+    expect(todayYmdInTz("Asia/Shanghai")).toBe("2026-03-05");
+    expect(todayYmdInTz("America/Los_Angeles")).toBe("2026-03-04");
   });
 });
 

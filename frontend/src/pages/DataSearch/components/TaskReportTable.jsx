@@ -1,8 +1,7 @@
 import { useState, useEffect } from "react";
 import { getTaskDetails, getTaskBrief } from "@/api/dataSearchApi";
 import { TaskStatus } from "@/constants/Groups";
-import { useViewerTimezone } from "@/hooks/useViewerTimezone";
-import { codeWeeksRange, tasksReportNote } from "@/utils/codeWeeks";
+import { coveredRange, tasksReportNote } from "@/utils/codeWeeks";
 
 /** Status indicator dot color, keyed by display status name. */
 const STATUS_DOT_CLASS = {
@@ -314,7 +313,6 @@ const UserTable = ({ user }) => (
 const TaskReportTable = ({ taskReportProps }) => {
   const [taskSummaryData, setTaskSummaryData] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
-  const viewerTimezone = useViewerTimezone();
 
   useEffect(() => {
     if (!taskReportProps.searchParams) {
@@ -359,12 +357,12 @@ const TaskReportTable = ({ taskReportProps }) => {
   const { time_range: covered } = taskSummaryData;
   const doneWeeks =
     covered?.whole_weeks &&
-    codeWeeksRange({
+    coveredRange({
       startDate: taskReportProps.searchParams.startDate,
       endDate: taskReportProps.searchParams.endDate,
-      weekStart: covered.start_dt?.slice(0, 10),
-      weekEnd: covered.end_dt?.slice(0, 10),
-      tz: viewerTimezone,
+      from: covered.start_dt,
+      until: covered.end_dt,
+      tz: taskReportProps.searchParams.timeZone,
     });
 
   const formattedData = formatTaskBriefsData(

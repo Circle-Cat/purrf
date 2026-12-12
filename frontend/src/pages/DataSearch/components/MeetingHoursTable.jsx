@@ -4,8 +4,7 @@ import {
   getGoogleCalendars,
 } from "@/api/dataSearchApi";
 import Table from "@/components/common/Table";
-import { codeWeeksRange, meetingHoursNote } from "@/utils/codeWeeks";
-import { useViewerTimezone } from "@/hooks/useViewerTimezone";
+import { coveredRange, meetingHoursNote } from "@/utils/codeWeeks";
 
 const columns = [
   { header: "LDAP", accessor: "ldap", sortable: true },
@@ -32,7 +31,6 @@ export const MeetingHoursTable = ({ searchParams }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [sortConfig, setSortConfig] = useState({ key: null, direction: "asc" });
-  const viewerTimezone = useViewerTimezone();
 
   useEffect(() => {
     // False once a newer search replaces this one, whose answer then arrives
@@ -46,6 +44,7 @@ export const MeetingHoursTable = ({ searchParams }) => {
           getGoogleCalendarHours({
             startDate: searchParams.startDate,
             endDate: searchParams.endDate,
+            timeZone: searchParams.timeZone,
             calendarIds: searchParams.calendarIds,
             ldaps: searchParams.ldaps,
           }),
@@ -66,8 +65,8 @@ export const MeetingHoursTable = ({ searchParams }) => {
           ),
         );
         setCovered({
-          start: hours?.start_date?.slice(0, 10),
-          end: hours?.end_date?.slice(0, 10),
+          start: hours?.start_date,
+          end: hours?.end_date,
         });
       } catch (err) {
         if (!alive) return;
@@ -111,12 +110,12 @@ export const MeetingHoursTable = ({ searchParams }) => {
 
   const range =
     covered &&
-    codeWeeksRange({
+    coveredRange({
       startDate: searchParams.startDate,
       endDate: searchParams.endDate,
-      weekStart: covered.start,
-      weekEnd: covered.end,
-      tz: viewerTimezone,
+      from: covered.start,
+      until: covered.end,
+      tz: searchParams.timeZone,
     });
 
   return (

@@ -220,9 +220,9 @@ class DateTimeUtil:
         - Error if the start date is later than today.
 
         Days, today among them, are the zone's: the start is 00:00 on the
-        first day there and the end the last moment of the last day there.
-        The end is also cut at the end of today in UTC, after which nothing
-        has been recorded yet.
+        first day there and the end the last moment of the last day there,
+        even when that is still to come, so that the end says which days
+        were asked for.
 
         Args:
             start_date_str: Start date string in "YYYY-MM-DD" format or None.
@@ -261,7 +261,7 @@ class DateTimeUtil:
             start = today + relativedelta(months=-1)
 
         last_moment = end.replace(hour=23, minute=59, second=59, microsecond=999999)
-        return start, min(last_moment, self._end_of_day(now)).astimezone(tz)
+        return start, last_moment
 
     def _zone(self, zone: str | None) -> tzinfo:
         """The time zone named, UTC for None."""

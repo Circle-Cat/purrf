@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { getCodeStats } from "@/api/dataSearchApi";
 import Table from "@/components/common/Table";
-import { codeReportNote, codeWeeksRange } from "@/utils/codeWeeks";
-import { useViewerTimezone } from "@/hooks/useViewerTimezone";
+import { codeReportNote, coveredRange } from "@/utils/codeWeeks";
 
 // Every count is Gerrit changes and GitHub pull requests added together.
 const INCLUDES_GERRIT = "Includes Gerrit CLs";
@@ -75,14 +74,12 @@ const toRows = (dict = {}) =>
  */
 export default function CodeReportTable({ codeReportProps }) {
   const sp = codeReportProps?.searchParams ?? {};
-  const { ldaps = [], startDate, endDate, repos } = sp;
+  const { ldaps = [], startDate, endDate, repos, timeZone } = sp;
 
   const [rows, setRows] = useState([]);
-  // The days the counts cover, as the backend gave them.
+  // The first and last moment the counts cover, as the backend gave them.
   const [codeWeekInfo, setCodeWeekInfo] = useState(null);
-  const viewerTimezone = useViewerTimezone();
-  const codeWeeks =
-    codeWeekInfo && codeWeeksRange({ ...codeWeekInfo, tz: viewerTimezone });
+  const codeWeeks = codeWeekInfo && coveredRange(codeWeekInfo);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [sort, setSort] = useState({ key: null, direction: "asc" });
@@ -107,7 +104,13 @@ export default function CodeReportTable({ codeReportProps }) {
       setLoading(true);
       setError(null);
       try {
-        const resp = await getCodeStats({ ldaps, startDate, endDate, repos });
+        const resp = await getCodeStats({
+          ldaps,
+          startDate,
+          endDate,
+          repos,
+          timeZone,
+        });
         if (!alive) return;
         setRows(toRows(resp?.data));
         // Every row carries the same weeks.
@@ -115,8 +118,9 @@ export default function CodeReportTable({ codeReportProps }) {
         setCodeWeekInfo({
           startDate,
           endDate,
-          weekStart: first?.code_week_start,
-          weekEnd: first?.code_week_end,
+          from: first?.code_covered_start,
+          until: first?.code_covered_end,
+          tz: timeZone,
         });
       } catch (e) {
         if (!alive) return;
@@ -133,7 +137,7 @@ export default function CodeReportTable({ codeReportProps }) {
     return () => {
       alive = false;
     };
-  }, [startDate, endDate, repos, ldaps]);
+  }, [startDate, endDate, repos, ldaps, timeZone]);
 
   const handleSort = useCallback((key) => {
     setSort((prev) => ({

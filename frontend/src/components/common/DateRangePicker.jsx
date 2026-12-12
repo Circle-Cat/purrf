@@ -13,12 +13,14 @@ import { formatLocalYmd } from "@/utils/dateTime";
  * @param {string} defaultEndDate - Optional. Initial end date in "yyyy-MM-dd" format. Default is "".
  * @param {function} onChange - Optional. Callback triggered when start or end date changes.
  *        Receives an object: { startDate: string, endDate: string }.
+ * @param {string} today - Optional. The last date that can be picked, "yyyy-MM-dd".
+ *        Default is the browser's today; pass today in another zone to cap it there.
  *
  * Features:
  * - If the user changes the start date to be after the current end date,
  *   the end date is automatically updated to match the new start date.
  * - Changing the end date does not reduce the start date.
- * - Maximum selectable date is today.
+ * - Maximum selectable date is today (the `today` prop when given).
  * - Supports dynamically updating default values from parent components.
  */
 
@@ -26,8 +28,8 @@ export default function DateRangePicker({
   defaultStartDate = "",
   defaultEndDate = "",
   onChange,
+  today = formatLocalYmd(new Date()),
 }) {
-  const today = formatLocalYmd(new Date());
   const [startDate, setStartDate] = useState(defaultStartDate || "");
   const [endDate, setEndDate] = useState(defaultEndDate || "");
 

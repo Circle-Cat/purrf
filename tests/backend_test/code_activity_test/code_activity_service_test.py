@@ -88,6 +88,8 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
                     "reviewed": 5,
                     "closed": 1,
                     "under_review": 2,
+                    "code_covered_start": "2026-11-02T00:00:00+00:00",
+                    "code_covered_end": "2026-11-29T23:59:59.999999+00:00",
                     "code_week_start": "2026-11-02",
                     "code_week_end": "2026-11-29",
                 },
@@ -97,6 +99,8 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
                     "reviewed": 0,
                     "closed": 0,
                     "under_review": 0,
+                    "code_covered_start": "2026-11-02T00:00:00+00:00",
+                    "code_covered_end": "2026-11-29T23:59:59.999999+00:00",
                     "code_week_start": "2026-11-02",
                     "code_week_end": "2026-11-29",
                 },
@@ -106,6 +110,8 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
                     "reviewed": 0,
                     "closed": 0,
                     "under_review": 0,
+                    "code_covered_start": "2026-11-02T00:00:00+00:00",
+                    "code_covered_end": "2026-11-29T23:59:59.999999+00:00",
                     "code_week_start": "2026-11-02",
                     "code_week_end": "2026-11-29",
                 },
@@ -156,24 +162,30 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(stats["alice"]["under_review"], 2)
 
-    def test_covered_days_run_from_the_first_monday_to_the_last_sunday(self):
+    def test_covered_runs_from_the_first_monday_to_the_last_sunday(self):
         # Wednesday 4 Nov to Saturday 28 Nov.
         self.assertEqual(
-            self.service.covered_days("2026-11-04", "2026-11-28"),
-            (date(2026, 11, 2), date(2026, 11, 29)),
+            self.service.covered("2026-11-04", "2026-11-28"),
+            (
+                datetime(2026, 11, 2, tzinfo=UTC),
+                datetime(2026, 11, 29, 23, 59, 59, 999999, tzinfo=UTC),
+            ),
         )
         self.date_time_util.get_start_end_timestamps.assert_called_once_with(
             "2026-11-04", "2026-11-28", None
         )
 
-    def test_covered_days_of_whole_weeks_are_the_range_itself(self):
+    def test_covered_whole_weeks_are_the_range_itself(self):
         self.date_time_util.get_start_end_timestamps.return_value = _range(
             date(2026, 11, 9), date(2026, 11, 22)
         )
 
         self.assertEqual(
-            self.service.covered_days("2026-11-09", "2026-11-22"),
-            (date(2026, 11, 9), date(2026, 11, 22)),
+            self.service.covered("2026-11-09", "2026-11-22"),
+            (
+                datetime(2026, 11, 9, tzinfo=UTC),
+                datetime(2026, 11, 22, 23, 59, 59, 999999, tzinfo=UTC),
+            ),
         )
 
     async def test_stats_default_to_every_active_intern_and_employee(self):
@@ -247,6 +259,12 @@ class TestCodeActivityServiceInsideTheWindow(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(stats["alice"]["merged"], 2)
         self.assertEqual(stats["alice"]["loc_merged"], 12)
+        self.assertEqual(
+            stats["alice"]["code_covered_start"], "2026-11-04T00:00:00+00:00"
+        )
+        self.assertEqual(
+            stats["alice"]["code_covered_end"], "2026-11-10T23:59:59+00:00"
+        )
         self.assertEqual(stats["alice"]["code_week_start"], "2026-11-04")
         self.assertEqual(stats["alice"]["code_week_end"], "2026-11-10")
         self.repo.totals_by_ldap.assert_not_awaited()
@@ -291,8 +309,33 @@ class TestCodeActivityServiceInsideTheWindow(unittest.IsolatedAsyncioTestCase):
             self.session, ["alice"], date(2026, 8, 31), date(2026, 8, 31), None
         )
         self.assertEqual(
-            self.service.covered_days("2026-09-06", "2026-11-10"),
-            (date(2026, 8, 31), date(2026, 11, 10)),
+            self.service.covered("2026-09-06", "2026-11-10"),
+            (
+                datetime(2026, 8, 31, tzinfo=UTC),
+                datetime(2026, 11, 10, 23, 59, 59, tzinfo=UTC),
+            ),
+        )
+
+    async def test_a_zoned_range_across_the_window_start_ends_at_the_zones_midnight(
+        self,
+    ):
+        shanghai = ZoneInfo("Asia/Shanghai")
+        self.date_time_util.get_start_end_timestamps.return_value = (
+            datetime(2026, 9, 6, tzinfo=shanghai),
+            datetime(2026, 11, 10, 23, 59, 59, 999999, tzinfo=shanghai),
+        )
+
+        stats = await self.service.stats(
+            self.session, ["alice"], "2026-09-06", "2026-11-10", zone="Asia/Shanghai"
+        )
+
+        # Whole weeks start at 00:00 UTC on Monday 31 Aug; the window's days
+        # end where Nov 10 ends in Shanghai, 16:00 UTC, not at 00:00 UTC.
+        self.assertEqual(
+            stats["alice"]["code_covered_start"], "2026-08-31T00:00:00+00:00"
+        )
+        self.assertEqual(
+            stats["alice"]["code_covered_end"], "2026-11-10T23:59:59.999999+08:00"
         )
 
     async def test_a_range_before_the_window_reads_only_whole_weeks(self):
@@ -308,8 +351,11 @@ class TestCodeActivityServiceInsideTheWindow(unittest.IsolatedAsyncioTestCase):
         )
         self.repo.github_ids_by_ldap.assert_not_awaited()
         self.assertEqual(
-            self.service.covered_days("2026-08-05", "2026-09-02"),
-            (date(2026, 8, 3), date(2026, 9, 6)),
+            self.service.covered("2026-08-05", "2026-09-02"),
+            (
+                datetime(2026, 8, 3, tzinfo=UTC),
+                datetime(2026, 9, 6, 23, 59, 59, 999999, tzinfo=UTC),
+            ),
         )
 
     async def test_stale_sets_read_a_range_across_the_window_as_whole_weeks(self):
@@ -327,8 +373,11 @@ class TestCodeActivityServiceInsideTheWindow(unittest.IsolatedAsyncioTestCase):
         )
         self.repo.github_ids_by_ldap.assert_not_awaited()
         self.assertEqual(
-            self.service.covered_days("2026-09-06", "2026-11-10"),
-            (date(2026, 8, 31), date(2026, 11, 15)),
+            self.service.covered("2026-09-06", "2026-11-10"),
+            (
+                datetime(2026, 8, 31, tzinfo=UTC),
+                datetime(2026, 11, 15, 23, 59, 59, 999999, tzinfo=UTC),
+            ),
         )
 
 
