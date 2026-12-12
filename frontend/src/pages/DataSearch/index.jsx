@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import MemberSelector from "@/pages/DataSearch/components/MemberSelector";
 import DateRangePicker from "@/components/common/DateRangePicker";
+import { useViewerTimezone } from "@/hooks/useViewerTimezone";
+import { todayYmdInTz } from "@/utils/dateTime";
 import { DataSourceSelector } from "@/pages/DataSearch/components/DataSourceSelector";
 import DataSourceReportTabs from "@/pages/DataSearch/components/DataSourceReportTabs";
 import { Button } from "@/components/ui/button";
@@ -62,6 +64,9 @@ export default function DataSearch() {
   const [selectedEndDate, setSelectedEndDate] = useState(defaultEnd);
 
   const [committedSearchParams, setCommittedSearchParams] = useState(null);
+  // Dates are picked and asked for in the viewer's profile zone.
+  const viewerTimezone = useViewerTimezone();
+  const today = viewerTimezone ? todayYmdInTz(viewerTimezone) : "";
 
   useEffect(() => {
     setShowTab(false);
@@ -107,6 +112,7 @@ export default function DataSearch() {
       ldaps: selectedIds,
       startDate: selectedStartDate,
       endDate: selectedEndDate,
+      timeZone: viewerTimezone,
       selectedDataSources: selectedData,
     });
 
@@ -136,6 +142,7 @@ export default function DataSearch() {
           <DateRangePicker
             defaultStartDate={defaultStart}
             defaultEndDate={defaultEnd}
+            today={today || undefined}
             onChange={handleDateChange}
           />
         </div>
@@ -143,7 +150,9 @@ export default function DataSearch() {
           <Button
             size="sm"
             onClick={handleSearchClick}
-            disabled={Boolean(searchBlockedReason)}
+            // Also off, without a reason, for the moment the profile zone
+            // takes to load.
+            disabled={Boolean(searchBlockedReason) || !viewerTimezone}
           >
             Search
           </Button>

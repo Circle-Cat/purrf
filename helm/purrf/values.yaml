@@ -168,11 +168,22 @@ cronjobs:
     url: "/api/jira/project"
   - name: update-jira-issues
     schedule: "40 10 * * *"   # 10:40 UTC
-    url: "/api/jira/update?hours=24"
+    # No hours: each run reads back to where the last scheduled run began,
+    # so a failed or late run is caught up by the next.
+    url: "/api/jira/update"
   - name: update-google-calendar-events
     schedule: "50 10 * * *"   # 10:50 UTC
     url: "/api/google/calendar/history/pull"
     body: {}
+  - name: recount-chat-weeks
+    schedule: "50 0 * * 2"   # Tue 00:50 UTC = Tue 08:50 Beijing
+    url: "/api/chat/weekly/recount"
+    # Writes the activity window's oldest week of chat messages into the
+    # weekly table; that week leaves the window next Monday 00:00 UTC and is
+    # read from the table after that. A week a failed run leaves out is
+    # written by the next run that succeeds; until then its counts are
+    # missing from reads that reach back to it. Runs on Tuesday so a failure
+    # alert lands at the start of a working day.
   - name: leave-weekly-accrual
     schedule: "10 20 * * 0"   # Sun 20:10 UTC = Mon 04:10 Beijing
     url: "/api/leave/jobs/weekly-accrual"

@@ -81,8 +81,10 @@ vi.mock("@/components/common/Table", () => ({
   ),
 }));
 
+// The viewer's profile zone; null while the profile loads.
+const viewerTimezone = vi.hoisted(() => vi.fn());
 vi.mock("@/hooks/useViewerTimezone", () => ({
-  useViewerTimezone: () => "Asia/Shanghai",
+  useViewerTimezone: () => viewerTimezone(),
 }));
 
 vi.mock("@/api/dashboardApi", () => ({
@@ -90,9 +92,12 @@ vi.mock("@/api/dashboardApi", () => ({
   getLdapsAndDisplayNames: vi.fn(),
 }));
 
-const MOCK_TODAY = new Date("2024-02-15");
-const MOCK_FIRST_OF_MONTH = new Date("2024-02-01");
-const formatDate = (date) => date.toISOString().split("T")[0];
+// Feb 16 04:00 in Shanghai, the profile zone, still Feb 15 in the runner's
+// UTC.
+const MOCK_NOW = new Date("2024-02-15T20:00:00Z");
+// This month so far in Shanghai.
+const DEFAULT_START = "2024-02-01";
+const DEFAULT_END = "2024-02-16";
 
 const mockSummaryData = [
   {
@@ -134,8 +139,8 @@ describe("Dashboard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers();
-    const date = new Date(MOCK_TODAY);
-    vi.setSystemTime(date);
+    vi.setSystemTime(MOCK_NOW);
+    viewerTimezone.mockReturnValue("Asia/Shanghai");
     getSummary.mockResolvedValue({ data: [] }); // Default mock to prevent unwanted errors
   });
 
@@ -176,12 +181,13 @@ describe("Dashboard", () => {
   });
 
   it("marks every count and footnotes the days they cover", async () => {
-    // The default range, 1 to 15 Feb 2024, reads as Mon 29 Jan to Sun 18 Feb.
+    // The default range, 1 to 16 Feb 2024 in Shanghai, reads from 00:00 UTC
+    // on Mon 29 Jan, whole weeks, to the end of 16 Feb in Shanghai.
     getSummary.mockResolvedValue({
       data: mockSummaryData.map((row) => ({
         ...row,
-        code_week_start: "2024-01-29",
-        code_week_end: "2024-02-18",
+        code_covered_start: "2024-01-29T00:00:00+00:00",
+        code_covered_end: "2024-02-16T23:59:59.999999+08:00",
       })),
     });
 
@@ -189,7 +195,7 @@ describe("Dashboard", () => {
 
     await vi.waitFor(() => {
       expect(screen.getByTestId("code-weeks-note")).toHaveTextContent(
-        "* Counts cover Jan 29, 2024 08:00 – Feb 19, 2024 08:00 (Asia/Shanghai), where some weeks can only be counted whole.",
+        "* Counts cover Jan 29, 2024 08:00 – Feb 17, 2024 00:00 (Asia/Shanghai), where some weeks can only be counted whole.",
       );
     });
     expect(screen.getByTestId("card-Merged-PRs")).toHaveTextContent(
@@ -226,12 +232,12 @@ describe("Dashboard", () => {
     expect(screen.getByTestId("table-header-ldap")).toHaveTextContent(/^LDAP$/);
   });
 
-  it("says nothing about weeks when the range is whole weeks", async () => {
+  it("says nothing about weeks when the counts cover the days picked", async () => {
     getSummary.mockResolvedValue({
       data: mockSummaryData.map((row) => ({
         ...row,
-        code_week_start: formatDate(MOCK_FIRST_OF_MONTH),
-        code_week_end: formatDate(MOCK_TODAY),
+        code_covered_start: `${DEFAULT_START}T00:00:00+08:00`,
+        code_covered_end: `${DEFAULT_END}T23:59:59.999999+08:00`,
       })),
     });
 
@@ -243,6 +249,47 @@ describe("Dashboard", () => {
     expect(screen.queryByTestId("code-weeks-note")).not.toBeInTheDocument();
     expect(screen.getByTestId("table-header-mergedCls")).toHaveTextContent(
       /^Merged PRs$/,
+    );
+  });
+
+  it("asks for nothing until the zone is known, then this month in it", async () => {
+    viewerTimezone.mockReturnValue(null);
+
+    const { rerender } = render(<Dashboard />);
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(getSummary).not.toHaveBeenCalled();
+
+    viewerTimezone.mockReturnValue("Asia/Shanghai");
+    rerender(<Dashboard />);
+
+    await vi.waitFor(() => expect(getSummary).toHaveBeenCalledTimes(1));
+    expect(getSummary).toHaveBeenCalledWith({
+      startDate: DEFAULT_START,
+      endDate: DEFAULT_END,
+      groups: [Group.Interns, Group.Employees],
+      includeTerminated: false,
+      timeZone: "Asia/Shanghai",
+    });
+    expect(DateRangePicker.mock.calls.at(-1)[0]).toMatchObject({
+      defaultStartDate: DEFAULT_START,
+      defaultEndDate: DEFAULT_END,
+      today: DEFAULT_END,
+    });
+  });
+
+  it("starts the month in the profile zone when it has turned there", async () => {
+    // Mar 1 04:00 in Shanghai, still Feb 29 in the runner's UTC.
+    vi.setSystemTime(new Date("2024-02-29T20:00:00Z"));
+
+    render(<Dashboard />);
+
+    await vi.waitFor(() => expect(getSummary).toHaveBeenCalled());
+    expect(getSummary).toHaveBeenCalledWith(
+      expect.objectContaining({
+        startDate: "2024-03-01",
+        endDate: "2024-03-01",
+        timeZone: "Asia/Shanghai",
+      }),
     );
   });
 
@@ -438,8 +485,9 @@ describe("Dashboard", () => {
 
     expect(DateRangePicker).toHaveBeenCalledWith(
       expect.objectContaining({
-        defaultStartDate: formatDate(MOCK_FIRST_OF_MONTH),
-        defaultEndDate: formatDate(MOCK_TODAY),
+        defaultStartDate: DEFAULT_START,
+        defaultEndDate: DEFAULT_END,
+        today: DEFAULT_END,
         onChange: expect.any(Function),
       }),
       undefined,
@@ -513,6 +561,7 @@ describe("Dashboard", () => {
       endDate: newEndDate,
       groups: [Group.Interns, Group.Employees],
       includeTerminated: false,
+      timeZone: "Asia/Shanghai",
     });
   });
 
@@ -527,10 +576,11 @@ describe("Dashboard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
 
     expect(getSummary).toHaveBeenCalledWith({
-      startDate: formatDate(MOCK_FIRST_OF_MONTH),
-      endDate: formatDate(MOCK_TODAY),
+      startDate: DEFAULT_START,
+      endDate: DEFAULT_END,
       groups: [Group.Interns, Group.Employees, Group.Volunteers],
       includeTerminated: true,
+      timeZone: "Asia/Shanghai",
     });
   });
 
@@ -540,10 +590,11 @@ describe("Dashboard", () => {
 
     expect(getSummary).toHaveBeenCalledWith(
       expect.objectContaining({
-        startDate: formatDate(MOCK_FIRST_OF_MONTH),
-        endDate: formatDate(MOCK_TODAY),
+        startDate: DEFAULT_START,
+        endDate: DEFAULT_END,
         groups: [Group.Interns, Group.Employees],
         includeTerminated: false,
+        timeZone: "Asia/Shanghai",
       }),
     );
   });
@@ -611,6 +662,7 @@ describe("Dashboard", () => {
       endDate: expect.any(String),
       groups: expect.arrayContaining(["interns"]),
       includeTerminated: false,
+      timeZone: "Asia/Shanghai",
     });
 
     await vi.waitFor(() => {

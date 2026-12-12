@@ -15,7 +15,7 @@ vi.mock("@/utils/request", () => ({
 describe("dashboardApi", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // The runner's zone is UTC; a browser east of it shows the zone is read.
+    // The browser's zone, which the zone passed in must win over.
     vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
       timeZone: "Asia/Shanghai",
     });
@@ -32,6 +32,7 @@ describe("dashboardApi", () => {
         endDate: "2024-01-31",
         includeTerminated: false,
         groups: ["Interns", "Employees"],
+        timeZone: "America/Los_Angeles",
       };
 
       request.post.mockResolvedValue(mockSummaryData);
@@ -42,7 +43,7 @@ describe("dashboardApi", () => {
       expect(request.post).toHaveBeenCalledWith("/summary", {
         startDate: params.startDate,
         endDate: params.endDate,
-        timeZone: "Asia/Shanghai",
+        timeZone: "America/Los_Angeles",
         includeTerminated: params.includeTerminated,
         groups: params.groups,
       });
@@ -83,6 +84,7 @@ describe("dashboardApi", () => {
       const params = {
         startDate: "2024-01-01",
         endDate: "2024-01-31",
+        timeZone: "America/Los_Angeles",
       };
 
       const mockResponse = { data: { success: true } };
@@ -97,7 +99,7 @@ describe("dashboardApi", () => {
         {
           startDate: params.startDate,
           endDate: params.endDate,
-          timeZone: "Asia/Shanghai",
+          timeZone: "America/Los_Angeles",
         },
       );
     });

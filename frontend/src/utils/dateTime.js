@@ -148,6 +148,16 @@ export function todayInTz(tz) {
 }
 
 /**
+ * Today's date in the given IANA timezone, "yyyy-MM-dd".
+ *
+ * @param {string} tz - IANA timezone string.
+ * @returns {string} e.g. "2024-03-10"
+ */
+export function todayYmdInTz(tz) {
+  return formatLocalYmd(new TZDate(new Date(), tz));
+}
+
+/**
  * Returns the current moment as a TZDate in the given IANA timezone.
  * The returned object's .getHours(), .getMinutes(), .getDate(), etc.
  * all reflect local time in tz rather than the browser's timezone.
