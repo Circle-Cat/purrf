@@ -29,6 +29,7 @@ import { formatLocalYmd } from "@/utils/dateTime";
  *     }
  *   },
  *   isPersonalSummaryLoading: boolean,
+ *   loadError: boolean,
  *   fetchPersonalSummary: (startDate: string, endDate: string) => Promise<void>
  * }}
  */
@@ -54,6 +55,8 @@ export const useWorkActivityData = ({ enabled = true } = {}) => {
 
   const [isPersonalSummaryLoading, setIsPersonalSummaryLoading] =
     useState(false);
+  // The last search failed, so `summary` does not hold its range's counts.
+  const [loadError, setLoadError] = useState(false);
 
   // Counts the searches made, so an answer to an older one can be told apart.
   const latestRequest = useRef(0);
@@ -63,6 +66,7 @@ export const useWorkActivityData = ({ enabled = true } = {}) => {
     const isLatest = () => request === latestRequest.current;
     try {
       setIsPersonalSummaryLoading(true);
+      setLoadError(false);
 
       const res = await getMySummary({ startDate, endDate });
       // A newer search was made meanwhile; its answer is the one to show.
@@ -83,7 +87,10 @@ export const useWorkActivityData = ({ enabled = true } = {}) => {
         },
       });
     } catch (err) {
-      if (isLatest()) console.error("Failed to fetch summary", err);
+      if (isLatest()) {
+        console.error("Failed to fetch summary", err);
+        setLoadError(true);
+      }
     } finally {
       if (isLatest()) setIsPersonalSummaryLoading(false);
     }
@@ -97,6 +104,7 @@ export const useWorkActivityData = ({ enabled = true } = {}) => {
   return {
     summary,
     isPersonalSummaryLoading,
+    loadError,
     fetchPersonalSummary,
   };
 };
