@@ -73,6 +73,9 @@ module "purrf_instance" {
   # prod; only one environment on the mailbox may claim it.
   gmail_inbox_unsorted_enabled = true
 
+  # Store Gerrit events; test and staging leave it off.
+  gerrit_collection_enabled = true
+
   # The backend no longer pulls these subscriptions, so without push their
   # events wait in Pub/Sub until the seven-day retention drops them.
   pubsub_event_push_enabled = true
