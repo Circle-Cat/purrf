@@ -168,7 +168,8 @@ class TestJiraHistorySyncService(TestCase):
         self.assertEqual(result, 2)
 
         self.mock_jira.projects.assert_called_once()
-        self.mock_redis_client.delete.assert_called_once_with("mock:project:key")
+        # A project gone from Jira stays listed: nothing is cleared first.
+        self.mock_redis_client.delete.assert_not_called()
         self.mock_redis_client.hset.assert_called_once_with(
             "mock:project:key", mapping=expected
         )
