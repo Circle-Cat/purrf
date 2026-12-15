@@ -11,8 +11,6 @@ SEPT_END = datetime(2025, 9, 30, 23, 59, 59, tzinfo=timezone.utc)
 SEPT_WEEKS = {
     "code_covered_start": "2025-08-25T00:00:00+00:00",
     "code_covered_end": "2025-10-05T23:59:59.999999+00:00",
-    "code_week_start": "2025-08-25",
-    "code_week_end": "2025-10-05",
 }
 
 
@@ -362,8 +360,6 @@ class TestGetMySummary(IsolatedAsyncioTestCase):
         self.assertEqual(result.task_done, 2)
         self.assertEqual(result.code_covered_start, "2025-08-25T00:00:00+00:00")
         self.assertEqual(result.code_covered_end, "2025-10-05T23:59:59.999999+00:00")
-        self.assertEqual(result.code_week_start, "2025-08-25")
-        self.assertEqual(result.code_week_end, "2025-10-05")
 
     async def test_zero_metrics_when_there_is_no_activity(self):
         self.user_emails_repository.list_by_user_id.return_value = [

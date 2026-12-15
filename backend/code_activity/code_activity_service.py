@@ -178,8 +178,7 @@ class CodeActivityService:
             dict[str, dict]: ldap to ``merged``, ``loc_merged``, ``reviewed``,
             ``closed``, ``under_review``, ``code_covered_start`` and
             ``code_covered_end``, the first and last moment counted (see
-            ``covered``), and ``code_week_start`` and ``code_week_end``, the
-            days those fall on, for every requested ldap.
+            ``covered``), for every requested ldap.
         """
         if not ldaps:
             ldaps = self.ldap_service.get_all_active_interns_and_employees_ldaps()
@@ -212,8 +211,6 @@ class CodeActivityService:
                 ),
                 "code_covered_start": covered.start.isoformat(),
                 "code_covered_end": covered.end.isoformat(),
-                "code_week_start": covered.start.date().isoformat(),
-                "code_week_end": covered.end.date().isoformat(),
             }
         return result
 

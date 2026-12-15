@@ -90,8 +90,6 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
                     "under_review": 2,
                     "code_covered_start": "2026-11-02T00:00:00+00:00",
                     "code_covered_end": "2026-11-29T23:59:59.999999+00:00",
-                    "code_week_start": "2026-11-02",
-                    "code_week_end": "2026-11-29",
                 },
                 "carol": {
                     "merged": 0,
@@ -101,8 +99,6 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
                     "under_review": 0,
                     "code_covered_start": "2026-11-02T00:00:00+00:00",
                     "code_covered_end": "2026-11-29T23:59:59.999999+00:00",
-                    "code_week_start": "2026-11-02",
-                    "code_week_end": "2026-11-29",
                 },
                 "nobody": {
                     "merged": 0,
@@ -112,8 +108,6 @@ class TestCodeActivityService(unittest.IsolatedAsyncioTestCase):
                     "under_review": 0,
                     "code_covered_start": "2026-11-02T00:00:00+00:00",
                     "code_covered_end": "2026-11-29T23:59:59.999999+00:00",
-                    "code_week_start": "2026-11-02",
-                    "code_week_end": "2026-11-29",
                 },
             },
         )
@@ -265,8 +259,6 @@ class TestCodeActivityServiceInsideTheWindow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             stats["alice"]["code_covered_end"], "2026-11-10T23:59:59+00:00"
         )
-        self.assertEqual(stats["alice"]["code_week_start"], "2026-11-04")
-        self.assertEqual(stats["alice"]["code_week_end"], "2026-11-10")
         self.repo.totals_by_ldap.assert_not_awaited()
         self.repo.github_ids_by_ldap.assert_awaited_once_with(self.session, ["alice"])
 
