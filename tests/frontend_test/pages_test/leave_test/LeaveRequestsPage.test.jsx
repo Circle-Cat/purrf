@@ -197,18 +197,105 @@ describe("LeaveRequestsPage", () => {
     );
   });
 
-  it("offers no way to start an action, which belongs on the card", () => {
-    // Asking for leave and looking up holidays are things you do rather than
-    // things you read. Offering them here too would be two places to start the
-    // same action.
+  it("offers no company holidays here; they stay on the card", async () => {
     renderPage();
+    await waitFor(() =>
+      expect(screen.getByText("My requests")).toBeInTheDocument(),
+    );
 
     expect(
       screen.queryByRole("button", { name: "Company holidays" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("starts a new request here, offering paid leave, sick leave and exchange", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "New request" }));
+
     expect(
-      screen.queryByRole("button", { name: /request/i }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("heading", { name: "New request" }),
+    ).toBeInTheDocument();
+    const types = Array.from(screen.getByLabelText("Type").options).map(
+      (option) => option.value,
+    );
+    expect(types).toEqual(["paid", "sick", "exchange"]);
+  });
+
+  it("tells the request form who will approve it", async () => {
+    api.getLeaveCoverage.mockResolvedValue(
+      envelope({
+        isCovered: true,
+        approverName: "Imogen Hart",
+        approverLdap: "ihart",
+      }),
+    );
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "New request" }));
+
+    expect(
+      screen.getByText(
+        "Your request goes to Imogen Hart (ihart) for approval.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  const fileOneDay = () => {
+    fireEvent.change(screen.getByLabelText("First day"), {
+      target: { value: "2026-08-25" },
+    });
+    fireEvent.change(screen.getByLabelText("Last day"), {
+      target: { value: "2026-08-25" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+  };
+
+  it("adds a filed request to the list and closes the form", async () => {
+    api.submitLeaveRequest.mockResolvedValue(envelope(row({ requestId: 9 })));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "New request" }));
+    api.getMyLeaveRequests.mockResolvedValue(
+      envelope([
+        row(),
+        row({
+          requestId: 9,
+          type: "sick",
+          startDate: "2026-09-08",
+          endDate: "2026-09-08",
+          hours: "8.00",
+          reason: "Dentist",
+        }),
+      ]),
+    );
+
+    fileOneDay();
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { name: "New request" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(await screen.findByText("Dentist")).toBeInTheDocument();
+    expect(api.getMyLeaveRequests).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a refused request in the form, not above the list", async () => {
+    const refused = new Error("Request failed");
+    refused.response = { data: { message: "These days are already covered" } };
+    api.submitLeaveRequest.mockRejectedValue(refused);
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "New request" }));
+
+    fileOneDay();
+
+    expect(
+      await screen.findByText("These days are already covered"),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("These days are already covered")).toHaveLength(
+      1,
+    );
+    expect(
+      screen.getByRole("heading", { name: "New request" }),
+    ).toBeInTheDocument();
   });
 
   it("says when sick leave was approved automatically, and why", async () => {
