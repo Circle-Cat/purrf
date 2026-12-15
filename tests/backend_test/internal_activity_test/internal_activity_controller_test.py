@@ -431,8 +431,6 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
             task_done=3,
             code_covered_start="2024-12-30T00:00:00+00:00",
             code_covered_end="2026-01-31T23:59:59.999999+08:00",
-            code_week_start="2024-12-30",
-            code_week_end="2026-02-01",
         )
 
         payload = {"startDate": "2025-01-01", "endDate": "2026-01-31"}
@@ -445,9 +443,10 @@ class TestInternalActivityControllerIntegration(unittest.TestCase):
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
         data = response.json()["data"]
-        self.assertEqual(data["codeWeekStart"], "2024-12-30")
+        self.assertEqual(data["codeCoveredStart"], "2024-12-30T00:00:00+00:00")
         self.assertEqual(data["codeCoveredEnd"], "2026-01-31T23:59:59.999999+08:00")
-        self.assertEqual(data["codeWeekEnd"], "2026-02-01")
+        self.assertNotIn("codeWeekStart", data)
+        self.assertNotIn("codeWeekEnd", data)
         self.assertEqual(data["taskDone"], 3)
         self.assertNotIn("jiraIssueDone", data)
         self.summary_service.get_my_summary.assert_awaited_once()

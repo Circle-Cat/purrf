@@ -14,6 +14,3 @@ class ActivitySummaryDto(BaseDto):
     # Every summary row carries them.
     code_covered_start: str | None = None
     code_covered_end: str | None = None
-    # The days those moments fall on, "YYYY-MM-DD".
-    code_week_start: str | None = None
-    code_week_end: str | None = None
