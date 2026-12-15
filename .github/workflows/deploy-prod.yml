@@ -9,7 +9,10 @@ name: Deploy Prod
 #
 # Run it by hand with release_tag when the automatic run did not happen or
 # failed, or for a release that changes only the image. A merged PR into prod
-# without a "Release:" line (a hand-made fix, say) deploys nothing.
+# without a "Release:" line (a hand-made fix, say) deploys nothing. It refuses
+# a release older than the one prod runs: going back to an older release would
+# make the next Promote pick already-released commits again. To roll the image
+# back, change image.tag alone in envs/prod.yaml by pull request.
 on:
   pull_request:
     types: [closed]
@@ -20,7 +23,8 @@ on:
         description: The release/<...> tag whose image prod should run.
         required: true
 
-# One prod deploy at a time, in order; never cancel one halfway.
+# One prod deploy at a time; a running one is never cancelled. GitHub keeps
+# only the newest pending run, which is fine: an older release is refused anyway.
 concurrency:
   group: deploy-prod
   cancel-in-progress: false
@@ -61,10 +65,10 @@ jobs:
             exit 1
           fi
 
-      # The chart the image is checked against is prod's, as just merged.
+      # The scripts come from this workflow's own commit (main for a manual run,
+      # the merge into prod otherwise); the chart is taken from prod below.
       - uses: actions/checkout@v4
         with:
-          ref: prod
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
 
@@ -87,13 +91,37 @@ jobs:
             fi
           fi
 
-          git fetch -q --tags --force origin
+          case "$RELEASE_TAG" in
+            release/*) ;;
+            *) echo "::error::'$RELEASE_TAG' is not a release/... tag."; exit 1 ;;
+          esac
+          git fetch -q --tags --force origin \
+            +refs/heads/staging:refs/remotes/origin/staging \
+            +refs/heads/prod:refs/remotes/origin/prod \
+            +refs/heads/deploy-config:refs/remotes/origin/deploy-config
           if ! git rev-parse -q --verify "refs/tags/$RELEASE_TAG^{commit}" >/dev/null; then
             echo "::error::tag '$RELEASE_TAG' not found."
             exit 1
           fi
+          if ! git merge-base --is-ancestor "refs/tags/$RELEASE_TAG^{commit}" origin/staging; then
+            echo "::error::tag '$RELEASE_TAG' is not on the staging branch."
+            exit 1
+          fi
+          CURRENT_TAG=$(git show origin/deploy-config:envs/prod.yaml | yq '.releaseTag // ""')
+          if [ -n "$CURRENT_TAG" ] && [ "$CURRENT_TAG" != "$RELEASE_TAG" ] \
+             && git rev-parse -q --verify "refs/tags/$CURRENT_TAG^{commit}" >/dev/null \
+             && git merge-base --is-ancestor "refs/tags/$RELEASE_TAG^{commit}" "refs/tags/$CURRENT_TAG^{commit}"; then
+            echo "::error::prod runs $CURRENT_TAG, which is newer than $RELEASE_TAG. To roll the image back, change image.tag alone in envs/prod.yaml by pull request."
+            exit 1
+          fi
           IMAGE_TAG=$(.github/scripts/release-image.sh "$RELEASE_TAG")
           export IMAGE_TAG RELEASE_TAG
+
+          # Check against prod's chart, whether or not prod has this workflow's
+          # commit yet.
+          CHART="$(mktemp -d)/purrf"
+          git archive origin/prod helm/purrf | tar -x -C "$(dirname "$CHART")" --strip-components=1
+          export CHART
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

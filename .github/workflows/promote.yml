@@ -104,10 +104,10 @@ jobs:
           # code; deploy-prod.yml writes the image into envs/prod.yaml on
           # deploy-config once it merges.
           if [ "$TARGET" = "prod" ]; then
-            if [ -z "$RELEASE_TAG" ]; then
-              echo "::error::prod promotion requires release_tag (a release/... tag on staging)."
-              exit 1
-            fi
+            case "$RELEASE_TAG" in
+              release/*) ;;
+              *) echo "::error::prod promotion requires release_tag, a release/... tag on staging (got '$RELEASE_TAG')."; exit 1 ;;
+            esac
             git fetch --tags --force origin
             if ! git rev-parse -q --verify "refs/tags/$RELEASE_TAG^{commit}" >/dev/null; then
               echo "::error::tag '$RELEASE_TAG' not found."
@@ -248,7 +248,11 @@ jobs:
           done
 
           if [ "$(git rev-list --count "origin/$TARGET..$BRANCH")" -eq 0 ]; then
-            echo "::error::Nothing to promote: $TARGET already contains all selected changes."
+            if [ "$TARGET" = "prod" ] && [ "$PROD_IMAGE" != "$IMAGE_TAG" ]; then
+              echo "::error::prod already contains all selected changes; only the image $IMAGE_TAG is new: run Deploy Prod with release_tag=$RELEASE_TAG instead."
+            else
+              echo "::error::Nothing to promote: $TARGET already contains all selected changes."
+            fi
             exit 1
           fi
           git push origin "$BRANCH"

@@ -3,8 +3,8 @@
 #
 #   update-deploy-config.sh <env> <yq-expression> <commit-subject>
 #
-# Run from a checkout of the code that is being deployed: its helm/purrf is the
-# chart the change is checked against, with check-env.sh from deploy-config.
+# The change is checked with check-env.sh from deploy-config against the chart
+# in $CHART, by default helm/purrf of the current checkout.
 # The expression may read exported variables with strenv(), e.g.
 #   TAG=abc update-deploy-config.sh test '.image.tag = strenv(TAG)' 'test: deploy abc'
 # The push needs a token that bypasses the deploy-config ruleset (purrf-bot).
@@ -16,7 +16,7 @@ env="$1"
 expr="$2"
 subject="$3"
 
-chart="$PWD/helm/purrf"
+chart="${CHART:-$PWD/helm/purrf}"
 dir=$(mktemp -d)
 git fetch -q origin deploy-config
 git worktree add -q --detach "$dir" FETCH_HEAD

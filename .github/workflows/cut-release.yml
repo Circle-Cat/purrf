@@ -18,8 +18,10 @@ on:
       sha:
         description: >-
           Staging commit to release. Leave empty for the current staging tip.
-          Pass the exact SHA you acceptance-tested if staging may have moved
-          on since.
+          The release ships the image staging runs now, so the commit must be
+          at or after the one that image was built from, with no backend
+          change after it: a point staging has since moved past with a new
+          backend build cannot be released.
         required: false
         default: ''
       notes:

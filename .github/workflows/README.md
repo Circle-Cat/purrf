@@ -34,9 +34,9 @@ diverge from `main`. "What is still unreleased" is computed by patch-id
 ## Access control
 
 - **`main` PRs** need **2 approvals, who from `@Circle-Cat/purrf-maintainers`**.
-- **Promote** (`promote.yml`) can only be run by members of
-  `purrf-maintainers` — an authorize step checks the triggering actor's team
-  membership and fails the run otherwise.
+- **Promote** (`promote.yml`), **Cut Release** and a manual run of **Deploy
+  Prod** can only be run by members of `purrf-maintainers` — an authorize step
+  checks the triggering actor's team membership and fails the run otherwise.
 
 ## Day-to-day development
 
@@ -177,8 +177,11 @@ frontend rebuilds from the `prod` branch. If that run did not happen or
 failed, or a release changes only the image (Promote then refuses, as there
 is no code to carry), run **Deploy Prod** by hand with the `release_tag`.
 
-To roll prod back to the previous image, revert the commit on `deploy-config`
-that changed `envs/prod.yaml`, or run Deploy Prod with the previous release.
+To roll prod's image back, open a pull request on `deploy-config` that
+changes `image.tag` alone in `envs/prod.yaml`. Leave `releaseTag` as it is:
+the next Promote starts from it, and an older one would make it pick
+already-released commits again (Deploy Prod refuses an older release for the
+same reason). The chart and frontend stay on the newer code.
 
 ## Invariants
 
