@@ -13,21 +13,6 @@ vi.mock("@/pages/Leave/hooks/useLeaveEnabled", () => ({
 
 const envelope = (data) => ({ success: true, message: "ok", data });
 
-const row = (overrides = {}) => ({
-  requestId: 1,
-  type: "paid",
-  status: "pending",
-  startDate: "2026-08-25",
-  endDate: "2026-08-27",
-  startTime: null,
-  endTime: null,
-  hours: "24.00",
-  isLateNotice: false,
-  requiredNoticeWorkdays: 6,
-  reason: null,
-  ...overrides,
-});
-
 const renderCard = (props = {}) =>
   render(
     <MemoryRouter initialEntries={["/dashboard/me"]}>
@@ -84,44 +69,17 @@ describe("TimeOffCard", () => {
     await waitFor(() => expect(screen.getByText("-8.00h")).toBeInTheDocument());
   });
 
-  it("says nothing is awaiting a decision, even with requests of your own pending", async () => {
-    // Your own undecided hours are already the Pending figure.
-    api.getMyLeaveRequests.mockResolvedValue(
-      envelope([row(), row({ requestId: 2 })]),
-    );
-
-    renderCard();
-
-    await waitFor(() =>
-      expect(api.getMyLeaveRequests).toHaveBeenCalledTimes(1),
-    );
-    expect(screen.queryByText(/awaiting a decision/)).not.toBeInTheDocument();
-  });
-
-  it("opens the request dialog on the card rather than a page away", async () => {
+  it("leaves filing a request to My requests", async () => {
     renderCard();
     await waitFor(() =>
       expect(screen.getByText("Time off")).toBeInTheDocument(),
     );
-
-    fireEvent.click(screen.getByRole("button", { name: "Request time off" }));
-
-    expect(screen.getByText("Request leave")).toBeInTheDocument();
-  });
-
-  it("tells the request form who will approve it", async () => {
-    renderCard({ approverName: "Jasmine Li", approverLdap: "jasmine" });
-    await waitFor(() =>
-      expect(screen.getByText("Time off")).toBeInTheDocument(),
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Request time off" }));
 
     expect(
-      screen.getByText(
-        "Your request goes to Jasmine Li (jasmine) for approval.",
-      ),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: /request time off|new request/i }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "My requests" }));
+    expect(screen.getByText("My requests page")).toBeInTheDocument();
   });
 
   it("opens the company holidays on the card too", async () => {
@@ -188,7 +146,7 @@ describe("TimeOffCard", () => {
   });
 });
 
-describe("TimeOffCard visibility and filing", () => {
+describe("TimeOffCard visibility", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.getMyLeaveRequests.mockResolvedValue(envelope([]));
@@ -201,50 +159,6 @@ describe("TimeOffCard visibility and filing", () => {
 
     expect(container).toBeEmptyDOMElement();
     expect(api.getMyLeaveRequests).not.toHaveBeenCalled();
-  });
-
-  const fileOneDay = async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Request time off" }));
-    fireEvent.change(screen.getByLabelText("First day"), {
-      target: { value: "2026-08-25" },
-    });
-    fireEvent.change(screen.getByLabelText("Last day"), {
-      target: { value: "2026-08-25" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
-  };
-
-  it("asks for fresh figures once a request is filed", async () => {
-    api.submitLeaveRequest.mockResolvedValue(envelope(row()));
-    const onFiled = vi.fn();
-    renderCard({ onFiled });
-    await waitFor(() =>
-      expect(screen.getByText("Time off")).toBeInTheDocument(),
-    );
-
-    await fileOneDay();
-
-    await waitFor(() => expect(onFiled).toHaveBeenCalledTimes(1));
-  });
-
-  it("leaves the figures alone when filing is refused", async () => {
-    const refused = new Error("Request failed");
-    refused.response = { data: { message: "These days are already covered" } };
-    api.submitLeaveRequest.mockRejectedValue(refused);
-    const onFiled = vi.fn();
-    renderCard({ onFiled });
-    await waitFor(() =>
-      expect(screen.getByText("Time off")).toBeInTheDocument(),
-    );
-
-    await fileOneDay();
-
-    await waitFor(() =>
-      expect(
-        screen.getByText("These days are already covered"),
-      ).toBeInTheDocument(),
-    );
-    expect(onFiled).not.toHaveBeenCalled();
   });
 
   it("sends the balance history to a page of its own", async () => {

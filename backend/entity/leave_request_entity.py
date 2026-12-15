@@ -87,9 +87,8 @@ class LeaveRequestEntity(Base):
     is_overdraft: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
-    # Set when a paid request gives less notice than the rule requires. Sick
-    # leave is exempt and stays false; an exchange that falls short is refused
-    # at submission rather than flagged, so it stays false too.
+    # Set when a paid leave or exchange request gives less notice than the
+    # rule requires. Sick leave is exempt and stays false.
     is_late_notice: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
