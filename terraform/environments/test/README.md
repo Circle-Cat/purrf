@@ -36,7 +36,6 @@
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
-| <a name="input_gerrit_http_pass"></a> [gerrit\_http\_pass](#input\_gerrit\_http\_pass) | n/a | `string` | n/a | yes |
 | <a name="input_jira_password"></a> [jira\_password](#input\_jira\_password) | n/a | `string` | n/a | yes |
 | <a name="input_launchdarkly_access_token"></a> [launchdarkly\_access\_token](#input\_launchdarkly\_access\_token) | n/a | `string` | n/a | yes |
 

@@ -25,9 +25,6 @@ resource "kubernetes_secret" "purrf_app" {
     JIRA_SERVER                       = "http://jira-prod.tailcce60.ts.net"
     JIRA_USER                         = "purrf"
     JIRA_PASSWORD                     = var.jira_password
-    GERRIT_URL                        = "http://gerrit-prod.tailcce60.ts.net"
-    GERRIT_USER                       = "wuyu"
-    GERRIT_HTTP_PASS                  = var.gerrit_http_pass
     DATABASE_URL                      = local.app_sqlalchemy_async_url
     CF_TEAM_DOMAIN                    = "ccat-dev.cloudflareaccess.com"
     CF_AUD_TAG                        = var.cf_aud_tag
@@ -81,10 +78,6 @@ resource "kubernetes_secret" "purrf_app" {
     GMAIL_INBOX_ENABLED          = var.gmail_inbox_enabled ? "true" : "false"
     GMAIL_INBOX_UNSORTED_ENABLED = var.gmail_inbox_unsorted_enabled ? "true" : "false"
     EMAIL_SENDING_ENABLED        = var.email_sending_enabled ? "true" : "false"
-
-    # Whether Gerrit events are stored. Off, Gerrit pushes are acknowledged
-    # and dropped.
-    GERRIT_COLLECTION_ENABLED = var.gerrit_collection_enabled ? "true" : "false"
 
     # Kit v4 API key for mentorship notifications. Read only when a send is
     # made, so an empty value boots fine with the mentorship-kit-email flag off.

@@ -82,16 +82,6 @@ variable "microsoft_lifecycle_entry_point" {
   description = "The name of the Python function to be executed for Microsoft Lifecycle events."
 }
 
-variable "gerrit_producer_code_dir" {
-  type        = string
-  description = "The relative path to the Gerrit producer source code directory."
-}
-
-variable "gerrit_producer_entry_point" {
-  type        = string
-  description = "The name of the Python function to be executed for Gerrit events."
-}
-
 variable "auth0_callbacks" {
   type        = list(string)
   description = "Allowed callback URLs for Auth0"
@@ -115,16 +105,6 @@ variable "jira_password" {
   validation {
     condition     = can(regex("^[ -~]*$", var.jira_password))
     error_message = "jira_password must be printable ASCII. A pasted value can carry an invisible character such as U+2028 or trailing text; copy it again."
-  }
-}
-
-variable "gerrit_http_pass" {
-  type      = string
-  sensitive = true
-
-  validation {
-    condition     = can(regex("^[!-~]*$", var.gerrit_http_pass))
-    error_message = "gerrit_http_pass must be printable ASCII with no spaces. A pasted value can carry an invisible character such as U+2028 or trailing text; copy it again."
   }
 }
 
@@ -250,12 +230,6 @@ variable "email_sending_enabled" {
   default     = true
 }
 
-variable "gerrit_collection_enabled" {
-  description = "Store Gerrit events from Pub/Sub pushes; off, they are acknowledged and dropped. The backend reads this at start, so restart it after applying a change."
-  type        = bool
-  default     = false
-}
-
 variable "gmail_inbox_enabled" {
   description = "Claim new mail sent to the mentorship, recruiting and inquiries senders for this environment's Inbox. Environments sharing a mailbox and its aliases (test and staging) must not both turn it on, or each would file the same mail."
   type        = bool
@@ -320,7 +294,7 @@ variable "gmail_watch_topic_owner" {
 }
 
 variable "pubsub_event_push_enabled" {
-  description = "Deliver Google Chat, Microsoft Teams and Gerrit events by Pub/Sub push through the gateway Worker instead of leaving them for the hourly sync pull. The Worker route, the Access application destination and the backend endpoint must all be live in this environment before it is turned on."
+  description = "Deliver Google Chat and Microsoft Teams events by Pub/Sub push through the gateway Worker instead of leaving them for the hourly sync pull. The Worker route, the Access application destination and the backend endpoint must all be live in this environment before it is turned on."
   type        = bool
   default     = false
 }

@@ -8,15 +8,14 @@
 # copy of the notification channels, since a policy can only notify channels in
 # its own project.
 #
-# Gerrit is left out on purpose: its server is being shut down. Reachability
-# of the backend from outside is watched by Uptime Kuma, not here.
+# Reachability of the backend from outside is watched by Uptime Kuma, not here.
 
 locals {
   alerting_enabled = var.alerting != null
   # The Chat channel waits until a space has the Monitoring app installed.
   alert_chat_enabled = try(var.alerting.chat_space, "") != ""
 
-  # Subscriptions that deliver to the backend. Gerrit's is excluded.
+  # Subscriptions that deliver to the backend.
   alert_delivery_subscriptions = concat(
     [
       google_pubsub_subscription.subscriptions["chat-google-events"].name,
