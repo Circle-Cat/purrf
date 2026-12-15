@@ -5,8 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ROUTE_PATHS } from "@/constants/RoutePaths";
 import CompanyHolidaysDialog from "@/pages/Leave/components/CompanyHolidaysDialog";
-import FileLeaveDialog from "@/pages/Leave/components/FileLeaveDialog";
-import { useMyLeaveRequests } from "@/pages/Leave/hooks/useMyLeaveRequests";
 import { useLeaveEnabled } from "@/pages/Leave/hooks/useLeaveEnabled";
 
 /**
@@ -38,22 +36,19 @@ const Stat = ({ label, hours, hint, isRed = false }) => (
  * TimeOffCard
  *
  * The leave feature's presence on the personal dashboard, for the people the
- * leave system covers: three figures answering "what can I spend" and the
- * things they come here to do. Everybody else gets no card -- 0.00h under
- * Available would read as "my leave is zero". Approving is in Leave
- * management, not here.
+ * leave system covers: three figures answering "what can I spend" and the way
+ * into the rest. Everybody else gets no card -- 0.00h under Available would
+ * read as "my leave is zero". Approving is in Leave management, not here.
  *
- * The card never grows. Requesting and the holiday list open in dialogs, and
- * the history is a page of its own, because a dashboard card that expands into
- * a long list stops being a dashboard card.
+ * Filing a request starts from My requests, next to the requests it adds to;
+ * the holiday list opens in a dialog, and the history is a page of its own,
+ * because a dashboard card that expands into a long list stops being a
+ * dashboard card.
  *
  * Available is the balance less the hours undecided requests already hold, so
  * it cannot say somebody can afford leave that filing would then flag. All
  * three figures come from the server; the only arithmetic here is hours into
  * days for the hint.
- *
- * The figures belong to the dashboard, so a filed request reports back through
- * `onFiled` for them to be fetched again.
  *
  * A failed coverage check hides the card like "not covered" does: most people
  * on the dashboard are outside the leave population, and a failure must not
@@ -64,10 +59,6 @@ const Stat = ({ label, hours, hint, isRed = false }) => (
  *   availableHours: string|null,
  *   pendingHours: string|null,
  *   usedHours: string|null,
- *   approverName?: string|null,
- *   approverLdap?: string|null,
- *   approverProblem?: string|null,
- *   onFiled?: () => void,
  * }} props
  */
 const TimeOffCard = ({
@@ -75,23 +66,9 @@ const TimeOffCard = ({
   availableHours,
   pendingHours,
   usedHours,
-  approverName = null,
-  approverLdap = null,
-  approverProblem = null,
-  onFiled,
 }) => {
   const navigate = useNavigate();
   const { isEnabled } = useLeaveEnabled();
-  const { isSaving, saveError, file } = useMyLeaveRequests({
-    enabled: isCovered,
-  });
-
-  const fileAndRefresh = async (payload) => {
-    const saved = await file(payload);
-    if (saved) onFiled?.();
-    return saved;
-  };
-  const [isFiling, setIsFiling] = useState(false);
   const [isViewingHolidays, setIsViewingHolidays] = useState(false);
 
   if (!isCovered) return null;
@@ -124,15 +101,11 @@ const TimeOffCard = ({
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => setIsFiling(true)}>Request time off</Button>
+          <Button onClick={() => navigate(ROUTE_PATHS.LEAVE_REQUESTS)}>
+            My requests
+          </Button>
           <Button variant="outline" onClick={() => setIsViewingHolidays(true)}>
             Company holidays
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => navigate(ROUTE_PATHS.LEAVE_REQUESTS)}
-          >
-            My requests
           </Button>
 
           {isEnabled && (
@@ -146,16 +119,6 @@ const TimeOffCard = ({
         </div>
       </CardContent>
 
-      <FileLeaveDialog
-        isOpen={isFiling}
-        isSaving={isSaving}
-        saveError={saveError}
-        onClose={() => setIsFiling(false)}
-        onSubmit={fileAndRefresh}
-        approverName={approverName}
-        approverLdap={approverLdap}
-        approverProblem={approverProblem}
-      />
       <CompanyHolidaysDialog
         isOpen={isViewingHolidays}
         onClose={() => setIsViewingHolidays(false)}

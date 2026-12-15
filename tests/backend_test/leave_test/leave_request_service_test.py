@@ -1006,17 +1006,18 @@ class TestExchange(LeaveRequestServiceTest):
                 end_date=datetime.date(2026, 10, 6),
             )
 
-    async def test_short_notice_refuses_an_exchange_outright(self):
-        """Unlike leave, this one is hard: the office has to plan for somebody
-        being in, and a mark on the request would not do that."""
+    async def test_short_notice_marks_an_exchange_and_files_it(self):
+        """Like paid leave: filed and marked, the manager decides."""
         self._set_today(datetime.date(2026, 9, 29))
 
-        with self.assertRaises(ValueError):
-            await self._submit(
-                request_type=LeaveRequestType.EXCHANGE,
-                start_date=datetime.date(2026, 10, 1),
-                end_date=datetime.date(2026, 10, 2),
-            )
+        request = await self._submit(
+            request_type=LeaveRequestType.EXCHANGE,
+            start_date=datetime.date(2026, 10, 1),
+            end_date=datetime.date(2026, 10, 2),
+        )
+
+        self.assertEqual(request.status, LeaveRequestStatus.PENDING)
+        self.assertTrue(request.is_late_notice)
 
     async def test_enough_notice_lets_the_exchange_through(self):
         self._set_today(datetime.date(2026, 9, 20))
@@ -1028,6 +1029,7 @@ class TestExchange(LeaveRequestServiceTest):
         )
 
         self.assertEqual(request.status, LeaveRequestStatus.PENDING)
+        self.assertFalse(request.is_late_notice)
 
 
 class TestDecisions(LeaveRequestServiceTest):
@@ -1962,20 +1964,21 @@ class TestPreview(LeaveRequestServiceTest):
                 end_date=datetime.date(2026, 8, 21),
             )
 
-    async def test_an_exchange_with_too_little_notice_is_refused(self):
-        """Filing refuses it outright, so the preview must too. Today is
-        Wednesday 8/5; Thursday 8/6 gives one working day of notice and one
-        day needs two."""
+    async def test_an_exchange_with_too_little_notice_says_it_will_be_marked(self):
+        """Today is Wednesday 8/5; Thursday 8/6 gives one working day of
+        notice and one day needs two."""
         self.holidays.list_by_year.return_value = [
             _holiday(datetime.date(2026, 8, 6), is_exchangeable=True)
         ]
 
-        with self.assertRaisesRegex(ValueError, "working days' notice"):
-            await self._preview(
-                request_type=LeaveRequestType.EXCHANGE,
-                start_date=datetime.date(2026, 8, 6),
-                end_date=datetime.date(2026, 8, 6),
-            )
+        preview = await self._preview(
+            request_type=LeaveRequestType.EXCHANGE,
+            start_date=datetime.date(2026, 8, 6),
+            end_date=datetime.date(2026, 8, 6),
+        )
+
+        self.assertTrue(preview.is_late_notice)
+        self.assertEqual(preview.required_notice_workdays, 2)
 
     async def test_paid_leave_at_short_notice_says_it_will_be_marked(self):
         """Three days from Thursday 8/6 need six working days of notice; one
