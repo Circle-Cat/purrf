@@ -21,9 +21,10 @@ on:
       release_tag:
         description: >-
           PROD ONLY (required for target=prod): the release/<...> tag on staging
-          to release. Code is promoted up to this immutable tag, and the image is
-          reused verbatim from values-staging.yaml at the tag -- so a staging that
-          has moved on to newer batches cannot leak in. Ignored for staging.
+          to release. Code is promoted up to this immutable tag, and once the PR
+          merges deploy-prod.yml deploys the image recorded on the tag -- so a
+          staging that has moved on to newer batches cannot leak in. Ignored for
+          staging.
         required: false
         default: ''
 
@@ -99,12 +100,14 @@ jobs:
           # Prod releases a validated, tagged staging point and REUSES the image
           # built+tested on staging (prod never rebuilds). Anchor the code range
           # and the image to the immutable tag so a staging that has moved on to
-          # newer batches cannot leak into this release.
+          # newer batches cannot leak into this release. This PR carries only the
+          # code; deploy-prod.yml writes the image into envs/prod.yaml on
+          # deploy-config once it merges.
           if [ "$TARGET" = "prod" ]; then
-            if [ -z "$RELEASE_TAG" ]; then
-              echo "::error::prod promotion requires release_tag (a release/... tag on staging)."
-              exit 1
-            fi
+            case "$RELEASE_TAG" in
+              release/*) ;;
+              *) echo "::error::prod promotion requires release_tag, a release/... tag on staging (got '$RELEASE_TAG')."; exit 1 ;;
+            esac
             git fetch --tags --force origin
             if ! git rev-parse -q --verify "refs/tags/$RELEASE_TAG^{commit}" >/dev/null; then
               echo "::error::tag '$RELEASE_TAG' not found."
@@ -115,13 +118,10 @@ jobs:
               exit 1
             fi
             ANCHOR="refs/tags/$RELEASE_TAG"
-            IMAGE_TAG=$(git show "$ANCHOR:helm/purrf/values-staging.yaml" | yq '.image.tag')
-            if [ -z "$IMAGE_TAG" ] || [ "$IMAGE_TAG" = "null" ]; then
-              echo "::error::could not read image.tag from values-staging.yaml at $RELEASE_TAG."
-              exit 1
-            fi
-            export IMAGE_TAG
-            PROD_IMAGE=$(git show "origin/prod:helm/purrf/values-prod.yaml" | yq '.image.tag')
+            IMAGE_TAG=$(.github/scripts/release-image.sh "$RELEASE_TAG")
+            git fetch -q origin deploy-config
+            PROD_VALUES=$(git show FETCH_HEAD:envs/prod.yaml)
+            PROD_IMAGE=$(printf '%s\n' "$PROD_VALUES" | yq '.image.tag')
             echo "Releasing $RELEASE_TAG to prod; reusing staging-tested image tag: $IMAGE_TAG"
           else
             ANCHOR="origin/$UPSTREAM"
@@ -147,26 +147,25 @@ jobs:
             # Every staging commit since the release prod is running. Prod's own
             # history stopped lining up with staging's long ago, so git cherry
             # would list released commits as pending; the release is read from
-            # values-prod.yaml instead, where each release records its tag.
-            PREVIOUS_TAG=$(git show "origin/prod:helm/purrf/values-prod.yaml" | yq '.releaseTag // ""')
+            # envs/prod.yaml on deploy-config instead, where each release records
+            # its tag.
+            PREVIOUS_TAG=$(printf '%s\n' "$PROD_VALUES" | yq '.releaseTag // ""')
             if [ -n "$PREVIOUS_TAG" ]; then
               if [ "$PREVIOUS_TAG" = "$RELEASE_TAG" ]; then
                 echo "::error::prod already runs $RELEASE_TAG."
                 exit 1
               fi
               if ! git rev-parse -q --verify "refs/tags/$PREVIOUS_TAG^{commit}" >/dev/null; then
-                echo "::error::values-prod.yaml records release $PREVIOUS_TAG, but no such tag exists. Pass commits explicitly."
+                echo "::error::envs/prod.yaml records release $PREVIOUS_TAG, but no such tag exists. Pass commits explicitly."
                 exit 1
               fi
             else
-              # Releases made before the tag was recorded are found by image:
-              # each pinned values-prod.yaml to the image in values-staging.yaml
-              # at its tag. The newest tag carrying prod's image is taken, which
-              # is ambiguous only between tags sharing an image -- the case the
-              # recorded tag exists to settle.
+              # No release recorded: find it by image. The newest tag carrying
+              # prod's image is taken, which is ambiguous only between tags
+              # sharing an image -- the case the recorded tag exists to settle.
               for tag in $(git tag -l 'release/*' --sort=-creatordate); do
                 [ "$tag" = "$RELEASE_TAG" ] && continue
-                if [ "$(git show "refs/tags/$tag:helm/purrf/values-staging.yaml" 2>/dev/null | yq '.image.tag')" = "$PROD_IMAGE" ]; then
+                if [ "$(.github/scripts/release-image.sh "$tag" 2>/dev/null)" = "$PROD_IMAGE" ]; then
                   PREVIOUS_TAG="$tag"
                   break
                 fi
@@ -206,8 +205,12 @@ jobs:
             picks="$picks $sha"
           done
 
-          if [ "$TARGET" = "prod" ] && [ -z "$picks" ] && [ "$PROD_IMAGE" = "$IMAGE_TAG" ]; then
-            echo "::error::Nothing to promote: $RELEASE_TAG adds no commits and no new image over what prod runs."
+          if [ "$TARGET" = "prod" ] && [ -z "$picks" ]; then
+            if [ "$PROD_IMAGE" = "$IMAGE_TAG" ]; then
+              echo "::error::Nothing to promote: $RELEASE_TAG adds no commits and no new image over what prod runs."
+            else
+              echo "::error::$RELEASE_TAG adds no commits, only the image $IMAGE_TAG: run Deploy Prod with release_tag=$RELEASE_TAG instead."
+            fi
             exit 1
           fi
 
@@ -244,23 +247,12 @@ jobs:
             exit 1
           done
 
-          # Prod: pin the reused, staging-tested image into values-prod.yaml and
-          # record the release tag the next release starts from, as one extra
-          # commit (promotion-guard exempts it -- touches only values-prod.yaml).
-          # A release that changes only Helm or config keeps prod's image.
-          if [ "$TARGET" = "prod" ]; then
-            yq -i '.image.tag = strenv(IMAGE_TAG) | .releaseTag = strenv(RELEASE_TAG)' helm/purrf/values-prod.yaml
-            if ! git diff --quiet helm/purrf/values-prod.yaml; then
-              if [ "$PROD_IMAGE" = "$IMAGE_TAG" ]; then
-                git commit -am "chore(prod): record release ${RELEASE_TAG}"
-              else
-                git commit -am "chore(prod): pin image to ${IMAGE_TAG} for ${RELEASE_TAG}"
-              fi
-            fi
-          fi
-
           if [ "$(git rev-list --count "origin/$TARGET..$BRANCH")" -eq 0 ]; then
-            echo "::error::Nothing to promote: $TARGET already contains all selected changes."
+            if [ "$TARGET" = "prod" ] && [ "$PROD_IMAGE" != "$IMAGE_TAG" ]; then
+              echo "::error::prod already contains all selected changes; only the image $IMAGE_TAG is new: run Deploy Prod with release_tag=$RELEASE_TAG instead."
+            else
+              echo "::error::Nothing to promote: $TARGET already contains all selected changes."
+            fi
             exit 1
           fi
           git push origin "$BRANCH"
@@ -270,10 +262,13 @@ jobs:
 
           {
             if [ "$TARGET" = "prod" ]; then
+              # deploy-prod.yml reads this line after the merge; keep it as is.
+              echo "Release: $RELEASE_TAG"
+              echo
               if [ "$PROD_IMAGE" = "$IMAGE_TAG" ]; then
                 echo "Releases \`$RELEASE_TAG\` from \`staging\` to \`prod\`. The image is unchanged: prod keeps \`$IMAGE_TAG\`."
               else
-                echo "Releases \`$RELEASE_TAG\` from \`staging\` to \`prod\`, reusing the staging-tested image \`$IMAGE_TAG\`."
+                echo "Releases \`$RELEASE_TAG\` from \`staging\` to \`prod\`. Once merged, deploy-prod.yml deploys the staging-tested image \`$IMAGE_TAG\`."
               fi
             else
               echo "Promotes the following commits from \`$UPSTREAM\` to \`$TARGET\`:"
