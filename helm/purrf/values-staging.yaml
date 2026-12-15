@@ -8,7 +8,7 @@ image:
   # Kept on the current Terraform-built image (image path unchanged for now);
   # switching to the CI/GHCR image is a follow-up.
   repository: ghcr.io/circle-cat/purrf
-  tag: "def912e77ede7a81cd68e032485be42dcbdb4b77"
+  tag: "86b6b196ad29378c69afab2e7310de7d027a7a7e"
 envFrom:
   - secretRef:
       name: purrf-staging
