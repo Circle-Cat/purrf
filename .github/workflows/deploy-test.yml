@@ -1,13 +1,15 @@
 name: Deploy Test
 
 # Continuous deploy to the test environment. On every push to main that touches
-# the backend image, this builds and pushes the image to GHCR, then writes the
-# new tag into envs/test.yaml on the deploy-config branch. The purrf-test ArgoCD
-# Application reads that file and syncs automatically.
+# the backend image, this builds and pushes the image to GHCR, then pins the new
+# tag into helm/purrf/values-test.yaml by committing straight back to main (with
+# [skip ci] so the pin commit doesn't re-trigger any workflow). The purrf-test
+# ArgoCD Application watches that file and syncs automatically.
 #
-# The push to deploy-config uses the purrf-bot GitHub App token (NOT the
-# built-in GITHUB_TOKEN): the app is the only bypass actor on the deploy-config
-# ruleset, where everyone else goes through a pull request.
+# The pin commit is pushed using a GitHub App token (NOT the built-in
+# GITHUB_TOKEN), because main is protected by the `main-squash-only` ruleset.
+# The app must be listed in that ruleset's bypass_actors (actor_type:
+# Integration, bypass_mode: always). The same app is reused by promote.yml.
 on:
   push:
     branches: [main]
@@ -42,15 +44,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
-      # Mint an installation token for the app so the push to deploy-config can
-      # bypass its ruleset. Generated first so checkout uses it, making the later
-      # `git push` authenticate (and be attributed) as the app.
+      # Mint an installation token for the app so the pin commit can bypass the
+      # protected-branch ruleset. Generated first so checkout uses it, making
+      # the later `git push` authenticate (and be attributed) as the app.
       - name: Generate app token
         id: app-token
         uses: actions/create-github-app-token@v2
         with:
-          app-id: ${{ secrets.PURRF_BOT_APP_ID }}
-          private-key: ${{ secrets.PURRF_BOT_PRIVATE_KEY }}
+          app-id: ${{ secrets.PURRF_BOT_APP_ID }}         # TODO: set once app exists
+          private-key: ${{ secrets.PURRF_BOT_PRIVATE_KEY }}  # TODO: set once app exists
 
       - uses: actions/checkout@v4
         with:
@@ -67,7 +69,7 @@ jobs:
 
       - name: Build and push backend image
         # TAG_1=main is a mutable "latest on test" convenience pointer.
-        # TAG_2=<sha> is the immutable per-build tag that envs/test.yaml pins.
+        # TAG_2=<sha> is the immutable per-build tag that values-test.yaml pins.
         run: >-
           bazel --max_idle_secs=10 run //:purrf_image_push_dynamic
           --action_env=BE_REPO=ghcr.io/circle-cat/purrf
@@ -75,7 +77,7 @@ jobs:
           --action_env=TAG_2=${{ github.sha }}
 
       - name: Build and push migration image
-        # Same TAG_2 as the backend image: envs/test.yaml pins one tag and it
+        # Same TAG_2 as the backend image: values-test.yaml pins one tag and it
         # addresses both images, so the migration always matches the server.
         run: >-
           bazel --max_idle_secs=10 run //:purrf_migrate_image_push_dynamic
@@ -83,12 +85,20 @@ jobs:
           --action_env=TAG_1=main
           --action_env=TAG_2=${{ github.sha }}
 
-      - name: Deploy the image to test through deploy-config
+      - name: Pin image tag in values-test.yaml on main
         env:
           TAG: ${{ github.sha }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          .github/scripts/update-deploy-config.sh test \
-            '.image.tag = strenv(TAG)' \
-            "test: deploy ${TAG}"
+          # Commit the pin on top of the latest main so a merge that lands
+          # during the build doesn't cause a non-fast-forward rejection.
+          git fetch origin main
+          git checkout -B deploy-test-pin origin/main
+          yq -i '.image.tag = strenv(TAG)' helm/purrf/values-test.yaml
+          if git diff --quiet helm/purrf/values-test.yaml; then
+            echo "values-test.yaml already pinned to ${TAG}; nothing to commit."
+            exit 0
+          fi
+          git commit -am "chore(test): pin image to ${TAG} [skip ci]"
+          git push origin deploy-test-pin:main
