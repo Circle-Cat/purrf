@@ -1217,25 +1217,15 @@ class LeaveRequestService:
         return approval
 
     def _notice(self, request_type: LeaveRequestType, given: int, needed: int) -> bool:
-        """Whether to mark short notice, having refused it where it is hard.
+        """Whether to mark short notice.
 
         Sick leave is exempt: nobody schedules illness, and a mark nobody can
-        act on is noise. An exchange is refused outright rather than marked --
-        the office has to plan for somebody being in, and a flag on the request
-        does not do that. Paid leave is marked and left to the manager.
-
-        Raises:
-            ValueError: An exchange with too little notice.
+        act on is noise. Paid leave and exchanges are marked and left to the
+        manager, who knows whether the office can plan around them.
         """
         if request_type is LeaveRequestType.SICK:
             return False
-        if given >= needed:
-            return False
-        if request_type is LeaveRequestType.EXCHANGE:
-            raise ValueError(
-                f"An exchange needs {needed} working days' notice and this has {given}."
-            )
-        return True
+        return given < needed
 
     def _check_exchangeable(
         self,
