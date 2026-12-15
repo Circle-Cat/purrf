@@ -87,9 +87,6 @@ No modules.
 | <a name="input_env_name"></a> [env\_name](#input\_env\_name) | Environment name: prod, test, or staging | `string` | n/a | yes |
 | <a name="input_gcp_project_id"></a> [gcp\_project\_id](#input\_gcp\_project\_id) | GCP project ID | `string` | n/a | yes |
 | <a name="input_gcp_region"></a> [gcp\_region](#input\_gcp\_region) | GCP region | `string` | `"us-west1"` | no |
-| <a name="input_gerrit_http_pass"></a> [gerrit\_http\_pass](#input\_gerrit\_http\_pass) | n/a | `string` | n/a | yes |
-| <a name="input_gerrit_producer_code_dir"></a> [gerrit\_producer\_code\_dir](#input\_gerrit\_producer\_code\_dir) | The relative path to the Gerrit producer source code directory. | `string` | n/a | yes |
-| <a name="input_gerrit_producer_entry_point"></a> [gerrit\_producer\_entry\_point](#input\_gerrit\_producer\_entry\_point) | The name of the Python function to be executed for Gerrit events. | `string` | n/a | yes |
 | <a name="input_image_tag"></a> [image\_tag](#input\_image\_tag) | Deployed image tag | `string` | n/a | yes |
 | <a name="input_ingress_class_name"></a> [ingress\_class\_name](#input\_ingress\_class\_name) | Kubernetes ingress class name for the app ingress | `string` | `"cloudflare-tunnel"` | no |
 | <a name="input_jira_password"></a> [jira\_password](#input\_jira\_password) | n/a | `string` | n/a | yes |

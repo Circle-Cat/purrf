@@ -32,20 +32,17 @@ module "purrf_instance" {
   microsoft_lifecycle_code_dir    = "../../../backend/producers/microsoft_lifecycle_notification_handler"
   microsoft_lifecycle_entry_point = "lifecycle_notification_webhook"
 
-  gerrit_producer_code_dir    = "../../../backend/producers/gerrit_producer"
-  gerrit_producer_entry_point = "gerrit_event_webhook"
-  jira_password               = var.jira_password
-  gerrit_http_pass            = var.gerrit_http_pass
-  github_app_id               = "5962853"
-  github_app_installation_id  = "186726822"
-  github_app_private_key      = var.github_app_private_key
-  linear_client_id            = var.linear_client_id
-  linear_client_secret        = var.linear_client_secret
-  cf_aud_tag                  = "8187a0acb20eed9fe7b5d2290977c85490f6c7f3844595f521dc6f3328ca37d0"
-  azure_client_id             = "8f3f85f2-be71-4ed5-95e8-3c777f4c6e13"
-  azure_tenant_id             = "08502fd6-503a-4dfd-85b7-f13b141dc0c4"
-  teams_bot_app_id            = module.teams_bot.app_id
-  ld_sdk_key                  = data.terraform_remote_state.ld.outputs.api_keys["test"]
+  jira_password              = var.jira_password
+  github_app_id              = "5962853"
+  github_app_installation_id = "186726822"
+  github_app_private_key     = var.github_app_private_key
+  linear_client_id           = var.linear_client_id
+  linear_client_secret       = var.linear_client_secret
+  cf_aud_tag                 = "8187a0acb20eed9fe7b5d2290977c85490f6c7f3844595f521dc6f3328ca37d0"
+  azure_client_id            = "8f3f85f2-be71-4ed5-95e8-3c777f4c6e13"
+  azure_tenant_id            = "08502fd6-503a-4dfd-85b7-f13b141dc0c4"
+  teams_bot_app_id           = module.teams_bot.app_id
+  ld_sdk_key                 = data.terraform_remote_state.ld.outputs.api_keys["test"]
 
   auth0_google_client_id     = var.auth0_google_client_id
   auth0_google_client_secret = var.auth0_google_client_secret
@@ -66,8 +63,6 @@ module "purrf_instance" {
   gmail_sender_inquiries    = "inquiries-test@circlecat.org"
   # Send no email from test; see staging's main.tf.
   email_sending_enabled = false
-  # Gerrit is collected on prod only.
-  gerrit_collection_enabled = false
   # Staging claims the aliases' mail; see its main.tf.
   gmail_inbox_enabled = false
 

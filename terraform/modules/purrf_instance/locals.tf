@@ -54,11 +54,7 @@ locals {
 
 locals {
   # Pub/Sub
-  # Gerrit's topic and webhook function exist only where its events are kept.
-  pubsub_names = concat(
-    ["chat-google-events", "chat-microsoft-events"],
-    var.gerrit_collection_enabled ? ["gerrit-events"] : [],
-  )
+  pubsub_names = ["chat-google-events", "chat-microsoft-events"]
 
   # Gateway Worker paths for the subscriptions that can be delivered by push.
   # A subscription absent here, or every one while pubsub_event_push_enabled
@@ -66,7 +62,6 @@ locals {
   pubsub_push_paths = {
     "chat-google-events"    = "/pubsub/push/google-chat"
     "chat-microsoft-events" = "/pubsub/push/microsoft-chat"
-    "gerrit-events"         = "/pubsub/push/gerrit"
   }
 
   # A pushed message is processed while Pub/Sub waits, and a Google Chat batch
@@ -108,18 +103,6 @@ locals {
         }
       },
     },
-    var.gerrit_collection_enabled ? {
-      "gerrit-events" = {
-        source_dir  = "${path.module}/${var.gerrit_producer_code_dir}"
-        entry_point = var.gerrit_producer_entry_point
-        memory_mb   = 256
-        need_redis  = true
-        env_vars = {
-          PROJECT_ID = var.gcp_project_id
-          TOPIC_ID   = google_pubsub_topic.topics["gerrit-events"].name
-        }
-      }
-    } : {},
   )
 }
 

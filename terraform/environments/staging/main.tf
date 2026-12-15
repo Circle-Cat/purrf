@@ -28,20 +28,17 @@ module "purrf_instance" {
   microsoft_lifecycle_code_dir    = "../../../backend/producers/microsoft_lifecycle_notification_handler"
   microsoft_lifecycle_entry_point = "lifecycle_notification_webhook"
 
-  gerrit_producer_code_dir    = "../../../backend/producers/gerrit_producer"
-  gerrit_producer_entry_point = "gerrit_event_webhook"
-  jira_password               = var.jira_password
-  gerrit_http_pass            = var.gerrit_http_pass
-  github_app_id               = "5962853"
-  github_app_installation_id  = "186726822"
-  github_app_private_key      = var.github_app_private_key
-  linear_client_id            = var.linear_client_id
-  linear_client_secret        = var.linear_client_secret
-  cf_aud_tag                  = "3a069a38522a7ef33aed95d4e58671081380c261391fa14d3433f637f4a0da2a"
-  azure_client_id             = "8f3f85f2-be71-4ed5-95e8-3c777f4c6e13"
-  azure_tenant_id             = "08502fd6-503a-4dfd-85b7-f13b141dc0c4"
-  ld_sdk_key                  = data.terraform_remote_state.ld.outputs.api_keys["staging"]
-  tailscale_proxy             = "http://outbound.tailscale.svc.cluster.local:1055"
+  jira_password              = var.jira_password
+  github_app_id              = "5962853"
+  github_app_installation_id = "186726822"
+  github_app_private_key     = var.github_app_private_key
+  linear_client_id           = var.linear_client_id
+  linear_client_secret       = var.linear_client_secret
+  cf_aud_tag                 = "3a069a38522a7ef33aed95d4e58671081380c261391fa14d3433f637f4a0da2a"
+  azure_client_id            = "8f3f85f2-be71-4ed5-95e8-3c777f4c6e13"
+  azure_tenant_id            = "08502fd6-503a-4dfd-85b7-f13b141dc0c4"
+  ld_sdk_key                 = data.terraform_remote_state.ld.outputs.api_keys["staging"]
+  tailscale_proxy            = "http://outbound.tailscale.svc.cluster.local:1055"
 
   auth0_google_client_id     = var.auth0_google_client_id
   auth0_google_client_secret = var.auth0_google_client_secret
@@ -69,8 +66,6 @@ module "purrf_instance" {
   # Staging people are real colleagues: send them no email. The backend
   # reads this at start, so restart it after applying a change.
   email_sending_enabled = false
-  # Gerrit is collected on prod only.
-  gerrit_collection_enabled = false
 
   # The shared mailbox has one watch topic, owned by test. Mail to the aliases
   # is claimed here rather than on test: only one of the two may claim it, or

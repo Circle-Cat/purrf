@@ -3,11 +3,6 @@ variable "jira_password" {
   sensitive = true
 }
 
-variable "gerrit_http_pass" {
-  type      = string
-  sensitive = true
-}
-
 variable "github_app_private_key" {
   description = "PEM private key of the GitHub App that reads code activity; supply via TF_VAR_github_app_private_key=\"$(cat key.pem)\"."
   type        = string
