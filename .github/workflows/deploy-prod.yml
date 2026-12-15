@@ -1,0 +1,104 @@
+name: Deploy Prod
+
+# Deploys a release's staging-tested image to prod. A release's promote PR
+# (promote.yml, target=prod) carries only the code, with a "Release: <tag>"
+# line in its body; when it merges into prod, this writes the image recorded on
+# that tag (release-image.sh) and the tag itself into envs/prod.yaml on the
+# deploy-config branch, which the purrf-prod ArgoCD Application reads. Prod
+# never rebuilds.
+#
+# Run it by hand with release_tag when the automatic run did not happen or
+# failed, or for a release that changes only the image. A merged PR into prod
+# without a "Release:" line (a hand-made fix, say) deploys nothing.
+on:
+  pull_request:
+    types: [closed]
+    branches: [prod]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: The release/<...> tag whose image prod should run.
+        required: true
+
+# One prod deploy at a time, in order; never cancel one halfway.
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-prod:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate app token
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.PURRF_BOT_APP_ID }}
+          private-key: ${{ secrets.PURRF_BOT_PRIVATE_KEY }}
+
+      # A merged promote PR was already approved; a manual run is limited to
+      # purrf-maintainers, as Promote and Cut Release are.
+      - name: Authorize actor
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          ACTOR: ${{ github.actor }}
+          ORG: ${{ github.repository_owner }}
+        run: |
+          set -o errexit -o pipefail -o nounset
+          if ! resp=$(gh api "orgs/$ORG/teams/purrf-maintainers/memberships/$ACTOR" 2>&1); then
+            echo "::error::Membership lookup for $ACTOR failed (token/permission or team slug):"
+            echo "$resp"
+            exit 1
+          fi
+          state=$(echo "$resp" | jq -r '.state // "unknown"')
+          if [ "$state" != "active" ]; then
+            echo "::error::$ACTOR is not an active member of purrf-maintainers (state: $state); cannot deploy prod."
+            exit 1
+          fi
+
+      # The chart the image is checked against is prod's, as just merged.
+      - uses: actions/checkout@v4
+        with:
+          ref: prod
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Deploy the release's image to prod through deploy-config
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -o errexit -o pipefail -o nounset
+          if [ -n "$INPUT_TAG" ]; then
+            RELEASE_TAG="$INPUT_TAG"
+            source_ref="manual run by ${GITHUB_ACTOR}"
+          else
+            RELEASE_TAG=$(printf '%s\n' "$PR_BODY" | tr -d '\r' | sed -n 's/^Release: \(release\/[^[:space:]]*\)$/\1/p' | head -1)
+            source_ref="#$PR_NUMBER"
+            if [ -z "$RELEASE_TAG" ]; then
+              echo "::notice::#$PR_NUMBER has no 'Release:' line; nothing to deploy."
+              exit 0
+            fi
+          fi
+
+          git fetch -q --tags --force origin
+          if ! git rev-parse -q --verify "refs/tags/$RELEASE_TAG^{commit}" >/dev/null; then
+            echo "::error::tag '$RELEASE_TAG' not found."
+            exit 1
+          fi
+          IMAGE_TAG=$(.github/scripts/release-image.sh "$RELEASE_TAG")
+          export IMAGE_TAG RELEASE_TAG
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          .github/scripts/update-deploy-config.sh prod \
+            '.image.tag = strenv(IMAGE_TAG) | .releaseTag = strenv(RELEASE_TAG)' \
+            "prod: deploy ${RELEASE_TAG}, image ${IMAGE_TAG} (from ${source_ref})"
+
+          echo "Prod deploys \`$RELEASE_TAG\` (image \`$IMAGE_TAG\`)." >> "$GITHUB_STEP_SUMMARY"
