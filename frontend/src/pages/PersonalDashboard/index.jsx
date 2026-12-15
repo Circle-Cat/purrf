@@ -120,16 +120,8 @@ const PersonalDashboard = () => {
 
   const { isEnabled: isLeaveEnabled } = useLeaveEnabled();
   // Whether the feature applies to the viewer at all.
-  const {
-    isCovered,
-    availableHours,
-    pendingHours,
-    usedHours,
-    approverName,
-    approverLdap,
-    approverProblem,
-    refresh: refreshLeave,
-  } = useLeaveStanding({ enabled: isLeaveEnabled });
+  const { isCovered, availableHours, pendingHours, usedHours } =
+    useLeaveStanding({ enabled: isLeaveEnabled });
 
   return (
     <div className="personal-dashboard space-y-5">
@@ -211,10 +203,6 @@ const PersonalDashboard = () => {
           availableHours={availableHours}
           pendingHours={pendingHours}
           usedHours={usedHours}
-          approverName={approverName}
-          approverLdap={approverLdap}
-          approverProblem={approverProblem}
-          onFiled={refreshLeave}
         />
       )}
 

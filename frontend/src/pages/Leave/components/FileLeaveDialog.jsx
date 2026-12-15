@@ -170,7 +170,7 @@ const FileLeaveDialog = ({
     <Dialog open={isOpen} onOpenChange={(open) => !open && close()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Request leave</DialogTitle>
+          <DialogTitle>New request</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4">

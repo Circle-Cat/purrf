@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { Navigate } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ROUTE_PATHS } from "@/constants/RoutePaths";
+import FileLeaveDialog from "@/pages/Leave/components/FileLeaveDialog";
 import MyRequestRow from "@/pages/Leave/RequestsPage/components/MyRequestRow";
 import { useLeaveStanding } from "@/pages/Leave/hooks/useLeaveStanding";
 import { useLeaveEnabled } from "@/pages/Leave/hooks/useLeaveEnabled";
@@ -15,12 +17,10 @@ import { LEAVE_CALENDAR_ZONE_LABEL } from "@/pages/Leave/utils/leaveDates";
 /**
  * LeaveRequestsPage
  *
- * Everything the signed-in employee has asked for.
- *
- * A list and nothing else. Asking for leave and looking up company holidays
- * both live on the dashboard card, because they are things you do rather than
- * things you read, and putting them here too would be two places to start the
- * same action.
+ * Everything the signed-in employee has asked for, and where a new request
+ * starts: paid leave, sick leave or working a holiday for paid leave hours.
+ * Filing it here puts it straight into the list it joins, which reloads with
+ * the figures the server worked out.
  *
  * Behind the leave feature flag, and the address is covered as well as the
  * entry point. Somebody the feature does not apply to is sent away rather than
@@ -36,6 +36,9 @@ const LeaveRequestsPage = () => {
     isLoading: isCoverageLoading,
     loadError: coverageLoadError,
     reload: reloadCoverage,
+    approverName,
+    approverLdap,
+    approverProblem,
   } = useLeaveStanding({
     enabled: isEnabled,
   });
@@ -43,11 +46,14 @@ const LeaveRequestsPage = () => {
     requests,
     isLoading,
     loadError,
+    isSaving,
     saveError,
     withdrawingId,
     load,
+    file,
     withdraw,
   } = useMyLeaveRequests({ enabled: isEnabled });
+  const [isFiling, setIsFiling] = useState(false);
 
   if (!isReady) {
     return <p className="text-sm text-muted-foreground">Loading…</p>;
@@ -97,11 +103,16 @@ const LeaveRequestsPage = () => {
         </span>
       </div>
 
-      {saveError && <p className="text-sm text-red-700">{saveError}</p>}
+      {/* A refused filing shows in the dialog, which stays open; only a
+          refused withdrawal belongs up here. */}
+      {saveError && !isFiling && (
+        <p className="text-sm text-red-700">{saveError}</p>
+      )}
 
       <Card className="border-gray-200 shadow-sm">
-        <CardHeader>
+        <CardHeader className="flex flex-row items-center justify-between gap-3">
           <CardTitle className="text-lg font-semibold">My requests</CardTitle>
+          <Button onClick={() => setIsFiling(true)}>New request</Button>
         </CardHeader>
         <CardContent>
           {isLoading && (
@@ -138,6 +149,17 @@ const LeaveRequestsPage = () => {
           )}
         </CardContent>
       </Card>
+
+      <FileLeaveDialog
+        isOpen={isFiling}
+        isSaving={isSaving}
+        saveError={saveError}
+        onClose={() => setIsFiling(false)}
+        onSubmit={file}
+        approverName={approverName}
+        approverLdap={approverLdap}
+        approverProblem={approverProblem}
+      />
     </div>
   );
 };
