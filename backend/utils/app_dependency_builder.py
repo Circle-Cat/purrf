@@ -412,7 +412,13 @@ class AppDependencyBuilder:
             launchdarkly_client=self.launchdarkly_client,
         )
 
-        self.gerrit_client = GerritClient()
+        # The Gerrit server is gone. Without its settings the client is absent;
+        # collection stays off there, so nothing asks for it.
+        try:
+            self.gerrit_client = GerritClient()
+        except ValueError as error:
+            self.logger.warning("Gerrit client disabled: %s", error)
+            self.gerrit_client = None
         # Without GitHub App credentials the client is absent and the sync
         # endpoint answers 503 instead of the whole app failing to start.
         try:
