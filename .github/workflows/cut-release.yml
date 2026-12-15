@@ -6,10 +6,9 @@ name: Cut Release
 # Promote with target=prod and the tag this workflow prints.
 #
 # Why a workflow (vs `git tag` locally): it validates the tag target BEFORE
-# creating it -- the commit must be on the staging branch, and the image
-# staging runs (envs/staging.yaml on deploy-config) must carry every backend
-# change up to it. The tag records that image ("Image: <tag>" in its message),
-# and the prod release reuses it verbatim. A tag cut at the wrong point fails
+# creating it -- the commit must be on the staging branch and must carry a
+# pinned image in values-staging.yaml (the prod promotion reads image.tag at
+# the tag and reuses that image verbatim). A tag cut at the wrong point fails
 # here instead of failing later inside the prod promotion.
 
 on:
@@ -18,10 +17,8 @@ on:
       sha:
         description: >-
           Staging commit to release. Leave empty for the current staging tip.
-          The release ships the image staging runs now, so the commit must be
-          at or after the one that image was built from, with no backend
-          change after it: a point staging has since moved past with a new
-          backend build cannot be released.
+          Pass the exact SHA you acceptance-tested if staging may have moved
+          on since.
         required: false
         default: ''
       notes:
@@ -103,24 +100,12 @@ jobs:
             exit 1
           fi
 
-          # The release ships the image staging runs now. Its tag is the staging
-          # commit it was built from, which must be at or before the release
-          # point, with no backend change in between that the image lacks --
-          # e.g. a promote whose staging build has not finished yet.
-          git fetch -q origin deploy-config
-          IMAGE_TAG=$(git show FETCH_HEAD:envs/staging.yaml | yq '.image.tag')
-          if ! git rev-parse -q --verify "$IMAGE_TAG^{commit}" >/dev/null \
-             || ! git merge-base --is-ancestor "$IMAGE_TAG" "$SHA"; then
-            echo "::error::staging runs image $IMAGE_TAG, which is not built from $SHA or a commit before it. Cut at the commit the image was built from, or later."
-            exit 1
-          fi
-          # Same paths as deploy-staging.yml's trigger.
-          unbuilt=$(git log --format='%h %s' "$IMAGE_TAG..$SHA" -- \
-            backend tools alembic_setup alembic.ini requirements.txt \
-            MODULE.bazel MODULE.bazel.lock BUILD py_layer.bzl .bazelversion)
-          if [ -n "$unbuilt" ]; then
-            echo "::error::staging's image $IMAGE_TAG lacks these backend changes up to $SHA; wait for the staging build, or cut at an earlier commit:"
-            echo "$unbuilt"
+          # The prod promotion reuses the image pinned at the tag; refuse to
+          # tag a point whose values-staging.yaml has no usable pin (e.g. a
+          # commit from before its image-pin PR merged).
+          IMAGE_TAG=$(git show "$SHA:helm/purrf/values-staging.yaml" | yq '.image.tag')
+          if [ -z "$IMAGE_TAG" ] || [ "$IMAGE_TAG" = "null" ]; then
+            echo "::error::no image.tag in values-staging.yaml at $SHA; merge the image-pin PR first or pass the post-pin commit."
             exit 1
           fi
 
@@ -152,16 +137,9 @@ jobs:
             BODY="$NOTES"$'\n\n'
           fi
           printf -v BODY '%s%s\n%s\n\nStaging-tested image: `%s`\nRelease point: %s' "$BODY" "$CHANGES_HEADING" "$CHANGES" "$IMAGE_TAG" "$SHA"
-
-          # An annotated tag, so the image travels with it: deploy-prod.yml and
-          # promote.yml read the "Image:" line (release-image.sh).
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$TAG" "$SHA" -m "Release ${TAG#release/}" -m "Image: $IMAGE_TAG"
-          git push origin "refs/tags/$TAG"
           gh release create "$TAG" \
             --repo "$REPO" \
-            --verify-tag \
+            --target "$SHA" \
             --title "Release ${TAG#release/}" \
             --notes "$BODY"
 

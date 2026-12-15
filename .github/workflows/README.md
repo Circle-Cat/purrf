@@ -19,13 +19,8 @@ feature PRs ─► main ─promote─► staging ─promote(by tag)─► prod
 - `staging` / `prod` — environment branches. ArgoCD (backend) and Cloudflare
   Pages (frontend) watch them directly, so **merging into them is the
   deployment**. Their content arrives exclusively via cherry-pick promotions
-  (machine-enforced by `promotion-guard`); never push to them directly.
-- `deploy-config` — what each environment runs: `envs/test.yaml`,
-  `envs/staging.yaml`, `envs/prod.yaml`, read by the ArgoCD Applications
-  alongside the chart from `main`/`staging`/`prod`. It shares no history with
-  the code branches and is never promoted. The deploy workflows push image
-  tags to it (purrf-bot bypass); everything else changes by pull request. See
-  its README.
+  (machine-enforced by `promotion-guard`), except each branch's own
+  `values-<env>.yaml` image pin; never push to them directly.
 
 Because promotions are cherry-picks, `staging`/`prod` histories intentionally
 diverge from `main`. "What is still unreleased" is computed by patch-id
@@ -34,9 +29,9 @@ diverge from `main`. "What is still unreleased" is computed by patch-id
 ## Access control
 
 - **`main` PRs** need **2 approvals, who from `@Circle-Cat/purrf-maintainers`**.
-- **Promote** (`promote.yml`), **Cut Release** and a manual run of **Deploy
-  Prod** can only be run by members of `purrf-maintainers` — an authorize step
-  checks the triggering actor's team membership and fails the run otherwise.
+- **Promote** (`promote.yml`) can only be run by members of
+  `purrf-maintainers` — an authorize step checks the triggering actor's team
+  membership and fails the run otherwise.
 
 ## Day-to-day development
 
@@ -60,15 +55,13 @@ deployed** — not built once on `main`. Promotions are selective, so
 `staging`/`prod` trees are subsets of `main`; an image built from `main` would
 contain un-promoted code.
 
-- `main` → `deploy-test.yml` builds the image and writes its tag into
-  `envs/test.yaml` on `deploy-config` → ArgoCD test.
-- `staging` → `deploy-staging.yml` builds from `staging` and writes its tag
-  into `envs/staging.yaml` → ArgoCD staging. The code already passed review in
-  the promote PR, so there is no second PR for the image.
-- `prod` does **not** build — it **reuses the exact image tested on staging**:
-  Cut Release records staging's image on the release tag, and
-  `deploy-prod.yml` writes it into `envs/prod.yaml` when the release's promote
-  PR merges. So the prod backend binary is byte-identical to what was validated.
+- `main` → `deploy-test.yml` builds the image and commits the tag into
+  `values-test.yaml` on `main` (app token, `main` ruleset bypass) → ArgoCD test.
+- `staging` → `deploy-staging.yml` builds from `staging` and opens a **PR**
+  pinning `values-staging.yaml` (no bypass; a maintainer merges) → ArgoCD staging.
+- `prod` does **not** build — it **reuses the exact image tested on staging**
+  (the prod promotion pins `values-prod.yaml` to that same tag). So the prod
+  backend binary is byte-identical to what was validated.
 
 **Frontend** is built by Cloudflare Pages directly from the branch code (no
 image). It rides the same promotion gating — only cherry-picked frontend code
@@ -111,8 +104,8 @@ merge **with a merge commit** — never squash/rebase (that strips the trailers
 the guard depends on).
 
 Merging triggers `deploy-staging.yml`: it builds the image from `staging` and
-writes it into `envs/staging.yaml`; ArgoCD then syncs the backend. The
-frontend rebuilds from the `staging` branch.
+opens a `values-staging.yaml` pin PR. **Review and merge that pin PR too**;
+ArgoCD then syncs the backend. The frontend rebuilds from the `staging` branch.
 
 ### 2. Verify on staging
 
@@ -125,10 +118,9 @@ When a batch passes, run **Cut Release** (Actions → Cut Release → Run
 workflow):
 
 - `sha`: the exact staging commit you validated, or empty for the current
-  staging tip. The release ships the image staging runs now (`envs/staging.yaml`),
-  so the point must be at or after the commit that image was built from, with
-  no backend change after it — the workflow refuses a point whose staging
-  build has not finished, or that staging has already moved past.
+  staging tip. Must be the commit **after** its image-pin PR merged (what
+  ArgoCD deployed) — the workflow refuses a point whose `values-staging.yaml`
+  has no image pin.
 - `notes`: a high-level summary of what the release brings, shown above the
   list of changes. The workflow does not require it, but write one. The
   workflow lists the changes itself: the title of every PR commit between the previous
@@ -136,15 +128,11 @@ workflow):
 - `tag`: empty for `release/<YYYY.MM.DD>` (UTC today); pass e.g.
   `release/2026.07.16.2` for a second cut on the same day.
 
-It validates the point, creates an annotated tag whose message records the
-image (`Image: <tag>`), publishes a GitHub Release, and prints the exact
-Promote inputs for step 4. Equivalent manual fallback:
+It validates the point is on `staging`, creates the tag and a GitHub Release,
+and prints the exact Promote inputs for step 4. Equivalent manual fallback:
 
 ```bash
-git tag -a release/2026.06.16 <validated-staging-sha> \
-  -m "Release 2026.06.16" -m "Image: <staging image tag>"
-git push origin refs/tags/release/2026.06.16
-gh release create release/2026.06.16 --verify-tag \
+gh release create release/2026.06.16 --target <validated-staging-sha> \
   --title "Release 2026.06.16" --notes "<summary of what's in it>"
 ```
 
@@ -161,37 +149,27 @@ Run **Promote** with:
 
 With `commits` empty it cherry-picks the staging commits **after the release prod
 is running, up to the tag**, oldest first by ancestry (skipping staging's
-env-pin commits). The running release is the one `envs/prod.yaml` on
-`deploy-config` records as `releaseTag`; without one it is the newest
-`release/*` tag carrying prod's image. When neither works, or that tag is not
-an ancestor of the new one because staging's history was rewritten, the run
-stops and asks for `commits` instead. The PR carries only code, with a
-`Release: <tag>` line first in its body; its title says the image the release
-brings, or `image unchanged`. `promotion-guard` + `lint-and-test` + maintainer
-review, then merge with a **merge commit**.
-
-Merging triggers `deploy-prod.yml`: it reads the `Release:` line, takes the
-image recorded on the tag, and writes it and the new `releaseTag` into
-`envs/prod.yaml`; ArgoCD prod then pulls the exact staging-tested image. The
-frontend rebuilds from the `prod` branch. If that run did not happen or
-failed, or a release changes only the image (Promote then refuses, as there
-is no code to carry), run **Deploy Prod** by hand with the `release_tag`.
-
-To roll prod's image back, open a pull request on `deploy-config` that
-changes `image.tag` alone in `envs/prod.yaml`. Leave `releaseTag` as it is:
-the next Promote starts from it, and an older one would make it pick
-already-released commits again (Deploy Prod refuses an older release for the
-same reason). The chart and frontend stay on the newer code.
+env-pin commits). The running release is the one `values-prod.yaml` on `prod`
+records as `releaseTag`. Before that field existed it was found by image: the
+`release/*` tag whose `values-staging.yaml` image matches `values-prod.yaml`.
+When neither works, or that tag is not an ancestor of the new one because
+staging's history was rewritten, the run stops and asks for `commits` instead.
+It then reads the tested image tag from `values-staging.yaml@<tag>`, and pins
+`values-prod.yaml` to it and to the new `releaseTag` — all in one PR. A release
+that changes only Helm or config keeps prod's image; the PR title then says
+`image unchanged`. `promotion-guard` + `lint-and-test` +
+maintainer review, then merge with a **merge commit**. ArgoCD prod pulls the
+exact staging-tested image; the frontend rebuilds from the `prod` branch.
 
 ## Invariants
 
 - Every commit on `prod` traces to `staging`, and every commit on `staging`
-  traces to `main` — enforced by `promotion-guard`.
-- Merging an environment branch **is** the deployment: the deploy workflows
-  follow on their own.
+  traces to `main` — enforced by `promotion-guard`, except each branch's own
+  `values-<env>.yaml` image pin.
+- Merging an environment branch **is** the deployment. No separate deploy step.
 - Only `purrf-maintainers` can promote.
 - `prod` runs the **exact** backend image validated on `staging` (reuse, no
   rebuild). The frontend is rebuilt from the same source.
 - The manual actions in a release are: trigger Promote to staging, merge the
-  staging promotion PR, validate and `release/...`-tag, trigger Promote to
-  prod, merge the prod PR.
+  staging promotion + pin PRs, validate and `release/...`-tag, trigger Promote
+  to prod, merge the prod PR.
