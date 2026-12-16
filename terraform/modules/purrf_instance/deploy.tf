@@ -34,6 +34,7 @@ resource "kubernetes_secret" "purrf_app" {
     MENTORSHIP_MENTOR_ONBOARDING_LINK = "https://circle-cat-inc-3811.reach360.com/share/course/3d9db106-543a-4d4d-98c2-7edee343d53f"
     MENTORSHIP_MENTEE_ONBOARDING_LINK = "https://learn.circlecat.cn/course/view.php?id=16"
     RESUME_BUCKET                     = google_storage_bucket.resumes.name
+    CHAT_MESSAGES_BUCKET              = google_storage_bucket.chat_messages.name
 
     # The content host is a separate origin so course JavaScript cannot read
     # the app's Access cookie; see local.domains.training_content.
