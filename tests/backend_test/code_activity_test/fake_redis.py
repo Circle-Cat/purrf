@@ -64,13 +64,15 @@ class FakeRedis:
         return self.hashes.get(key, {}).get(field)
 
     def zrangebyscore(self, key, low, high, withscores=False):
-        low, high = float(low), float(high)
+        # redis-py's "(5" is an upper bound that leaves 5 itself out.
+        below = str(high).startswith("(")
+        low, high = float(low), float(str(high).removeprefix("("))
         members = [
             (m, float(score))
             for m, score in sorted(
                 self.zsets.get(key, {}).items(), key=lambda kv: kv[1]
             )
-            if low <= score <= high
+            if low <= score <= high and not (below and score == high)
         ]
         return members if withscores else [m for m, _ in members]
 
