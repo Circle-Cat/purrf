@@ -132,23 +132,6 @@ class TestGoogleChatEvents(TestCase):
         self.assertEqual(self.saved(), before)
         self.assertEqual(self.redis.members(self.CREATED_INDEX), {"m1"})
 
-    def test_older_message_keeps_its_text_in_redis_until_it_is_exported(self):
-        older = json.dumps({
-            "sender": "alice",
-            "thread_id": "t1",
-            "text": [{"value": "hello", "createTime": "2026-12-01T10:00:00Z"}],
-            "is_deleted": False,
-            "attachment": [],
-        })
-        self.redis.strings[self.NAME] = older
-        self.redis.zsets[self.CREATED_INDEX] = {"m1": 1.0}
-
-        self.created()
-        self.edited("bye", 5)
-
-        self.assertEqual(self.redis.strings[self.NAME], older)
-        self.assertEqual(self.texts(), ["hello", "bye"])
-
 
 class TestTeamsEvents(IsolatedAsyncioTestCase):
     CREATED_INDEX = "microsoft:chat:created:alice"
@@ -247,25 +230,6 @@ class TestTeamsEvents(IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(self.saved(), before)
-
-    async def test_edit_after_a_reaction_on_an_older_message(self):
-        types = MicrosoftChatMessagesChangeType
-        stamp = "2026-12-01T10:0{}:00.000000Z"
-        self.redis.zsets[self.CREATED_INDEX] = {"m1": 1.0}
-        self.redis.strings["microsoft:messages:m1"] = json.dumps({
-            "sender": "alice",
-            "text": [
-                {"value": "hello", "create_time": stamp.format(0)},
-                {"value": "hello", "create_time": stamp.format(1)},
-            ],
-            "reply_to": None,
-            "attachment": [],
-        })
-
-        await self.send(types.UPDATED, self.message("bye", 5))
-        await self.send(types.DELETED, self.message(minute=6, deleted=True))
-
-        self.assertEqual(self.texts(), ["hello", "hello", "bye"])
 
     async def test_changes_to_a_message_sent_before_the_window_are_ignored(self):
         types = MicrosoftChatMessagesChangeType

@@ -16,9 +16,7 @@ later is not reflected, as old weeks are not meant to be exact.
 
 After counting, what Redis keeps of messages sent before the week the previous
 count ended with is removed; the totals have had those since then. With a
-count every week that leaves the window and the week before it. A message
-whose details still hold its text is left until the text has been moved to
-the chat message bucket.
+count every week that leaves the window and the week before it.
 
 A message counts once it is in its sender's created index and falls in the
 week it was sent (UTC). Deleting a message moves it out of that index, so
@@ -32,7 +30,6 @@ match ldaps without regard to case and add them up.
 """
 
 import asyncio
-import json
 from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 
@@ -43,7 +40,6 @@ from backend.common.constants import (
     CHAT_WEEKLY_LAST_COUNTED_WEEK_KEY,
     CREATED_GOOGLE_CHAT_MESSAGES_INDEX_KEY,
     DELETED_GOOGLE_CHAT_MESSAGES_INDEX_KEY,
-    MICROSOFT_CHAT_MESSAGES_DETAILS_KEY,
     MICROSOFT_CHAT_MESSAGES_INDEX_KEY,
     MicrosoftChatMessagesChangeType,
 )
@@ -141,7 +137,7 @@ class ChatWeeklyCounter:
         Returns:
             dict: Per source, how many weeks and rows were written, whether it
             was the first count, and how many messages were ``trimmed`` from
-            Redis or ``kept_with_text`` there, for the job's log.
+            Redis, for the job's log.
         """
         oldest = window_start(self.today())
         report = {}
@@ -190,7 +186,6 @@ class ChatWeeklyCounter:
                 "rows": len(rows),
                 "first_run": latest is None,
                 "trimmed": 0,
-                "kept_with_text": 0,
             }
 
         # After every source is counted, so a failure here leaves none out.
@@ -201,15 +196,14 @@ class ChatWeeklyCounter:
             # recount running at the same time may have read that record, and
             # counts from the week after it.
             before = day_start(min(week, oldest))
-            trimmed, kept = await asyncio.to_thread(self.trim_messages, source, before)
+            trimmed = await asyncio.to_thread(self.trim_messages, source, before)
             self.logger.info(
-                "Chat messages sent before %s (%s): trimmed %d, kept %d with text",
+                "Chat messages sent before %s (%s): trimmed %d",
                 before.date(),
                 source,
                 trimmed,
-                kept,
             )
-            report[source].update(trimmed=trimmed, kept_with_text=kept)
+            report[source]["trimmed"] = trimmed
         return report
 
     def count_messages(
@@ -260,7 +254,7 @@ class ChatWeeklyCounter:
             for (ldap, space, week), messages in totals.items()
         ]
 
-    def trim_messages(self, source: str, before: datetime) -> tuple[int, int]:
+    def trim_messages(self, source: str, before: datetime) -> int:
         """Remove what Redis keeps of a source's messages sent before a moment.
 
         Args:
@@ -268,11 +262,10 @@ class ChatWeeklyCounter:
             before: Messages sent from this moment on stay.
 
         Returns:
-            tuple[int, int]: How many messages were removed, and how many were
-            left because their details still hold text.
+            int: How many messages were removed.
         """
         parse = _google_index if source == GOOGLE_CHAT_SOURCE else _microsoft_index
-        trimmed = kept = 0
+        trimmed = 0
         for pattern in _TRIM_PATTERNS[source]:
             for key in set(self.redis_client.scan_iter(match=pattern, count=1000)):
                 parsed = parse(key)
@@ -283,30 +276,13 @@ class ChatWeeklyCounter:
                 )
                 for start in range(0, len(old), _TRIM_BATCH):
                     ids = old[start : start + _TRIM_BATCH]
-                    removable = self._without_text(source, parsed[1], ids)
-                    kept += len(ids) - len(removable)
-                    trimmed += len(removable)
-                    if not removable:
-                        continue
                     # In one transaction: a deletion that finds the details
                     # expects the index entry too.
                     pipe = self.redis_client.pipeline()
-                    pipe.zrem(key, *removable)
-                    pipe.delete(*removable.values())
+                    pipe.zrem(key, *ids)
+                    if source == GOOGLE_CHAT_SOURCE:
+                        _, space = parsed
+                        pipe.delete(*(f"spaces/{space}/messages/{i}" for i in ids))
                     pipe.execute()
-        return trimmed, kept
-
-    def _without_text(self, source: str, space: str, ids: list[str]) -> dict[str, str]:
-        """The messages whose details in Redis hold no text, if they have any:
-        message ID to the key of the details."""
-        keys = [
-            f"spaces/{space}/messages/{message_id}"
-            if source == GOOGLE_CHAT_SOURCE
-            else MICROSOFT_CHAT_MESSAGES_DETAILS_KEY.format(message_id=message_id)
-            for message_id in ids
-        ]
-        return {
-            message_id: key
-            for message_id, key, raw in zip(ids, keys, self.redis_client.mget(keys))
-            if not (raw and json.loads(raw).get("text"))
-        }
+                    trimmed += len(ids)
+        return trimmed

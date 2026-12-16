@@ -1,6 +1,5 @@
 import asyncio
 import re
-import json
 from collections.abc import Callable
 from datetime import date, datetime, timezone
 
@@ -8,7 +7,6 @@ from backend.common.activity_window import day_start, window_start
 from backend.common.constants import (
     MicrosoftChatMessagesChangeType,
     MICROSOFT_CHAT_MESSAGES_INDEX_KEY,
-    MICROSOFT_CHAT_MESSAGES_DETAILS_KEY,
     MicrosoftChatMessageAttachmentType,
     MicrosoftChatMessageType,
 )
@@ -219,7 +217,6 @@ class MicrosoftChatMessageUtil:
         sender_ldap: str,
         chat_id: str,
         is_deleted: bool | None = None,
-        stored: dict | None = None,
     ) -> dict:
         """
         A message's record for the chat message bucket.
@@ -230,11 +227,8 @@ class MicrosoftChatMessageUtil:
             chat_id: The Teams chat the message is in.
             is_deleted: True when its sender deleted it, after which Graph no
                     longer gives its text; None to leave the mark as it is.
-            stored: The message's details in Redis, which older messages have;
-                    the text they hold is kept too.
         """
-        stored = stored or {}
-        text = list(stored.get("text") or [])
+        text = []
         if not is_deleted:
             text.append({
                 "value": message.body.content if message.body else "",
@@ -255,16 +249,9 @@ class MicrosoftChatMessageUtil:
             ),
             text=text,
             is_deleted=is_deleted,
-            reply_to=reply_to or stored.get("reply_to"),
-            attachment=[*(stored.get("attachment") or []), *attachment],
+            reply_to=reply_to,
+            attachment=attachment,
         )
-
-    def _get_details(self, message_id: str) -> dict | None:
-        """A message's details in Redis, or None; only older messages have them."""
-        raw = self.redis_client.get(
-            MICROSOFT_CHAT_MESSAGES_DETAILS_KEY.format(message_id=message_id)
-        )
-        return json.loads(raw) if raw else None
 
     def _handle_update_message(self, message, sender_ldap: str, pipeline) -> None:
         """
@@ -436,7 +423,6 @@ class MicrosoftChatMessageUtil:
             sender_ldap,
             chat_id,
             is_deleted=is_deleted,
-            stored=self._get_details(message_id),
         )
         # Before the indexes are read: another event of this message may be
         # handled while this waits.

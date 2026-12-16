@@ -201,7 +201,6 @@ class ChatWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
                     "rows": 2,
                     "first_run": True,
                     "trimmed": 0,
-                    "kept_with_text": 0,
                 }
             },
         )
@@ -232,7 +231,6 @@ class ChatWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
                     "rows": 1,
                     "first_run": False,
                     "trimmed": 0,
-                    "kept_with_text": 0,
                 }
             },
         )
@@ -386,30 +384,6 @@ class ChatWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(report[MICROSOFT_CHAT_SOURCE]["trimmed"], 2)
 
-    async def test_messages_with_text_in_redis_are_not_trimmed(self):
-        self.last_counted(WINDOW_START)
-        before = at(2026, 9, 15)
-        text = [{"value": "hi"}]
-        self.google_message("with-text", before, text=text)
-        self.google_message("slim", before)
-        self.redis.zadd("microsoft:chat:deleted:bob", {"1": before, "2": before})
-        self.redis.set("microsoft:messages:1", json.dumps({"text": text}))
-
-        report = await self.counter.recount(self.session)
-
-        self.assertEqual(
-            self.redis.zsets,
-            {
-                "google:chat:created:alice:AAA": {"with-text": before},
-                "microsoft:chat:deleted:bob": {"1": before},
-            },
-        )
-        self.assertIsNotNone(self.redis.get("spaces/AAA/messages/with-text"))
-        self.assertIsNotNone(self.redis.get("microsoft:messages:1"))
-        for source in (GOOGLE_CHAT_SOURCE, MICROSOFT_CHAT_SOURCE):
-            self.assertEqual(report[source]["trimmed"], 1)
-            self.assertEqual(report[source]["kept_with_text"], 1)
-
     async def test_nothing_is_trimmed_when_the_weeks_are_not_written(self):
         self.last_counted(WINDOW_START)
         self.google_message("old", at(2026, 9, 15))
@@ -475,10 +449,11 @@ class ChatWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_failed_trim_leaves_every_source_counted(self):
         self.last_counted(WINDOW_START)
-        self.google_message("old", at(2026, 9, 15))
-        self.redis.set("spaces/AAA/messages/old", "not json")
 
-        with self.assertRaises(ValueError):
+        with (
+            patch.object(self.counter, "trim_messages", side_effect=ConnectionError),
+            self.assertRaises(ConnectionError),
+        ):
             await self.counter.recount(self.session)
 
         self.assertEqual(
