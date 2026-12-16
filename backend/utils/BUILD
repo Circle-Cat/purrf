@@ -3,11 +3,23 @@ load("@rules_python//python:defs.bzl", "py_library")
 package(default_visibility = ["//visibility:public"])
 
 py_library(
+    name = "chat_message_store",
+    srcs = [
+        "chat_message_store.py",
+    ],
+    deps = [
+        "@pypi//google_api_core",
+        "@pypi//google_cloud_storage",
+    ],
+)
+
+py_library(
     name = "google_chat_message_utils",
     srcs = [
         "google_chat_message_utils.py",
     ],
     deps = [
+        ":chat_message_store",
         "//backend/common:constants",
     ],
 )
@@ -39,6 +51,8 @@ py_library(
         "microsoft_chat_message_util.py",
     ],
     deps = [
+        ":chat_message_store",
+        "//backend/common:activity_window",
         "//backend/common:constants",
     ],
 )
@@ -98,6 +112,7 @@ py_library(
         "app_dependency_builder.py",
     ],
     deps = [
+        ":chat_message_store",
         ":date_time_util",
         ":fast_app_factory",
         ":google_chat_message_utils",
