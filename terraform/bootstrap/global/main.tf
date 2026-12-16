@@ -1,14 +1,15 @@
 # The backend sets no CORS headers, so this ruleset and the Access
 # applications below are the whole of purrf's CORS policy. Never add a
 # training-content host: it runs third-party course JavaScript, which must not
-# be able to read API responses.
+# be able to read API responses. The work guide gets one endpoint and no more:
+# its editor page loads a script from a CDN.
 resource "cloudflare_ruleset" "cors_headers" {
   zone_id = local.zone_id
   name    = "default"
   kind    = "zone"
   phase   = "http_response_headers_transform"
 
-  rules = [
+  rules = concat([
     for env in local.environments : {
       action      = "rewrite"
       description = "CORS Header for Purrf ${env.name}"
@@ -37,7 +38,26 @@ resource "cloudflare_ruleset" "cors_headers" {
         }
       }
     }
-  ]
+    ], [
+    {
+      # After the rule above, whose value it replaces: the guide shows readers
+      # the pages their own permissions call for.
+      action      = "rewrite"
+      description = "CORS Header for the work guide to read permissions"
+      enabled     = true
+
+      expression = "(http.host eq \"${local.environments.prod.api_host}\" and http.request.uri.path eq \"/api/permissions/me\" and any(http.request.headers[\"origin\"][*] eq \"https://${local.purrf_guide_host}\"))"
+
+      action_parameters = {
+        headers = {
+          "Access-Control-Allow-Origin" = {
+            operation = "set"
+            value     = "https://${local.purrf_guide_host}"
+          }
+        }
+      }
+    }
+  ])
 }
 
 resource "cloudflare_ruleset" "global_waf" {
