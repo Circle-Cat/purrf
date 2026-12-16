@@ -98,6 +98,7 @@ class TestMicrosoftChatMessageUtil(IsolatedAsyncioTestCase):
             date_time_util=self.mock_date_time_util,
             retry_utils=self.mock_retry_utils,
             chat_message_store=self.mock_store,
+            today=self.TEST_DATATIME.date,
         )
 
     def make_attachment(self, content_type, content_url=None, id=None):

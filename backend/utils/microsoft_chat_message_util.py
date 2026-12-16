@@ -1,6 +1,10 @@
 import asyncio
 import re
 import json
+from collections.abc import Callable
+from datetime import date, datetime, timezone
+
+from backend.common.activity_window import day_start, window_start
 from backend.common.constants import (
     MicrosoftChatMessagesChangeType,
     MICROSOFT_CHAT_MESSAGES_INDEX_KEY,
@@ -26,6 +30,7 @@ class MicrosoftChatMessageUtil:
         date_time_util,
         retry_utils,
         chat_message_store,
+        today: Callable[[], date] | None = None,
     ):
         """
         Initializes the MicrosoftChatMessageUtil with necessary clients and logger.
@@ -37,6 +42,7 @@ class MicrosoftChatMessageUtil:
             date_time_util: A DateTimeUtil for date and time operations.
             retry_utils: A RetryUtils for handling retries on transient errors.
             chat_message_store: A ChatMessageStore keeping the message text.
+            today: Returns today's UTC date; for tests.
         """
         self.logger = logger
         self.redis_client = redis_client
@@ -44,6 +50,7 @@ class MicrosoftChatMessageUtil:
         self.date_time_util = date_time_util
         self.retry_utils = retry_utils
         self.chat_message_store = chat_message_store
+        self.today = today or (lambda: datetime.now(timezone.utc).date())
 
     def _process_attachments(
         self, attachments: list, message_id: str
@@ -353,7 +360,8 @@ class MicrosoftChatMessageUtil:
         It then fetches the latest message details from the Microsoft Graph API. Based on the
         `change_type`, it adds the message to the created index, or moves it between that and
         the deleted index. External messages or those with missing
-        information are logged and skipped.
+        information are logged and skipped, and so is any change to a message
+        sent before the activity window, which Redis no longer keeps.
 
         Args:
             change_type: The type of change notification received (e.g., 'created', 'updated', 'deleted').
@@ -385,6 +393,13 @@ class MicrosoftChatMessageUtil:
         if MicrosoftChatMessageType.Message != message.message_type:
             self.logger.info(
                 "[MicrosoftChatMessageUtil] Skipping message %s: Sent by system.",
+                message_id,
+            )
+            return
+        if message.created_date_time < day_start(window_start(self.today())):
+            self.logger.info(
+                "[MicrosoftChatMessageUtil] Skipping %s message %s: sent before the activity window.",
+                change_type,
                 message_id,
             )
             return
