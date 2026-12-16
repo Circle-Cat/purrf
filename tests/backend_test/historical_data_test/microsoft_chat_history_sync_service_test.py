@@ -135,8 +135,8 @@ class TestMicrosoftChatHistorySyncService(unittest.IsolatedAsyncioTestCase):
         batched_messages = [msg for page in pages[:10] for msg in page]
         remainder_messages = pages[10]
         self.microsoft_chat_message_util.sync_history_chat_messages_to_redis.assert_has_calls([
-            call(batched_messages, all_ldaps),
-            call(remainder_messages, all_ldaps),
+            call(batched_messages, all_ldaps, self.chat_id),
+            call(remainder_messages, all_ldaps, self.chat_id),
         ])
 
     @patch(
@@ -161,7 +161,7 @@ class TestMicrosoftChatHistorySyncService(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result)
 
         self.microsoft_chat_message_util.sync_history_chat_messages_to_redis.assert_called_once_with(
-            pages[0] + pages[1], all_ldaps
+            pages[0] + pages[1], all_ldaps, self.chat_id
         )
 
     @patch(
