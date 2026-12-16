@@ -1,6 +1,15 @@
 load("@rules_python//python:defs.bzl", "py_test")
 
 py_test(
+    name = "chat_message_store_test",
+    srcs = ["chat_message_store_test.py"],
+    deps = [
+        "//backend/utils:chat_message_store",
+        "@pypi//google_api_core",
+    ],
+)
+
+py_test(
     name = "google_chat_message_utils_test",
     srcs = ["google_chat_message_utils_test.py"],
     deps = [

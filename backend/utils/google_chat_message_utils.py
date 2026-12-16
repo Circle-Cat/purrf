@@ -7,6 +7,7 @@ from backend.common.constants import (
     DELETED_GOOGLE_CHAT_MESSAGES_INDEX_KEY,
     GOOGLE_CHAT_DELETED_EARLY_KEY,
 )
+from backend.utils.chat_message_store import message_record
 
 # How long a deletion that arrived before its message is remembered: as long
 # as Pub/Sub keeps an undelivered message, after which its created event
@@ -15,30 +16,44 @@ DELETED_EARLY_TTL = timedelta(days=7)
 
 
 @dataclass
-class TextContent:
-    value: str | None
-    create_time: str
-
-    def to_dict(self) -> dict:
-        return {"value": self.value, "createTime": self.create_time}
-
-
-@dataclass
 class StoredGoogleChatMessage:
+    """What Redis keeps of a message besides its index entry: what a later
+    edit or deletion event does not carry. The text is in the chat message
+    bucket."""
+
     sender: str
     thread_id: str
-    text: list[TextContent]
     is_deleted: bool
-    attachment: list | None = None
 
     def to_dict(self) -> dict:
         return {
             "sender": self.sender,
             "thread_id": self.thread_id,
-            "text": [tc.to_dict() for tc in self.text] if self.text else [],
             "is_deleted": self.is_deleted,
-            "attachment": list(self.attachment) if self.attachment else [],
         }
+
+
+def _record(name: str, stored: dict, text=(), sent_at=None, attachment=()) -> dict:
+    """A message's record for the chat message bucket: ``text`` after any
+    text its details in Redis hold, which those of older messages do."""
+    _, space_id, _, message_id = name.split("/")
+    stored_text = [
+        {"value": version.get("value"), "create_time": version.get("createTime")}
+        for version in stored.get("text") or []
+    ]
+    if stored_text:
+        sent_at = stored_text[0]["create_time"]
+    return message_record(
+        source="google",
+        chat_id=space_id,
+        message_id=message_id,
+        sender=stored.get("sender"),
+        sent_at=sent_at,
+        text=[*stored_text, *text],
+        is_deleted=bool(stored.get("is_deleted")),
+        thread_id=stored.get("thread_id"),
+        attachment=[*(stored.get("attachment") or []), *attachment],
+    )
 
 
 class GoogleChatMessagesUtils:
@@ -46,16 +61,18 @@ class GoogleChatMessagesUtils:
     Synchronizes Google Chat messages and indices in Redis.
     """
 
-    def __init__(self, logger, redis_client, retry_utils):
+    def __init__(self, logger, redis_client, retry_utils, chat_message_store):
         """
         Args:
             logger: logger with debug/info/warning/error
             redis_client: redis client with get/set/zadd/zrem/zscore/pipeline
             retry_utils: exposes execute_pipeline(pipeline)
+            chat_message_store: ChatMessageStore keeping the message text
         """
         self.logger = logger
         self.redis_client = redis_client
         self.retry_utils = retry_utils
+        self.chat_message_store = chat_message_store
 
     def _get_json_from_redis(self, key: str) -> dict | None:
         """
@@ -81,7 +98,8 @@ class GoogleChatMessagesUtils:
         message_type: GoogleChatEventType,
     ) -> None:
         """
-        Processes a batch of Google Chat messages and persists their state in Redis.
+        Processes a batch of Google Chat messages and persists their state in Redis,
+        after saving their text to the chat message bucket.
 
         Depending on the event type, this method:
           - **CREATED / BATCH_CREATED:** Inserts new message records.
@@ -91,7 +109,7 @@ class GoogleChatMessagesUtils:
 
         Each processed message is stored in Redis using:
           1. **Sorted Set Index:** For chronological lookup and ordering by `createTime`.
-          2. **Message Hash/JSON Object:** For full message content and metadata.
+          2. **Message JSON Object:** Its sender, thread and whether it was deleted.
 
         Args:
             ldaps_dict (dict):
@@ -124,6 +142,8 @@ class GoogleChatMessagesUtils:
                 If `ldaps_dict` is missing for creation events or if message format is invalid.
             RuntimeError:
                 If Redis pipeline execution fails after retries.
+            Exception:
+                If the text could not be saved; nothing is written to Redis then.
 
         Redis Storage Layout:
             - **Created Message Index:**
@@ -144,11 +164,7 @@ class GoogleChatMessagesUtils:
               Value: {
                   "sender": "{sender_ldap}",
                   "thread_id": "{thread_id}",
-                  "text": [
-                      {"value": "{message_text}", "createTime": "..."}
-                  ],
-                  "is_deleted": false,
-                  "attachments": [...]
+                  "is_deleted": false
               }
               ```
 
@@ -171,6 +187,7 @@ class GoogleChatMessagesUtils:
             )
 
         pipeline = self.redis_client.pipeline()
+        records = []
         if message_type in (
             GoogleChatEventType.CREATED,
             GoogleChatEventType.BATCH_CREATED,
@@ -192,27 +209,31 @@ class GoogleChatMessagesUtils:
                         message_info.get("name"),
                     )
                     continue
-                self._handle_created_message(pipeline, message_info, sender_ldap)
+                records.append(
+                    self._handle_created_message(pipeline, message_info, sender_ldap)
+                )
         elif message_type in (
             GoogleChatEventType.UPDATED,
             GoogleChatEventType.BATCH_UPDATED,
         ):
             for message in batch_messages:
                 message_info = message.get("message")
-                self._handle_update_message(pipeline, message_info)
+                records.append(self._handle_update_message(message_info))
         elif message_type in (
             GoogleChatEventType.DELETED,
             GoogleChatEventType.BATCH_DELETED,
         ):
             for message in batch_messages:
                 message_info = message.get("message")
-                self._handle_deleted_message(pipeline, message_info)
+                records.append(self._handle_deleted_message(pipeline, message_info))
         else:
             self.logger.warning(
                 "Ignored batche messages. message_type=%s",
                 message_type,
             )
             return
+
+        self.chat_message_store.save([record for record in records if record])
 
         try:
             self.retry_utils.execute_pipeline(pipeline)
@@ -244,7 +265,7 @@ class GoogleChatMessagesUtils:
 
     def _handle_created_message(
         self, pipeline, message: dict, sender_ldap: str
-    ) -> None:
+    ) -> dict:
         """
         Queue Redis commands for a "CREATED" Google Chat message into the provided pipeline.
 
@@ -268,7 +289,7 @@ class GoogleChatMessagesUtils:
             Exception: If queuing operations into the Redis pipeline fails.
 
         Returns:
-            None
+            dict: The message's record for the chat message bucket.
 
         Redis Storage:
             - Sorted Set index:
@@ -306,65 +327,39 @@ class GoogleChatMessagesUtils:
             space_id=space_id, sender_ldap=sender_ldap
         )
 
-        text_content = TextContent(value=message.get("text"), create_time=create_time)
         stored = StoredGoogleChatMessage(
-            sender=sender_ldap,
-            thread_id=thread_id,
-            text=[text_content],
-            is_deleted=False,
-            attachment=message.get("attachment") or [],
-        )
+            sender=sender_ldap, thread_id=thread_id, is_deleted=False
+        ).to_dict()
 
         pipeline.zadd(created_key, {message_id: index_score})
         self.logger.debug("ZADD %s {%s: %s}", created_key, message_id, index_score)
 
-        pipeline.set(name, json.dumps(stored.to_dict()))
+        # Details already there stay: those of older messages hold their text.
+        pipeline.set(name, json.dumps(stored), nx=True)
         self.logger.debug("SET %s created", name)
+        return _record(
+            name,
+            stored,
+            text=[{"value": message.get("text"), "create_time": create_time}],
+            sent_at=create_time,
+            attachment=message.get("attachment") or [],
+        )
 
-    def _handle_update_message(self, pipeline, message: dict) -> None:
+    def _handle_update_message(self, message: dict) -> dict | None:
         """
-        Updates an existing Google Chat message in Redis with new text content.
-
-        This method handles "UPDATED" message events by retrieving the existing
-        stored message from Redis, appending the new text entry (with timestamp)
-        to its `text` history, and saving the updated message back.
+        Builds the record of an edited Google Chat message. Redis keeps nothing
+        an edit changes, so nothing is queued for it.
 
         Args:
-            pipeline (redis.client.Pipeline):
-                Redis pipeline instance for atomic batched operations.
-            message (dict):
-                A dictionary representing the updated message payload, typically
-                containing at least:
-                ```json
-                {
-                    "name": "spaces/{space_id}/messages/{message_id}",
-                    "text": "Updated content",
-                    "lastUpdateTime": "2025-04-01T07:37:05.630895Z"
-                }
-                ```
+            message (dict): The message payload; "name", "lastUpdateTime" and
+                "text" are used.
 
         Raises:
-            ValueError:
-                If `name` or `lastUpdateTime` is missing in the payload,
-                or if no stored message is found for the given name.
-            TypeError:
-                If the existing message's `text` field is not a list.
-            Exception:
-                For unexpected Redis serialization or storage failures.
-
-        Redis Behavior:
-            - Fetches the existing message via `_get_json_from_redis(name)`.
-            - Appends a new `TextContent` entry:
-              ```
-              {"value": message["text"], "createTime": message["lastUpdateTime"]}
-              ```
-            - Stores the updated message JSON back to Redis using:
-              ```
-              SET {name} <serialized_message_json>
-              ```
+            ValueError: If "name" or "lastUpdateTime" is missing.
 
         Returns:
-            None
+            dict | None: The message's record for the chat message bucket, or
+                None when the message was never stored.
         """
         name = message.get("name")
         last_update_time = message.get("lastUpdateTime")
@@ -380,25 +375,13 @@ class GoogleChatMessagesUtils:
             )
             return
 
-        saved_message = StoredGoogleChatMessage(
-            sender=saved.get("sender"),
-            thread_id=saved.get("thread_id"),
-            text=[
-                TextContent(value=t.get("value"), create_time=t.get("createTime"))
-                for t in (saved.get("text") or [])
-            ],
-            is_deleted=bool(saved.get("is_deleted")),
-            attachment=list(saved.get("attachment") or []),
+        return _record(
+            name,
+            saved,
+            text=[{"value": message.get("text"), "create_time": last_update_time}],
         )
 
-        saved_message.text.append(
-            TextContent(value=message.get("text"), create_time=last_update_time)
-        )
-
-        pipeline.set(name, json.dumps(saved_message.to_dict()))
-        self.logger.debug("SET %s updated", name)
-
-    def _handle_deleted_message(self, pipeline, message: dict) -> None:
+    def _handle_deleted_message(self, pipeline, message: dict) -> dict | None:
         """
         Marks an existing Google Chat message as deleted in Redis and updates related indexes.
 
@@ -458,7 +441,8 @@ class GoogleChatMessagesUtils:
             - Logs all Redis operations at DEBUG level.
 
         Returns:
-            None
+            dict | None: The message's record for the chat message bucket, or
+                None when there is nothing to save.
         """
 
         name = message.get("name")
@@ -525,6 +509,7 @@ class GoogleChatMessagesUtils:
 
         pipeline.zadd(deleted_key, {message_id: float(score)})
         self.logger.debug("ZADD %s {%s: %s}", deleted_key, message_id, score)
+        return _record(name, saved)
 
     def sync_batch_created_messages(self, messages_list: list, all_ldaps_dict: dict):
         """
@@ -561,6 +546,7 @@ class GoogleChatMessagesUtils:
             raise ValueError("No Google chat messages list provided.")
 
         pipeline = self.redis_client.pipeline()
+        records = []
 
         for message_data in messages_list:
             _, sender_id = message_data.get("sender", {}).get("name").split("/")
@@ -571,9 +557,13 @@ class GoogleChatMessagesUtils:
                 )
                 continue
 
-            self._handle_created_message(
-                pipeline=pipeline, message=message_data, sender_ldap=sender_ldap
+            records.append(
+                self._handle_created_message(
+                    pipeline=pipeline, message=message_data, sender_ldap=sender_ldap
+                )
             )
+
+        self.chat_message_store.save(records)
 
         try:
             self.retry_utils.execute_pipeline(pipeline)

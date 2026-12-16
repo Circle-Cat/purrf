@@ -1,3 +1,6 @@
+import asyncio
+
+
 class MicrosoftChatHistorySyncService:
     def __init__(self, logger, microsoft_service, microsoft_chat_message_util):
         """
@@ -63,10 +66,11 @@ class MicrosoftChatHistorySyncService:
                 self.logger.info(
                     f"Buffer reached {messages_count} messages. Syncing batch to Redis for chat ID: {chat_id}"
                 )
-                processed_in_batch, skipped_in_batch = (
-                    self.microsoft_chat_message_util.sync_history_chat_messages_to_redis(
-                        message_buffer, all_ldaps
-                    )
+                processed_in_batch, skipped_in_batch = await asyncio.to_thread(
+                    self.microsoft_chat_message_util.sync_history_chat_messages_to_redis,
+                    message_buffer,
+                    all_ldaps,
+                    chat_id,
                 )
                 overall_total_processed += processed_in_batch
                 overall_total_skipped += skipped_in_batch
@@ -77,10 +81,11 @@ class MicrosoftChatHistorySyncService:
             self.logger.info(
                 f"Processing remaining {len(message_buffer)} messages in buffer for chat ID: {chat_id}"
             )
-            processed_in_batch, skipped_in_batch = (
-                self.microsoft_chat_message_util.sync_history_chat_messages_to_redis(
-                    message_buffer, all_ldaps
-                )
+            processed_in_batch, skipped_in_batch = await asyncio.to_thread(
+                self.microsoft_chat_message_util.sync_history_chat_messages_to_redis,
+                message_buffer,
+                all_ldaps,
+                chat_id,
             )
             overall_total_processed += processed_in_batch
             overall_total_skipped += skipped_in_batch

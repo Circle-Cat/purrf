@@ -6,14 +6,10 @@ from types import SimpleNamespace
 from backend.common.constants import (
     MicrosoftChatMessagesChangeType,
     MICROSOFT_CHAT_MESSAGES_INDEX_KEY,
-    MICROSOFT_CHAT_MESSAGES_DETAILS_KEY,
     MicrosoftChatMessageAttachmentType,
     MicrosoftChatMessageType,
 )
-from backend.utils.microsoft_chat_message_util import (
-    MicrosoftChatMessageUtil,
-    TextContent,
-)
+from backend.utils.microsoft_chat_message_util import MicrosoftChatMessageUtil
 
 
 class TestMicrosoftChatMessageUtil(IsolatedAsyncioTestCase):
@@ -68,7 +64,8 @@ class TestMicrosoftChatMessageUtil(IsolatedAsyncioTestCase):
         "reply_to": None,
         "attachment": [],
     }
-    TEST_RESOURCE = f"chats('3109285043531')/messages('{TEST_MESSAGE_ID}')"
+    TEST_CHAT_ID = "3109285043531"
+    TEST_RESOURCE = f"chats('{TEST_CHAT_ID}')/messages('{TEST_MESSAGE_ID}')"
     TEST_INVALID_INPUT_CASES = [
         {"change_type": None, "resource": None},
         {"change_type": None, "resource": ""},
@@ -90,12 +87,16 @@ class TestMicrosoftChatMessageUtil(IsolatedAsyncioTestCase):
             self.TEST_FORMATED_DATETIME
         )
         self.mock_retry_utils = MagicMock()
+        # No details stored, unless a test says otherwise.
+        self.mock_redis_client.get.return_value = None
+        self.mock_store = MagicMock()
         self.microsoft_chat_message_util = MicrosoftChatMessageUtil(
             logger=self.mock_logger,
             redis_client=self.mock_redis_client,
             microsoft_service=self.mock_microsoft_service,
             date_time_util=self.mock_date_time_util,
             retry_utils=self.mock_retry_utils,
+            chat_message_store=self.mock_store,
         )
 
     def make_attachment(self, content_type, content_url=None, id=None):
@@ -112,6 +113,7 @@ class TestMicrosoftChatMessageUtil(IsolatedAsyncioTestCase):
             microsoft_service=MagicMock(),
             date_time_util=MagicMock(),
             retry_utils=MagicMock(),
+            chat_message_store=MagicMock(),
         )
 
     def test_process_attachments(self):
@@ -186,28 +188,11 @@ class TestMicrosoftChatMessageUtil(IsolatedAsyncioTestCase):
             message_status=MicrosoftChatMessagesChangeType.CREATED.value,
             sender_ldap=self.TEST_USER_LDAP,
         )
-        detail_key = MICROSOFT_CHAT_MESSAGES_DETAILS_KEY.format(
-            message_id=self.TEST_MESSAGE_ID
-        )
         index_score = self.TEST_DATATIME.timestamp()
         self.mock_pipeline.zadd.assert_called_once_with(
             index_redis_key, {self.TEST_MESSAGE_ID: index_score}
         )
-        self.mock_pipeline.set.assert_called_once()
-        args, _ = self.mock_pipeline.set.call_args
-        self.assertEqual(args[0], detail_key)
-        saved_message_dict = json.loads(args[1])
-        expected_text_content = TextContent(
-            value="Hello world", create_time=self.TEST_FORMATED_DATETIME
-        ).to_dict()
-        self.assertEqual(saved_message_dict["sender"], self.TEST_USER_LDAP)
-        self.assertEqual(saved_message_dict["text"], [expected_text_content])
-        self.assertEqual(
-            saved_message_dict["attachment"], [self.TEST_ATTACHMENT_REFERENCE_URI]
-        )
-        self.assertEqual(
-            saved_message_dict["reply_to"], self.TEST_ATTACHMENT_MESSAGE_REFERENCE_ID
-        )
+        self.mock_pipeline.set.assert_not_called()
 
     def test_handle_created_messages_input_validation(self):
         with self.assertRaises(ValueError):
@@ -223,34 +208,16 @@ class TestMicrosoftChatMessageUtil(IsolatedAsyncioTestCase):
                 self.TEST_MESSAGE, self.TEST_USER_LDAP, None
             )
 
-    def test_handle_update_message_updates_pipeline(self):
+    def test_handle_update_message_of_an_edit_changes_no_index(self):
         self.mock_redis_client.zscore.return_value = self.TEST_SCORE
-        self.mock_redis_client.get.return_value = json.dumps(
-            self.TEST_SAVED_MESSAGE_DICT
-        )
 
         self.microsoft_chat_message_util._handle_update_message(
             self.TEST_MESSAGE, self.TEST_USER_LDAP, self.mock_pipeline
         )
 
-        detail_key = MICROSOFT_CHAT_MESSAGES_DETAILS_KEY.format(
-            message_id=self.TEST_MESSAGE_ID
-        )
-        self.mock_pipeline.set.assert_called_once()
-        args, _ = self.mock_pipeline.set.call_args
-        self.assertEqual(args[0], detail_key)
-        updated_data = json.loads(args[1])
-        self.assertEqual(len(updated_data["text"]), 2)
-        self.assertEqual(
-            updated_data["text"][-1]["value"], self.TEST_MESSAGE.body.content
-        )
-        self.assertEqual(
-            updated_data["text"][-1]["create_time"], self.TEST_FORMATED_DATETIME
-        )
-        self.assertIn(self.TEST_ATTACHMENT_REFERENCE_URI, updated_data["attachment"])
-        self.assertEqual(
-            updated_data["reply_to"], self.TEST_ATTACHMENT_MESSAGE_REFERENCE_ID
-        )
+        self.mock_pipeline.zadd.assert_not_called()
+        self.mock_pipeline.zrem.assert_not_called()
+        self.mock_pipeline.set.assert_not_called()
 
     def test_handle_update_message_undo_pipeline(self):
         self.mock_redis_client.zscore.side_effect = [None, self.TEST_SCORE]
@@ -298,13 +265,6 @@ class TestMicrosoftChatMessageUtil(IsolatedAsyncioTestCase):
             created_index_key,
             {self.TEST_MESSAGE_ID: self.TEST_DATATIME.timestamp()},
         )
-        self.mock_pipeline.set.assert_called_once()
-        args, _ = self.mock_pipeline.set.call_args
-        self.assertEqual(
-            args[0],
-            MICROSOFT_CHAT_MESSAGES_DETAILS_KEY.format(message_id=self.TEST_MESSAGE_ID),
-        )
-        self.assertEqual(json.loads(args[1])["text"][0]["value"], "Hello world")
         self.mock_logger.warning.assert_called_once()
 
     def test_handle_update_message_for_an_unknown_deleted_message_stores_nothing(self):
@@ -317,15 +277,6 @@ class TestMicrosoftChatMessageUtil(IsolatedAsyncioTestCase):
         self.mock_pipeline.zadd.assert_not_called()
         self.mock_pipeline.set.assert_not_called()
         self.mock_logger.warning.assert_called_once()
-
-    def test_handle_update_message_no_saved_data_raises(self):
-        self.mock_redis_client.zscore.return_value = self.TEST_SCORE
-        self.mock_redis_client.get.return_value = None
-
-        with self.assertRaises(ValueError):
-            self.microsoft_chat_message_util._handle_update_message(
-                self.TEST_MESSAGE, self.TEST_USER_LDAP, self.mock_pipeline
-            )
 
     def test_handle_update_message_input_validation(self):
         with self.assertRaises(ValueError):
@@ -539,6 +490,134 @@ class TestMicrosoftChatMessageUtil(IsolatedAsyncioTestCase):
             self.mock_pipeline
         )
 
+    async def _sync(self, change_type, message):
+        self.mock_microsoft_service.get_message_by_id.return_value = message
+        self.mock_microsoft_service.get_ldap_by_id.return_value = self.TEST_USER_LDAP
+        await self.microsoft_chat_message_util.sync_near_real_time_message_to_redis(
+            change_type.value, self.TEST_RESOURCE
+        )
+
+    def _saved_record(self):
+        self.mock_store.save.assert_called_once()
+        (records,), _ = self.mock_store.save.call_args
+        self.assertEqual(len(records), 1)
+        return records[0]
+
+    async def test_created_message_text_is_saved_with_its_chat(self):
+        await self._sync(MicrosoftChatMessagesChangeType.CREATED, self.TEST_MESSAGE)
+
+        self.assertEqual(
+            self._saved_record(),
+            {
+                "source": "teams",
+                "chat_id": self.TEST_CHAT_ID,
+                "message_id": self.TEST_MESSAGE_ID,
+                "sender": self.TEST_USER_LDAP,
+                "sent_at": self.TEST_FORMATED_DATETIME,
+                "text": [
+                    {
+                        "value": "Hello world",
+                        "create_time": self.TEST_FORMATED_DATETIME,
+                    }
+                ],
+                "is_deleted": False,
+                "thread_id": None,
+                "reply_to": self.TEST_ATTACHMENT_MESSAGE_REFERENCE_ID,
+                "attachment": [self.TEST_ATTACHMENT_REFERENCE_URI],
+            },
+        )
+
+    async def test_edited_message_text_is_saved(self):
+        self.mock_redis_client.zscore.return_value = self.TEST_SCORE
+        edited_at = datetime(2023, 1, 2, tzinfo=timezone.utc)
+        self.mock_date_time_util.format_datetime_to_iso_utc_z.side_effect = (
+            lambda moment: moment.isoformat()
+        )
+        message = SimpleNamespace(**{
+            **vars(self.TEST_MESSAGE),
+            "last_modified_date_time": edited_at,
+        })
+
+        await self._sync(MicrosoftChatMessagesChangeType.UPDATED, message)
+
+        saved = self._saved_record()
+        self.assertEqual(
+            saved["text"],
+            [{"value": "Hello world", "create_time": edited_at.isoformat()}],
+        )
+        self.assertEqual(saved["sent_at"], self.TEST_DATATIME.isoformat())
+        self.mock_pipeline.set.assert_not_called()
+
+    async def test_edit_of_an_older_message_saves_the_text_redis_holds_first(self):
+        self.mock_redis_client.zscore.return_value = self.TEST_SCORE
+        self.mock_redis_client.get.return_value = json.dumps(
+            self.TEST_SAVED_MESSAGE_DICT
+        )
+
+        await self._sync(MicrosoftChatMessagesChangeType.UPDATED, self.TEST_MESSAGE)
+
+        self.assertEqual(
+            [text["value"] for text in self._saved_record()["text"]],
+            [self.TEST_MESSAGE_CONTENT, "Hello world"],
+        )
+
+    async def test_deleted_message_is_saved_as_deleted_without_new_text(self):
+        """Whether or not Graph says when it was deleted."""
+        self.mock_redis_client.zscore.return_value = self.TEST_SCORE
+
+        for message in (self.TEST_DELETED_MESSAGE, self.TEST_MESSAGE):
+            with self.subTest(deleted_date_time=message.deleted_date_time):
+                self.mock_store.reset_mock()
+
+                await self._sync(MicrosoftChatMessagesChangeType.DELETED, message)
+
+                saved = self._saved_record()
+                self.assertTrue(saved["is_deleted"])
+                self.assertEqual(saved["text"], [])
+
+    async def test_deletion_of_an_older_message_saves_the_text_redis_holds(self):
+        self.mock_redis_client.zscore.return_value = self.TEST_SCORE
+        self.mock_redis_client.get.return_value = json.dumps(
+            self.TEST_SAVED_MESSAGE_DICT
+        )
+
+        await self._sync(
+            MicrosoftChatMessagesChangeType.DELETED, self.TEST_DELETED_MESSAGE
+        )
+
+        self.assertEqual(
+            self._saved_record()["text"], self.TEST_SAVED_MESSAGE_DICT["text"]
+        )
+
+    async def test_undone_deletion_is_saved_as_not_deleted(self):
+        self.mock_redis_client.zscore.side_effect = [None, self.TEST_SCORE]
+        self.mock_redis_client.get.return_value = json.dumps(
+            self.TEST_SAVED_MESSAGE_DICT
+        )
+
+        await self._sync(MicrosoftChatMessagesChangeType.UPDATED, self.TEST_MESSAGE)
+
+        self.assertFalse(self._saved_record()["is_deleted"])
+
+    async def test_text_that_cannot_be_saved_leaves_redis_untouched(self):
+        self.mock_store.save.side_effect = RuntimeError("GCS is down")
+
+        with self.assertRaises(RuntimeError):
+            await self._sync(MicrosoftChatMessagesChangeType.CREATED, self.TEST_MESSAGE)
+
+        self.mock_retry_utils.execute_pipeline.assert_not_called()
+
+    def test_history_text_is_saved_with_its_chat(self):
+        self.microsoft_chat_message_util.sync_history_chat_messages_to_redis(
+            [self.TEST_DELETED_MESSAGE, self.TEST_MESSAGE],
+            self.TEST_ALL_LDAPS,
+            self.TEST_CHAT_ID,
+        )
+
+        record = self._saved_record()
+        self.assertEqual(record["chat_id"], self.TEST_CHAT_ID)
+        self.assertEqual(record["text"][0]["value"], "Hello world")
+
     async def test_sync_near_real_time_message_to_redis_system_message_skipped(self):
         self.mock_microsoft_service.get_message_by_id.return_value = (
             self.TEST_SYSTEM_MESSAGE
@@ -588,7 +667,7 @@ class TestMicrosoftChatMessageUtil(IsolatedAsyncioTestCase):
 
         processed, skipped = (
             self.microsoft_chat_message_util.sync_history_chat_messages_to_redis(
-                messages, self.TEST_ALL_LDAPS
+                messages, self.TEST_ALL_LDAPS, self.TEST_CHAT_ID
             )
         )
 
@@ -604,13 +683,13 @@ class TestMicrosoftChatMessageUtil(IsolatedAsyncioTestCase):
     def test_sync_history_chat_messages_to_redis_empty_messages_raises(self):
         with self.assertRaises(ValueError):
             self.microsoft_chat_message_util.sync_history_chat_messages_to_redis(
-                [], self.TEST_ALL_LDAPS
+                [], self.TEST_ALL_LDAPS, self.TEST_CHAT_ID
             )
 
     def test_sync_history_chat_messages_to_redis_empty_ldap_raises(self):
         with self.assertRaises(ValueError):
             self.microsoft_chat_message_util.sync_history_chat_messages_to_redis(
-                [self.TEST_MESSAGE], {}
+                [self.TEST_MESSAGE], {}, self.TEST_CHAT_ID
             )
 
     def test_sync_history_chat_messages_to_redis_pipeline_failure(self):
@@ -623,7 +702,7 @@ class TestMicrosoftChatMessageUtil(IsolatedAsyncioTestCase):
 
         with self.assertRaises(Exception):
             self.microsoft_chat_message_util.sync_history_chat_messages_to_redis(
-                [self.TEST_MESSAGE], self.TEST_ALL_LDAPS
+                [self.TEST_MESSAGE], self.TEST_ALL_LDAPS, self.TEST_CHAT_ID
             )
 
         mock_execute_pipeline.assert_called_once_with(self.mock_pipeline)
