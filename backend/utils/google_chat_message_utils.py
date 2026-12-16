@@ -79,23 +79,17 @@ def _created_record(message: dict, sender_ldap: str) -> dict:
 
 
 def _stored_record(name: str, stored: dict, text=(), is_deleted: bool = False) -> dict:
-    """The record of a message already in Redis: ``text`` and any text its
-    details there hold, which those of older messages do."""
+    """The record of what an event changes in a message already in Redis."""
     _, space_id, _, message_id = name.split("/")
-    stored_text = [
-        {"value": version.get("value"), "create_time": version.get("createTime")}
-        for version in stored.get("text") or []
-    ]
     return message_record(
         source="google",
         chat_id=space_id,
         message_id=message_id,
         sender=stored.get("sender"),
-        sent_at=stored_text[0]["create_time"] if stored_text else None,
-        text=[*stored_text, *text],
+        sent_at=None,
+        text=list(text),
         is_deleted=True if is_deleted or stored.get("is_deleted") else None,
         thread_id=stored.get("thread_id"),
-        attachment=stored.get("attachment") or [],
     )
 
 
@@ -373,7 +367,7 @@ class GoogleChatMessagesUtils:
         pipeline.zadd(created_key, {message_id: index_score})
         self.logger.debug("ZADD %s {%s: %s}", created_key, message_id, index_score)
 
-        # Details already there stay: those of older messages hold their text.
+        # Details already there stay: a deletion may have marked them since.
         pipeline.set(name, json.dumps(stored), nx=True)
         self.logger.debug("SET %s created", name)
 
