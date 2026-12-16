@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, TestCase, main
 from unittest.mock import AsyncMock, MagicMock
@@ -160,7 +160,13 @@ class TestTeamsEvents(IsolatedAsyncioTestCase):
         self.graph.get_ldap_by_id.return_value = "alice"
         logger = MagicMock()
         self.util = MicrosoftChatMessageUtil(
-            logger, self.redis, self.graph, DateTimeUtil(logger), RETRY, store
+            logger,
+            self.redis,
+            self.graph,
+            DateTimeUtil(logger),
+            RETRY,
+            store,
+            today=lambda: date(2026, 12, 10),
         )
 
     def message(self, text="hello", minute=0, deleted=False):
@@ -260,6 +266,31 @@ class TestTeamsEvents(IsolatedAsyncioTestCase):
         await self.send(types.DELETED, self.message(minute=6, deleted=True))
 
         self.assertEqual(self.texts(), ["hello", "hello", "bye"])
+
+    async def test_changes_to_a_message_sent_before_the_window_are_ignored(self):
+        types = MicrosoftChatMessagesChangeType
+        changes = [
+            (types.UPDATED, self.message("bye", 5)),
+            (types.DELETED, self.message(minute=6, deleted=True)),
+        ]
+        for change_type, message in changes:
+            message.created_date_time = datetime(
+                2026, 9, 20, 23, 59, tzinfo=timezone.utc
+            )
+            with self.subTest(change_type=change_type):
+                await self.send(change_type, message)
+
+                self.assertEqual(self.bucket.objects, {})
+                self.assertEqual(self.redis.zsets, {})
+
+    async def test_message_sent_as_the_window_opens_is_stored(self):
+        message = self.message()
+        message.created_date_time = datetime(2026, 9, 21, tzinfo=timezone.utc)
+
+        await self.send(MicrosoftChatMessagesChangeType.CREATED, message)
+
+        self.assertEqual(self.texts(), ["hello"])
+        self.assertEqual(self.redis.members(self.CREATED_INDEX), {"m1"})
 
 
 if __name__ == "__main__":

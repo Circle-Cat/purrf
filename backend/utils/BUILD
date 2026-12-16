@@ -52,6 +52,7 @@ py_library(
     ],
     deps = [
         ":chat_message_store",
+        "//backend/common:activity_window",
         "//backend/common:constants",
     ],
 )
