@@ -1,3 +1,4 @@
+import json
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -191,7 +192,15 @@ class ChatWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             report,
-            {GOOGLE_CHAT_SOURCE: {"weeks": len(weeks), "rows": 2, "first_run": True}},
+            {
+                GOOGLE_CHAT_SOURCE: {
+                    "weeks": len(weeks),
+                    "rows": 2,
+                    "first_run": True,
+                    "trimmed": 1,
+                    "kept_with_text": 0,
+                }
+            },
         )
         self.session.commit.assert_awaited()
 
@@ -214,7 +223,15 @@ class ChatWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows, {ChatWeekCounts("alice", "AAA", WINDOW_START, 2)})
         self.assertEqual(
             report,
-            {GOOGLE_CHAT_SOURCE: {"weeks": 1, "rows": 1, "first_run": False}},
+            {
+                GOOGLE_CHAT_SOURCE: {
+                    "weeks": 1,
+                    "rows": 1,
+                    "first_run": False,
+                    "trimmed": 2,
+                    "kept_with_text": 0,
+                }
+            },
         )
 
     async def test_recount_writes_the_weeks_a_missed_count_left_out(self):
@@ -308,6 +325,101 @@ class ChatWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
             {c.args[1] for c in self.repo.replace_weeks.await_args_list},
             {GOOGLE_CHAT_SOURCE},
         )
+
+    def google_message(self, message_id, stamp, deleted=False, **details):
+        """An indexed message and its details, as the sync stores them."""
+        status = "deleted" if deleted else "created"
+        self.redis.zadd(f"google:chat:{status}:alice:AAA", {message_id: stamp})
+        self.redis.set(
+            f"spaces/AAA/messages/{message_id}",
+            json.dumps({"sender": "alice", "is_deleted": deleted, **details}),
+        )
+
+    async def test_recount_trims_google_messages_sent_before_the_window(self):
+        before, opening = at(2026, 9, 20, 23, 59), at(2026, 9, 21, 0, 0)
+        self.google_message("old", before)
+        self.google_message("old-deleted", before, deleted=True)
+        self.google_message("first", opening)
+        self.google_message("first-deleted", opening, deleted=True)
+
+        report = await self.counter.recount(self.session, (GOOGLE_CHAT_SOURCE,))
+
+        self.assertEqual(
+            self.redis.zsets,
+            {
+                "google:chat:created:alice:AAA": {"first": opening},
+                "google:chat:deleted:alice:AAA": {"first-deleted": opening},
+            },
+        )
+        self.assertEqual(
+            {key for key in self.redis.values if key.startswith("spaces/")},
+            {"spaces/AAA/messages/first", "spaces/AAA/messages/first-deleted"},
+        )
+        self.assertEqual(report[GOOGLE_CHAT_SOURCE]["trimmed"], 2)
+
+    async def test_recount_trims_teams_messages_sent_before_the_window(self):
+        before, opening = at(2026, 9, 20, 23, 59), at(2026, 9, 21, 0, 0)
+        self.redis.zadd("microsoft:chat:created:bob", {"1": before, "2": opening})
+        self.redis.zadd("microsoft:chat:deleted:bob", {"3": before, "4": opening})
+        self.redis.hset(MICROSOFT_CHAT_TOPICS, mapping={"chat-1": "Standup"})
+
+        report = await self.counter.recount(self.session, (MICROSOFT_CHAT_SOURCE,))
+
+        self.assertEqual(
+            self.redis.zsets,
+            {
+                "microsoft:chat:created:bob": {"2": opening},
+                "microsoft:chat:deleted:bob": {"4": opening},
+            },
+        )
+        self.assertEqual(
+            self.redis.hgetall(MICROSOFT_CHAT_TOPICS), {"chat-1": "Standup"}
+        )
+        self.assertEqual(report[MICROSOFT_CHAT_SOURCE]["trimmed"], 2)
+
+    async def test_messages_with_text_in_redis_are_not_trimmed(self):
+        before = at(2026, 9, 15)
+        text = [{"value": "hi"}]
+        self.google_message("with-text", before, text=text)
+        self.google_message("slim", before)
+        self.redis.zadd("microsoft:chat:deleted:bob", {"1": before, "2": before})
+        self.redis.set("microsoft:messages:1", json.dumps({"text": text}))
+
+        report = await self.counter.recount(self.session)
+
+        self.assertEqual(
+            self.redis.zsets,
+            {
+                "google:chat:created:alice:AAA": {"with-text": before},
+                "microsoft:chat:deleted:bob": {"1": before},
+            },
+        )
+        self.assertIsNotNone(self.redis.get("spaces/AAA/messages/with-text"))
+        self.assertIsNotNone(self.redis.get("microsoft:messages:1"))
+        for source in (GOOGLE_CHAT_SOURCE, MICROSOFT_CHAT_SOURCE):
+            self.assertEqual(report[source]["trimmed"], 1)
+            self.assertEqual(report[source]["kept_with_text"], 1)
+
+    async def test_nothing_is_trimmed_when_the_weeks_are_not_written(self):
+        self.google_message("old", at(2026, 9, 15))
+        self.session.commit.side_effect = [None, RuntimeError("commit failed")]
+
+        with self.assertRaises(RuntimeError):
+            await self.counter.recount(self.session, (GOOGLE_CHAT_SOURCE,))
+
+        self.assertIn("google:chat:created:alice:AAA", self.redis.zsets)
+        self.assertIsNotNone(self.redis.get("spaces/AAA/messages/old"))
+
+    async def test_a_trim_goes_through_every_batch(self):
+        self.redis.zadd(
+            "microsoft:chat:created:bob",
+            {str(i): at(2026, 9, 15) for i in range(5)},
+        )
+
+        with patch.object(chat_weekly_counter, "_TRIM_BATCH", 2):
+            await self.counter.recount(self.session, (MICROSOFT_CHAT_SOURCE,))
+
+        self.assertEqual(self.redis.zsets, {})
 
 
 if __name__ == "__main__":

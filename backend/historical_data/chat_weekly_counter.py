@@ -12,8 +12,11 @@ week leaves the window next Monday, so it is in the totals before any read
 needs it, and a week left out by a missed count is written by the next. The
 totals do not repeat the rest of what Redis serves. Weeks already before the
 window keep what they were counted as; a message deleted or backfilled there
-later is not reflected, as old weeks are not meant to be exact. Nothing is
-trimmed from Redis.
+later is not reflected, as old weeks are not meant to be exact.
+
+Once a source's weeks are written, what Redis keeps of its messages sent
+before the window is removed. A message whose details there still hold its
+text is left until the text has been moved to the chat message bucket.
 
 A message counts once it is in its sender's created index and falls in the
 week it was sent (UTC). Deleting a message moves it out of that index, so
@@ -27,6 +30,7 @@ match ldaps without regard to case and add them up.
 """
 
 import asyncio
+import json
 from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 
@@ -36,6 +40,8 @@ from backend.common.activity_window import day_end, day_start, week_of, window_s
 from backend.common.constants import (
     CHAT_WEEKLY_LAST_COUNTED_WEEK_KEY,
     CREATED_GOOGLE_CHAT_MESSAGES_INDEX_KEY,
+    DELETED_GOOGLE_CHAT_MESSAGES_INDEX_KEY,
+    MICROSOFT_CHAT_MESSAGES_DETAILS_KEY,
     MICROSOFT_CHAT_MESSAGES_INDEX_KEY,
     MicrosoftChatMessagesChangeType,
 )
@@ -53,8 +59,24 @@ MICROSOFT_INDEX_PATTERN = MICROSOFT_CHAT_MESSAGES_INDEX_KEY.format(
     message_status=MicrosoftChatMessagesChangeType.CREATED.value, sender_ldap="*"
 )
 CHAT_SOURCES = (GOOGLE_CHAT_SOURCE, MICROSOFT_CHAT_SOURCE)
+# Both indexes of every person, per source: what a trim goes through.
+_TRIM_PATTERNS = {
+    GOOGLE_CHAT_SOURCE: (
+        GOOGLE_INDEX_PATTERN,
+        DELETED_GOOGLE_CHAT_MESSAGES_INDEX_KEY.format(sender_ldap="*", space_id="*"),
+    ),
+    MICROSOFT_CHAT_SOURCE: (
+        MICROSOFT_INDEX_PATTERN,
+        MICROSOFT_CHAT_MESSAGES_INDEX_KEY.format(
+            message_status=MicrosoftChatMessagesChangeType.DELETED.value,
+            sender_ldap="*",
+        ),
+    ),
+}
 # Indexes read per round trip.
 _READ_BATCH = 200
+# Messages removed per round trip.
+_TRIM_BATCH = 500
 
 
 def _google_index(key: str) -> tuple[str, str] | None:
@@ -118,8 +140,9 @@ class ChatWeeklyCounter:
             sources: Which sources to count.
 
         Returns:
-            dict: Per source, how many weeks and rows were written and whether
-            it was the first count, for the job's log.
+            dict: Per source, how many weeks and rows were written, whether it
+            was the first count, and how many messages were ``trimmed`` from
+            Redis or ``kept_with_text`` there, for the job's log.
         """
         oldest = window_start(self.today())
         report = {}
@@ -158,10 +181,23 @@ class ChatWeeklyCounter:
                 first,
                 " (first run)" if first_run else "",
             )
+            # Only now that the weeks before the window are committed.
+            trimmed, kept = await asyncio.to_thread(
+                self.trim_messages, source, day_start(oldest)
+            )
+            self.logger.info(
+                "Chat messages sent before %s (%s): trimmed %d, kept %d with text",
+                oldest,
+                source,
+                trimmed,
+                kept,
+            )
             report[source] = {
                 "weeks": len(weeks),
                 "rows": len(rows),
                 "first_run": first_run,
+                "trimmed": trimmed,
+                "kept_with_text": kept,
             }
         return report
 
@@ -211,3 +247,54 @@ class ChatWeeklyCounter:
             ChatWeekCounts(ldap=ldap, space=space, week_start=week, messages=messages)
             for (ldap, space, week), messages in totals.items()
         ]
+
+    def trim_messages(self, source: str, before: datetime) -> tuple[int, int]:
+        """Remove what Redis keeps of a source's messages sent before a moment.
+
+        Args:
+            source: GOOGLE_CHAT_SOURCE or MICROSOFT_CHAT_SOURCE.
+            before: Messages sent from this moment on stay.
+
+        Returns:
+            tuple[int, int]: How many messages were removed, and how many were
+            left because their details still hold text.
+        """
+        parse = _google_index if source == GOOGLE_CHAT_SOURCE else _microsoft_index
+        trimmed = kept = 0
+        for pattern in _TRIM_PATTERNS[source]:
+            for key in set(self.redis_client.scan_iter(match=pattern, count=1000)):
+                parsed = parse(key)
+                if not parsed:
+                    continue
+                old = self.redis_client.zrangebyscore(
+                    key, "-inf", f"({before.timestamp()}"
+                )
+                for start in range(0, len(old), _TRIM_BATCH):
+                    ids = old[start : start + _TRIM_BATCH]
+                    removable = self._without_text(source, parsed[1], ids)
+                    kept += len(ids) - len(removable)
+                    trimmed += len(removable)
+                    if not removable:
+                        continue
+                    # In one transaction: a deletion that finds the details
+                    # expects the index entry too.
+                    pipe = self.redis_client.pipeline()
+                    pipe.zrem(key, *removable)
+                    pipe.delete(*removable.values())
+                    pipe.execute()
+        return trimmed, kept
+
+    def _without_text(self, source: str, space: str, ids: list[str]) -> dict[str, str]:
+        """The messages whose details in Redis hold no text, if they have any:
+        message ID to the key of the details."""
+        keys = [
+            f"spaces/{space}/messages/{message_id}"
+            if source == GOOGLE_CHAT_SOURCE
+            else MICROSOFT_CHAT_MESSAGES_DETAILS_KEY.format(message_id=message_id)
+            for message_id in ids
+        ]
+        return {
+            message_id: key
+            for message_id, key, raw in zip(ids, keys, self.redis_client.mget(keys))
+            if not (raw and json.loads(raw).get("text"))
+        }
