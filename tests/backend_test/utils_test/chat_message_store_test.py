@@ -1,62 +1,16 @@
-import json
-import threading
 from types import SimpleNamespace
 from unittest import TestCase, main
 from unittest.mock import MagicMock
 
-from google.api_core.exceptions import NotFound, PreconditionFailed
+from google.api_core.exceptions import PreconditionFailed
 
 from backend.utils.chat_message_store import (
     ChatMessageStore,
     message_record,
 )
+from tests.backend_test.utils_test.chat_fakes import FakeBucket
 
 KEY = "teams/19:chat@thread.v2/m1.json"
-
-
-class FakeBucket:
-    """Objects in memory, refusing writes the way GCS generations do."""
-
-    def __init__(self):
-        self.objects = {}
-        self.uploads = 0
-        # Called once, between a save's read and its write.
-        self.before_next_upload = None
-        self._lock = threading.Lock()
-
-    def get_blob(self, key):
-        if key not in self.objects:
-            return None
-        generation, _ = self.objects[key]
-
-        def download_as_bytes(if_generation_match):
-            if key not in self.objects:
-                raise NotFound(key)
-            current, data = self.objects[key]
-            if current != if_generation_match:
-                raise PreconditionFailed(key)
-            return data.encode()
-
-        return SimpleNamespace(
-            generation=generation, download_as_bytes=download_as_bytes
-        )
-
-    def blob(self, key):
-        def upload_from_string(data, content_type, if_generation_match):
-            hook, self.before_next_upload = self.before_next_upload, None
-            if hook:
-                hook()
-            with self._lock:
-                current = self.objects.get(key, (0, None))[0]
-                if current != if_generation_match:
-                    raise PreconditionFailed(key)
-                self.objects[key] = (current + 1, data)
-                self.uploads += 1
-
-        return SimpleNamespace(upload_from_string=upload_from_string)
-
-    def read(self, key):
-        return json.loads(self.objects[key][1])
 
 
 def version(value, minute):
@@ -90,8 +44,9 @@ class TestChatMessageStore(TestCase):
     def test_saves_a_new_message_at_its_key(self):
         record = teams_message(version("你好", 0))
 
-        self.store.save([record])
+        kept = self.store.save([record])
 
+        self.assertEqual(kept, [record])
         self.client.bucket.assert_called_once_with("purrf-test-chat-messages")
         self.assertEqual(self.bucket.read(KEY), record)
 
@@ -121,31 +76,40 @@ class TestChatMessageStore(TestCase):
             self.bucket.read(KEY)["text"], [version("hello", 0), version("bye", 5)]
         )
 
-    def test_a_backfill_of_an_edited_message_keeps_the_edits(self):
-        """A backfill carries the current text with the time of sending."""
-        self.store.save([teams_message(version("hello", 0), version("bye", 5))])
+    def test_text_seen_again_after_an_edit_stays_in_its_place(self):
+        """alice's message gets a reaction, then an edit, then is deleted; the
+        last two events carry every version Redis holds."""
+        before = [version("hello", 0), version("hello", 1)]
+        self.store.save([teams_message(*before)])
+        self.store.save([teams_message(*before, version("bye", 2))])
 
-        self.store.save([teams_message(version("bye", 0))])
+        self.store.save([teams_message(*before, is_deleted=True)])
+
+        self.assertEqual(self.bucket.read(KEY)["text"], [*before, version("bye", 2)])
+
+    def test_edits_arriving_out_of_order_are_sorted(self):
+        """hello -> bye -> hello, with the last edit delivered first."""
+        self.store.save([teams_message(version("hello", 0))])
+        self.store.save([teams_message(version("hello", 2))])
+
+        self.store.save([teams_message(version("bye", 1))])
 
         self.assertEqual(
-            self.bucket.read(KEY)["text"], [version("hello", 0), version("bye", 5)]
+            self.bucket.read(KEY)["text"],
+            [version("hello", 0), version("bye", 1), version("hello", 2)],
         )
 
-    def test_a_backfill_adds_text_from_an_edit_that_was_missed(self):
-        self.store.save([teams_message(version("hello", 0))])
+    def test_times_are_compared_as_times(self):
+        whole = {"value": "a", "create_time": "2026-12-01T10:00:00Z"}
+        fraction = {"value": "b", "create_time": "2026-12-01T10:00:00.5Z"}
+        same_as_whole = {"value": "a", "create_time": "2026-12-01T10:00:00.000Z"}
 
-        self.store.save([teams_message(version("bye", 0))])
+        self.store.save([teams_message(fraction, same_as_whole)])
+        self.store.save([teams_message(whole)])
 
         self.assertEqual(
-            self.bucket.read(KEY)["text"], [version("hello", 0), version("bye", 0)]
+            [text["value"] for text in self.bucket.read(KEY)["text"]], ["a", "b"]
         )
-
-    def test_an_update_that_changes_no_text_adds_no_version(self):
-        self.store.save([teams_message(version("hello", 0))])
-
-        self.store.save([teams_message(version("hello", 0), version("hello", 3))])
-
-        self.assertEqual(self.bucket.read(KEY)["text"], [version("hello", 0)])
 
     def test_a_deletion_is_marked_and_keeps_the_text(self):
         self.store.save([teams_message(version("hello", 0))])
@@ -162,6 +126,25 @@ class TestChatMessageStore(TestCase):
         self.store.save([teams_message(version("hello", 0))])
 
         self.assertFalse(self.bucket.read(KEY)["is_deleted"])
+
+    def test_an_event_that_says_nothing_of_deletion_keeps_the_mark(self):
+        self.store.save([teams_message(version("hello", 0), is_deleted=True)])
+
+        self.store.save([teams_message(version("bye", 5), is_deleted=None)])
+
+        self.assertTrue(self.bucket.read(KEY)["is_deleted"])
+
+    def test_one_message_twice_in_a_batch(self):
+        self.store.save([teams_message(version(f"text {i}", i)) for i in range(20)])
+
+        self.assertEqual(
+            self.bucket.read(KEY)["text"], [version(f"text {i}", i) for i in range(20)]
+        )
+
+    def test_text_that_is_not_valid_unicode_is_saved(self):
+        self.store.save([teams_message(version("half \ud83d", 0))])
+
+        self.assertEqual(self.bucket.read(KEY)["text"], [version("half \ud83d", 0)])
 
     def test_attachments_are_added_once_each(self):
         self.store.save([teams_message(version("hello", 0), attachment=["a"])])

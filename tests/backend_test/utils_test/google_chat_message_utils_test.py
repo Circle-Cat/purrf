@@ -88,7 +88,7 @@ def bucket_record(**changes):
         "sender": TEST_SENDER_LDAP,
         "sent_at": TEST_TIME,
         "text": [{"value": TEST_MESSAGE_TEXT, "create_time": TEST_TIME}],
-        "is_deleted": False,
+        "is_deleted": None,
         "thread_id": TEST_THREAD_ID,
         "reply_to": None,
         "attachment": TEST_ATTACHMENT,
@@ -229,7 +229,6 @@ class TestGoogleChatMessagesUtils(TestCase):
             message_type=GoogleChatEventType.DELETED,
         )
 
-        self.mock_redis.get.assert_called_once_with(TEST_MESSAGE_NAME)
         self.mock_redis.zscore.assert_called_once_with(
             TEST_INDEX_REDIS_KEY, REDIS_MEMBER
         )
@@ -295,7 +294,6 @@ class TestGoogleChatMessagesUtils(TestCase):
             message_type=GoogleChatEventType.DELETED,
         )
 
-        self.mock_redis.get.assert_called_once_with(TEST_MESSAGE_NAME)
         self.mock_pipe.zrem.assert_not_called()
         self.mock_pipe.set.assert_called_once_with(
             f"google:chat:deleted_early:{TEST_MESSAGE_NAME}",
@@ -359,7 +357,6 @@ class TestGoogleChatMessagesUtils(TestCase):
             message_type=GoogleChatEventType.DELETED,
         )
 
-        self.mock_redis.get.assert_called_once_with(TEST_MESSAGE_NAME)
         self.mock_redis.zscore.assert_not_called()  # Should not call zscore if already deleted
         self.mock_pipe.set.assert_not_called()
         self.mock_pipe.zrem.assert_not_called()

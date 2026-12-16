@@ -1,9 +1,30 @@
-load("@rules_python//python:defs.bzl", "py_test")
+load("@rules_python//python:defs.bzl", "py_library", "py_test")
+
+py_library(
+    name = "chat_fakes",
+    testonly = True,
+    srcs = ["chat_fakes.py"],
+    deps = ["@pypi//google_api_core"],
+)
+
+py_test(
+    name = "chat_message_events_test",
+    srcs = ["chat_message_events_test.py"],
+    deps = [
+        ":chat_fakes",
+        "//backend/common:constants",
+        "//backend/utils:chat_message_store",
+        "//backend/utils:date_time_util",
+        "//backend/utils:google_chat_message_utils",
+        "//backend/utils:microsoft_chat_message_util",
+    ],
+)
 
 py_test(
     name = "chat_message_store_test",
     srcs = ["chat_message_store_test.py"],
     deps = [
+        ":chat_fakes",
         "//backend/utils:chat_message_store",
         "@pypi//google_api_core",
     ],

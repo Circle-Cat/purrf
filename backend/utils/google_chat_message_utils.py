@@ -33,26 +33,69 @@ class StoredGoogleChatMessage:
         }
 
 
-def _record(name: str, stored: dict, text=(), sent_at=None, attachment=()) -> dict:
-    """A message's record for the chat message bucket: ``text`` after any
-    text its details in Redis hold, which those of older messages do."""
+def _parse_created(message: dict) -> tuple[str, str, str, str, str]:
+    """A created message's name, space ID, message ID, thread ID and time.
+
+    Raises:
+        ValueError: If any of them is missing or malformed.
+    """
+    name = message.get("name")
+    create_time = message.get("createTime")
+    if not name or not create_time:
+        raise ValueError("Invalid created message payload.")
+    try:
+        _, space_id, _, message_id = name.split("/")
+    except ValueError as e:
+        raise ValueError(f"Malformed Google Chat message name: {name}") from e
+    thread_name = (message.get("thread") or {}).get("name")
+    if not thread_name:
+        raise ValueError("Missing thread metadata.")
+    try:
+        _, _, _, thread_id = thread_name.split("/")
+    except ValueError as e:
+        raise ValueError(f"Malformed Google Chat thread name: {thread_name}") from e
+    return name, space_id, message_id, thread_id, create_time
+
+
+def _created_record(message: dict, sender_ldap: str) -> dict:
+    """The record of a created message for the chat message bucket."""
+    _, space_id, message_id, thread_id, create_time = _parse_created(message)
+    return message_record(
+        source="google",
+        chat_id=space_id,
+        message_id=message_id,
+        sender=sender_ldap,
+        sent_at=create_time,
+        text=[
+            {
+                "value": message.get("text"),
+                # A history sync may be the first to see an edited message.
+                "create_time": message.get("lastUpdateTime") or create_time,
+            }
+        ],
+        thread_id=thread_id,
+        attachment=message.get("attachment") or [],
+    )
+
+
+def _stored_record(name: str, stored: dict, text=(), is_deleted: bool = False) -> dict:
+    """The record of a message already in Redis: ``text`` and any text its
+    details there hold, which those of older messages do."""
     _, space_id, _, message_id = name.split("/")
     stored_text = [
         {"value": version.get("value"), "create_time": version.get("createTime")}
         for version in stored.get("text") or []
     ]
-    if stored_text:
-        sent_at = stored_text[0]["create_time"]
     return message_record(
         source="google",
         chat_id=space_id,
         message_id=message_id,
         sender=stored.get("sender"),
-        sent_at=sent_at,
+        sent_at=stored_text[0]["create_time"] if stored_text else None,
         text=[*stored_text, *text],
-        is_deleted=bool(stored.get("is_deleted")),
+        is_deleted=True if is_deleted or stored.get("is_deleted") else None,
         thread_id=stored.get("thread_id"),
-        attachment=[*(stored.get("attachment") or []), *attachment],
+        attachment=stored.get("attachment") or [],
     )
 
 
@@ -186,12 +229,15 @@ class GoogleChatMessagesUtils:
                 f"Missing ldaps_dict for batch message type: {message_type}"
             )
 
+        # The text is saved before the state in Redis is read and changed:
+        # another event of a message may be handled while saving waits.
         pipeline = self.redis_client.pipeline()
-        records = []
+        deleted_records = []
         if message_type in (
             GoogleChatEventType.CREATED,
             GoogleChatEventType.BATCH_CREATED,
         ):
+            created = []
             for message in batch_messages:
                 message_info = message.get("message")
                 sender_ldap = ldaps_dict.get(
@@ -203,37 +249,45 @@ class GoogleChatMessagesUtils:
                         message_info.get("name", ""),
                     )
                     continue
+                created.append((
+                    message_info,
+                    sender_ldap,
+                    _created_record(message_info, sender_ldap),
+                ))
+            self.chat_message_store.save([record for _, _, record in created])
+            for message_info, sender_ldap, record in created:
                 if self._is_deleted(message_info.get("name")):
                     self.logger.info(
-                        "Skip created event of a deleted Google Chat message: %s",
+                        "Created event of a deleted Google Chat message: %s",
                         message_info.get("name"),
                     )
+                    deleted_records.append({**record, "is_deleted": True})
                     continue
-                records.append(
-                    self._handle_created_message(pipeline, message_info, sender_ldap)
-                )
+                self._handle_created_message(pipeline, message_info, sender_ldap)
         elif message_type in (
             GoogleChatEventType.UPDATED,
             GoogleChatEventType.BATCH_UPDATED,
         ):
-            for message in batch_messages:
-                message_info = message.get("message")
-                records.append(self._handle_update_message(message_info))
+            records = [
+                self._updated_record(message.get("message"))
+                for message in batch_messages
+            ]
+            self.chat_message_store.save([record for record in records if record])
         elif message_type in (
             GoogleChatEventType.DELETED,
             GoogleChatEventType.BATCH_DELETED,
         ):
-            for message in batch_messages:
-                message_info = message.get("message")
-                records.append(self._handle_deleted_message(pipeline, message_info))
+            messages = [message.get("message") for message in batch_messages]
+            records = [self._deleted_record(message) for message in messages]
+            self.chat_message_store.save([record for record in records if record])
+            for message_info in messages:
+                self._handle_deleted_message(pipeline, message_info)
         else:
             self.logger.warning(
                 "Ignored batche messages. message_type=%s",
                 message_type,
             )
             return
-
-        self.chat_message_store.save([record for record in records if record])
 
         try:
             self.retry_utils.execute_pipeline(pipeline)
@@ -246,6 +300,10 @@ class GoogleChatMessagesUtils:
             raise RuntimeError(
                 "Redis pipeline failed for sync Google Chat real time messages"
             ) from e
+
+        # Deleted before this event arrived, so the deletion could not mark them.
+        if deleted_records:
+            self.chat_message_store.save(deleted_records)
 
     def _is_deleted(self, name: str | None) -> bool:
         """Whether a message was deleted before this created event of it was
@@ -265,7 +323,7 @@ class GoogleChatMessagesUtils:
 
     def _handle_created_message(
         self, pipeline, message: dict, sender_ldap: str
-    ) -> dict:
+    ) -> None:
         """
         Queue Redis commands for a "CREATED" Google Chat message into the provided pipeline.
 
@@ -289,7 +347,7 @@ class GoogleChatMessagesUtils:
             Exception: If queuing operations into the Redis pipeline fails.
 
         Returns:
-            dict: The message's record for the chat message bucket.
+            None
 
         Redis Storage:
             - Sorted Set index:
@@ -300,26 +358,7 @@ class GoogleChatMessagesUtils:
                 Key:   "spaces/{space_id}/messages/{message_id}"
                 Value: JSON-serialized `StoredGoogleChatMessage`
         """
-        name = message.get("name")
-        create_time = message.get("createTime")
-        if not name or not create_time:
-            raise ValueError("Invalid created message payload.")
-
-        try:
-            _, space_id, _, message_id = name.split("/")
-        except Exception as e:
-            self.logger.error("Malformed message name: %s", name)
-            raise ValueError("Malformed Google Chat message name.") from e
-
-        thread_name = (message.get("thread") or {}).get("name")
-        if not thread_name:
-            raise ValueError("Missing thread metadata.")
-        try:
-            _, _, _, thread_id = thread_name.split("/")
-        except Exception as e:
-            self.logger.error("Malformed thread name: %s", thread_name)
-            raise ValueError("Malformed Google Chat thread name.") from e
-
+        name, space_id, message_id, thread_id, create_time = _parse_created(message)
         index_score = datetime.fromisoformat(
             create_time.replace("Z", "+00:00")
         ).timestamp()
@@ -337,15 +376,8 @@ class GoogleChatMessagesUtils:
         # Details already there stay: those of older messages hold their text.
         pipeline.set(name, json.dumps(stored), nx=True)
         self.logger.debug("SET %s created", name)
-        return _record(
-            name,
-            stored,
-            text=[{"value": message.get("text"), "create_time": create_time}],
-            sent_at=create_time,
-            attachment=message.get("attachment") or [],
-        )
 
-    def _handle_update_message(self, message: dict) -> dict | None:
+    def _updated_record(self, message: dict) -> dict | None:
         """
         Builds the record of an edited Google Chat message. Redis keeps nothing
         an edit changes, so nothing is queued for it.
@@ -373,15 +405,23 @@ class GoogleChatMessagesUtils:
                 "This might indicate an external account message or data inconsistency. Skipping updated.",
                 name,
             )
-            return
+            return None
 
-        return _record(
+        return _stored_record(
             name,
             saved,
             text=[{"value": message.get("text"), "create_time": last_update_time}],
         )
 
-    def _handle_deleted_message(self, pipeline, message: dict) -> dict | None:
+    def _deleted_record(self, message: dict) -> dict | None:
+        """The record of a deleted Google Chat message for the chat message
+        bucket, or None when the message is not in Redis: a created event that
+        arrives later saves it then."""
+        name = message.get("name")
+        saved = self._get_json_from_redis(name) if name else None
+        return _stored_record(name, saved, is_deleted=True) if saved else None
+
+    def _handle_deleted_message(self, pipeline, message: dict) -> None:
         """
         Marks an existing Google Chat message as deleted in Redis and updates related indexes.
 
@@ -441,8 +481,7 @@ class GoogleChatMessagesUtils:
             - Logs all Redis operations at DEBUG level.
 
         Returns:
-            dict | None: The message's record for the chat message bucket, or
-                None when there is nothing to save.
+            None
         """
 
         name = message.get("name")
@@ -509,7 +548,6 @@ class GoogleChatMessagesUtils:
 
         pipeline.zadd(deleted_key, {message_id: float(score)})
         self.logger.debug("ZADD %s {%s: %s}", deleted_key, message_id, score)
-        return _record(name, saved)
 
     def sync_batch_created_messages(self, messages_list: list, all_ldaps_dict: dict):
         """
@@ -557,10 +595,9 @@ class GoogleChatMessagesUtils:
                 )
                 continue
 
-            records.append(
-                self._handle_created_message(
-                    pipeline=pipeline, message=message_data, sender_ldap=sender_ldap
-                )
+            records.append(_created_record(message_data, sender_ldap))
+            self._handle_created_message(
+                pipeline=pipeline, message=message_data, sender_ldap=sender_ldap
             )
 
         self.chat_message_store.save(records)

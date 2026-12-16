@@ -306,7 +306,7 @@ class HistoricalController:
         )
 
     async def backfill_microsoft_chat_messages(self, chatId: str):
-        """API endpoint to backfill Microsoft Teams Chat messages into Redis."""
+        """API endpoint to backfill Microsoft Teams chat messages: their counts and text."""
         with self._clearing_activity_cache():
             await self.microsoft_chat_history_sync_service.sync_microsoft_chat_messages_by_chat_id(
                 chatId

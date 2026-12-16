@@ -211,8 +211,7 @@ class MicrosoftChatMessageUtil:
         message,
         sender_ldap: str,
         chat_id: str,
-        text_time,
-        is_deleted: bool = False,
+        is_deleted: bool | None = None,
         stored: dict | None = None,
     ) -> dict:
         """
@@ -222,10 +221,10 @@ class MicrosoftChatMessageUtil:
             message: The microsoft.graph.chatMessage object.
             sender_ldap: The LDAP identifier of the message sender.
             chat_id: The Teams chat the message is in.
-            text_time: When the message got the text it has now.
-            is_deleted: Its sender deleted it; Graph no longer gives its text.
+            is_deleted: True when its sender deleted it, after which Graph no
+                    longer gives its text; None to leave the mark as it is.
             stored: The message's details in Redis, which older messages have;
-                    the text they hold goes first.
+                    the text they hold is kept too.
         """
         stored = stored or {}
         text = list(stored.get("text") or [])
@@ -233,7 +232,7 @@ class MicrosoftChatMessageUtil:
             text.append({
                 "value": message.body.content if message.body else "",
                 "create_time": self.date_time_util.format_datetime_to_iso_utc_z(
-                    text_time
+                    message.last_modified_date_time or message.created_date_time
                 ),
             })
         attachment, reply_to = self._process_attachments(
@@ -352,8 +351,8 @@ class MicrosoftChatMessageUtil:
 
         This asynchronous function parses a resource string to extract `chat_id` and `message_id`.
         It then fetches the latest message details from the Microsoft Graph API. Based on the
-        `change_type`, it either handles the message creation, updates its content and metadata
-        in Redis, or marks it as deleted in Redis. External messages or those with missing
+        `change_type`, it adds the message to the created index, or moves it between that and
+        the deleted index. External messages or those with missing
         information are logged and skipped.
 
         Args:
@@ -410,6 +409,24 @@ class MicrosoftChatMessageUtil:
             # for a message already deleted in Teams must not count it again.
             # Undoing a deletion clears deleted_date_time.
             change_type = MicrosoftChatMessagesChangeType.DELETED.value
+
+        # A created event says nothing about a deletion handled before it; an
+        # update is also how an undone deletion arrives.
+        is_deleted = {
+            MicrosoftChatMessagesChangeType.DELETED.value: True,
+            MicrosoftChatMessagesChangeType.UPDATED.value: False,
+        }.get(change_type)
+        record = self._message_record(
+            message,
+            sender_ldap,
+            chat_id,
+            is_deleted=is_deleted,
+            stored=self._get_details(message_id),
+        )
+        # Before the indexes are read: another event of this message may be
+        # handled while this waits.
+        [kept] = await asyncio.to_thread(self.chat_message_store.save, [record])
+
         if MicrosoftChatMessagesChangeType.DELETED.value == change_type:
             created_index_redis_key = MICROSOFT_CHAT_MESSAGES_INDEX_KEY.format(
                 message_status=MicrosoftChatMessagesChangeType.CREATED.value,
@@ -428,24 +445,18 @@ class MicrosoftChatMessageUtil:
                 return
 
         elif MicrosoftChatMessagesChangeType.CREATED.value == change_type:
+            if kept["is_deleted"]:
+                # The deletion was handled while this was being saved, and found
+                # nothing in the indexes to move.
+                self.logger.info(
+                    "[MicrosoftChatMessageUtil] Created message %s is already deleted; not counting it.",
+                    message_id,
+                )
+                return
             self._handle_created_messages(message, sender_ldap, pipeline)
 
         else:
             self._handle_update_message(message, sender_ldap, pipeline)
-
-        record = self._message_record(
-            message,
-            sender_ldap,
-            chat_id,
-            text_time=(
-                message.created_date_time
-                if MicrosoftChatMessagesChangeType.CREATED.value == change_type
-                else message.last_modified_date_time
-            ),
-            is_deleted=MicrosoftChatMessagesChangeType.DELETED.value == change_type,
-            stored=self._get_details(message_id),
-        )
-        await asyncio.to_thread(self.chat_message_store.save, [record])
 
         try:
             self.retry_utils.execute_pipeline(pipeline)
@@ -535,11 +546,7 @@ class MicrosoftChatMessageUtil:
                 continue
 
             self._handle_created_messages(message, sender_ldap, pipe)
-            records.append(
-                self._message_record(
-                    message, sender_ldap, chat_id, text_time=message.created_date_time
-                )
-            )
+            records.append(self._message_record(message, sender_ldap, chat_id))
             total_processed += 1
 
         self.chat_message_store.save(records)

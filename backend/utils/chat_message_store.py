@@ -7,7 +7,8 @@ Each message is one JSON object at ``{source}/{chat_id}/{message_id}.json``:
     message_id
     sender       ldap
     sent_at      when the message was sent
-    text         every version seen, oldest first: {"value", "create_time"}
+    text         every version seen, oldest first: {"value", "create_time"}.
+                 Teams reports a reaction as an update, so two may read the same
     is_deleted   its sender deleted it; the text stays
     thread_id    Google Chat thread, or None
     reply_to     Teams message it replies to, or None
@@ -16,6 +17,7 @@ Each message is one JSON object at ``{source}/{chat_id}/{message_id}.json``:
 
 import json
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 
 from google.api_core.exceptions import NotFound, PreconditionFailed
 
@@ -32,16 +34,16 @@ def message_record(
     sender: str,
     sent_at: str | None,
     text: list[dict],
-    is_deleted: bool = False,
+    is_deleted: bool | None = None,
     thread_id: str | None = None,
     reply_to: str | None = None,
     attachment: list | None = None,
 ) -> dict:
     """A record to save, with the fields described at the top of this module.
 
-    ``text`` holds the versions the caller knows of. ``sent_at``, ``thread_id``
-    and ``reply_to`` may be None when it does not know them: what is already
-    kept for the message stays.
+    ``text`` holds the versions the caller knows of. ``sent_at``,
+    ``is_deleted``, ``thread_id`` and ``reply_to`` are None when it does not
+    know them: what is already kept for the message stays.
     """
     return {
         "source": source,
@@ -57,28 +59,38 @@ def message_record(
     }
 
 
+def _version_key(version: dict) -> tuple[datetime, str | None]:
+    """When a version was written, and its text. Times are compared parsed, as
+    Google gives a varying number of fractional digits."""
+    create_time = version["create_time"]
+    if not create_time:
+        return datetime.min.replace(tzinfo=timezone.utc), version["value"]
+    return datetime.fromisoformat(create_time), version["value"]
+
+
 def _merge(existing: dict | None, record: dict) -> dict:
     """``record`` on top of what is already kept for the message.
 
-    No text version or attachment already kept is dropped, so a message
-    delivered twice or backfilled, which carries only its current text, does
-    not erase its edits. A version with the same text as the one before it is
-    left out: Teams reports a reaction as an update.
+    The result does not depend on the order events arrive in or on how often
+    each does: every distinct version is kept, sorted by when it was written,
+    and only a record that says whether the message is deleted changes that.
     """
     kept = existing or {}
-    text = list(kept.get("text") or [])
-    for version in record["text"]:
-        if version in text or (text and text[-1]["value"] == version["value"]):
-            continue
-        text.append(version)
+    versions = {}
+    for version in [*(kept.get("text") or []), *record["text"]]:
+        versions.setdefault(_version_key(version), version)
     attachment = list(kept.get("attachment") or [])
     attachment += [item for item in record["attachment"] if item not in attachment]
+    is_deleted = record["is_deleted"]
+    if is_deleted is None:
+        is_deleted = kept.get("is_deleted", False)
     return {
         **record,
         "sent_at": kept.get("sent_at") or record["sent_at"],
+        "text": [versions[key] for key in sorted(versions, key=lambda key: key[0])],
+        "is_deleted": is_deleted,
         "thread_id": record["thread_id"] or kept.get("thread_id"),
         "reply_to": record["reply_to"] or kept.get("reply_to"),
-        "text": text,
         "attachment": attachment,
     }
 
@@ -100,7 +112,7 @@ class ChatMessageStore:
         self._bucket_name = bucket_name
         self._client = storage_client
 
-    def save(self, records: list[dict]) -> None:
+    def save(self, records: list[dict]) -> list[dict]:
         """Merge records into the bucket; saving one twice changes nothing.
 
         Blocks on the network, so call it off the event loop.
@@ -108,12 +120,16 @@ class ChatMessageStore:
         Args:
             records (list[dict]): From ``message_record``.
 
+        Returns:
+            list[dict]: What the bucket now keeps for each message saved, in
+                the order the messages first appear in ``records``.
+
         Raises:
             ValueError: If no bucket is configured.
             Exception: If any record could not be saved. Others may have been.
         """
         if not records:
-            return
+            return []
         if not self._bucket_name:
             raise ValueError("Chat messages cannot be saved; set CHAT_MESSAGES_BUCKET.")
         if self._client is None:
@@ -121,12 +137,22 @@ class ChatMessageStore:
 
             self._client = storage.Client()
         bucket = self._client.bucket(self._bucket_name)
+        # Records of one message are saved one after the other.
+        by_key = {}
+        for record in records:
+            key = f"{record['source']}/{record['chat_id']}/{record['message_id']}.json"
+            by_key.setdefault(key, []).append(record)
+
+        def save_all(key):
+            for record in by_key[key]:
+                kept = self._save_one(bucket, key, record)
+            return kept
+
         with ThreadPoolExecutor(max_workers=_CONCURRENT_SAVES) as executor:
             # list() raises the first failure.
-            list(executor.map(lambda record: self._save_one(bucket, record), records))
+            return list(executor.map(save_all, by_key))
 
-    def _save_one(self, bucket, record: dict) -> None:
-        key = f"{record['source']}/{record['chat_id']}/{record['message_id']}.json"
+    def _save_one(self, bucket, key: str, record: dict) -> dict:
         for attempt in range(1, _SAVE_ATTEMPTS + 1):
             try:
                 blob = bucket.get_blob(key)
@@ -140,13 +166,13 @@ class ChatMessageStore:
                     )
                 merged = _merge(existing, record)
                 if merged == existing:
-                    return
+                    return merged
                 bucket.blob(key).upload_from_string(
-                    json.dumps(merged, ensure_ascii=False),
+                    json.dumps(merged),
                     content_type="application/json",
                     if_generation_match=generation,
                 )
-                return
+                return merged
             except (NotFound, PreconditionFailed):
                 # Another event of the same message was saved in between.
                 if attempt == _SAVE_ATTEMPTS:

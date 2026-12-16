@@ -90,6 +90,7 @@ class TestMicrosoftChatMessageUtil(IsolatedAsyncioTestCase):
         # No details stored, unless a test says otherwise.
         self.mock_redis_client.get.return_value = None
         self.mock_store = MagicMock()
+        self.mock_store.save.side_effect = lambda records: records
         self.microsoft_chat_message_util = MicrosoftChatMessageUtil(
             logger=self.mock_logger,
             redis_client=self.mock_redis_client,
@@ -520,7 +521,7 @@ class TestMicrosoftChatMessageUtil(IsolatedAsyncioTestCase):
                         "create_time": self.TEST_FORMATED_DATETIME,
                     }
                 ],
-                "is_deleted": False,
+                "is_deleted": None,
                 "thread_id": None,
                 "reply_to": self.TEST_ATTACHMENT_MESSAGE_REFERENCE_ID,
                 "attachment": [self.TEST_ATTACHMENT_REFERENCE_URI],
