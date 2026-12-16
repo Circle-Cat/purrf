@@ -335,6 +335,7 @@ class TestAppDependencyBuilder(TestCase):
             microsoft_service=mock_microsoft_service.return_value,
             date_time_util=mock_date_time_util_cls.return_value,
             retry_utils=mock_retry_utils_instance,
+            chat_message_store=builder.chat_message_store,
         )
 
         mock_gerrit_processor_service_cls.assert_called_once_with(
@@ -831,6 +832,7 @@ class TestAppDependencyBuilder(TestCase):
             logger=mock_logger,
             redis_client=mock_redis_client,
             retry_utils=mock_retry_utils_instance,
+            chat_message_store=builder.chat_message_store,
         )
 
         mock_google_service.assert_called_once_with(

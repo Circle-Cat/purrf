@@ -69,6 +69,10 @@ MENTORSHIP_MENTEE_ONBOARDING_LINK = "MENTORSHIP_MENTEE_ONBOARDING_LINK"
 
 RESUME_BUCKET = "RESUME_BUCKET"
 
+# The bucket the text of Google Chat and Teams messages is kept in. Absent in
+# local development, where storing a chat message raises.
+CHAT_MESSAGES_BUCKET = "CHAT_MESSAGES_BUCKET"
+
 # Google Calendar containers that app-created meetings live on, one per
 # scenario. Each environment points at its own secondary calendar under
 # USER_EMAIL, so a delete or a reschedule driven by one environment's data

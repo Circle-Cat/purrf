@@ -93,12 +93,14 @@ class TestChatWeeklyStatsRepository(BaseRepositoryTestLib):
                 [ChatWeekCounts("alice", SPACE_A, WEEK_2, 1)],
             )
 
-    async def test_has_rows_is_per_source(self):
-        self.assertFalse(await self.repo.has_rows(self.session, GOOGLE))
-        await self.insert_entities([_row(TEAMS, "alice", NO_SPACE, WEEK_1, 1)])
+    async def test_latest_week_is_per_source(self):
+        await self.insert_entities([
+            _row(TEAMS, "alice", NO_SPACE, WEEK_2, 1),
+            _row(TEAMS, "bob", NO_SPACE, WEEK_1, 1),
+        ])
 
-        self.assertFalse(await self.repo.has_rows(self.session, GOOGLE))
-        self.assertTrue(await self.repo.has_rows(self.session, TEAMS))
+        self.assertIsNone(await self.repo.latest_week(self.session, GOOGLE))
+        self.assertEqual(await self.repo.latest_week(self.session, TEAMS), WEEK_2)
 
     async def test_counts_by_ldap_adds_up_weeks_per_space(self):
         await self.insert_entities([
