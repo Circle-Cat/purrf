@@ -1,6 +1,6 @@
+import asyncio
 import re
 import json
-from dataclasses import dataclass
 from backend.common.constants import (
     MicrosoftChatMessagesChangeType,
     MICROSOFT_CHAT_MESSAGES_INDEX_KEY,
@@ -8,46 +8,13 @@ from backend.common.constants import (
     MicrosoftChatMessageAttachmentType,
     MicrosoftChatMessageType,
 )
-
-
-@dataclass
-class TextContent:
-    value: str
-    create_time: str
-
-    def to_dict(self) -> dict:
-        """
-        Converts the TextContent object into a dictionary format suitable for JSON serialization.
-        """
-        return {
-            "value": self.value,
-            "create_time": self.create_time,
-        }
-
-
-@dataclass
-class StoredMicrosoftChatMessage:
-    sender: str
-    text: list[TextContent]
-    reply_to: str | None = None
-    attachment: list[str] = None
-
-    def to_dict(self) -> dict:
-        """
-        Converts the StoredMicrosoftChatMessage object into a dictionary format suitable for JSON serialization.
-        This method handles the conversion of nested TextContent objects.
-        """
-        return {
-            "sender": self.sender,
-            "text": [tc.to_dict() for tc in self.text] if self.text else [],
-            "reply_to": self.reply_to,
-            "attachment": list(self.attachment) if self.attachment else [],
-        }
+from backend.utils.chat_message_store import message_record
 
 
 class MicrosoftChatMessageUtil:
     """
-    Synchronizes chat messages between Microsoft Graph and Redis.
+    Counts chat messages from Microsoft Graph in Redis and keeps their text in
+    the chat message bucket.
     Handles real-time updates and historical data synchronization.
     """
 
@@ -58,6 +25,7 @@ class MicrosoftChatMessageUtil:
         microsoft_service,
         date_time_util,
         retry_utils,
+        chat_message_store,
     ):
         """
         Initializes the MicrosoftChatMessageUtil with necessary clients and logger.
@@ -68,12 +36,14 @@ class MicrosoftChatMessageUtil:
             microsoft_service: The MicrosoftService instance.
             date_time_util: A DateTimeUtil for date and time operations.
             retry_utils: A RetryUtils for handling retries on transient errors.
+            chat_message_store: A ChatMessageStore keeping the message text.
         """
         self.logger = logger
         self.redis_client = redis_client
         self.microsoft_service = microsoft_service
         self.date_time_util = date_time_util
         self.retry_utils = retry_utils
+        self.chat_message_store = chat_message_store
 
     def _process_attachments(
         self, attachments: list, message_id: str
@@ -191,14 +161,9 @@ class MicrosoftChatMessageUtil:
             score,
         )
 
-    def _handle_created_messages(
-        self, message: str, sender_ldap: str, pipeline
-    ) -> None:
+    def _handle_created_messages(self, message, sender_ldap: str, pipeline) -> None:
         """
-        Processes a newly created message and stores its details in Redis.
-        Extracts message content, sender information, attachment URLs, and reply-to
-        message ID. Formats the creation timestamp and then uses a Redis pipeline
-        to store the message's index (ranked by time) and its detailed information.
+        Queues a message's index entry, scored by when it was sent.
 
         Args:
             message: The microsoft.graph.chatMessage object.
@@ -208,8 +173,6 @@ class MicrosoftChatMessageUtil:
 
         Raises:
             ValueError: If `message`, `sender_ldap`, or `pipeline` is None or empty.
-            AttributeError: If message or its sub-attributes are missing or malformed.
-            ValueError: If `created_date_time` is not a valid datetime or formatting fails.
         """
         if not message:
             self.logger.error(
@@ -229,25 +192,6 @@ class MicrosoftChatMessageUtil:
 
         message_id = message.id
         created_date_time = message.created_date_time
-        body = message.body
-        content = body.content if body else ""
-        attachments = message.attachments
-        process_attachment, reply_to_message_id = self._process_attachments(
-            attachments, message_id
-        )
-        formatted_create_date_time = self.date_time_util.format_datetime_to_iso_utc_z(
-            created_date_time
-        )
-        text_content = TextContent(
-            value=content, create_time=formatted_create_date_time
-        )
-        message_detail = StoredMicrosoftChatMessage(
-            sender=sender_ldap,
-            text=[text_content],
-            attachment=process_attachment if process_attachment else [],
-            reply_to=reply_to_message_id,
-        )
-        detail_key = MICROSOFT_CHAT_MESSAGES_DETAILS_KEY.format(message_id=message_id)
         index_score = created_date_time.timestamp()
         index_redis_key = MICROSOFT_CHAT_MESSAGES_INDEX_KEY.format(
             message_status=MicrosoftChatMessagesChangeType.CREATED.value,
@@ -262,20 +206,65 @@ class MicrosoftChatMessageUtil:
             index_score,
         )
 
-        pipeline.set(detail_key, json.dumps(message_detail.to_dict()))
-        self.logger.debug(
-            "[MicrosoftChatMessageUtil] Saved message details for %s to %s",
-            message_id,
-            detail_key,
+    def _message_record(
+        self,
+        message,
+        sender_ldap: str,
+        chat_id: str,
+        is_deleted: bool | None = None,
+        stored: dict | None = None,
+    ) -> dict:
+        """
+        A message's record for the chat message bucket.
+
+        Args:
+            message: The microsoft.graph.chatMessage object.
+            sender_ldap: The LDAP identifier of the message sender.
+            chat_id: The Teams chat the message is in.
+            is_deleted: True when its sender deleted it, after which Graph no
+                    longer gives its text; None to leave the mark as it is.
+            stored: The message's details in Redis, which older messages have;
+                    the text they hold is kept too.
+        """
+        stored = stored or {}
+        text = list(stored.get("text") or [])
+        if not is_deleted:
+            text.append({
+                "value": message.body.content if message.body else "",
+                "create_time": self.date_time_util.format_datetime_to_iso_utc_z(
+                    message.last_modified_date_time or message.created_date_time
+                ),
+            })
+        attachment, reply_to = self._process_attachments(
+            message.attachments, message.id
+        )
+        return message_record(
+            source="teams",
+            chat_id=chat_id,
+            message_id=message.id,
+            sender=sender_ldap,
+            sent_at=self.date_time_util.format_datetime_to_iso_utc_z(
+                message.created_date_time
+            ),
+            text=text,
+            is_deleted=is_deleted,
+            reply_to=reply_to or stored.get("reply_to"),
+            attachment=[*(stored.get("attachment") or []), *attachment],
         )
 
-    def _handle_update_message(self, message: str, sender_ldap: str, pipeline) -> None:
+    def _get_details(self, message_id: str) -> dict | None:
+        """A message's details in Redis, or None; only older messages have them."""
+        raw = self.redis_client.get(
+            MICROSOFT_CHAT_MESSAGES_DETAILS_KEY.format(message_id=message_id)
+        )
+        return json.loads(raw) if raw else None
+
+    def _handle_update_message(self, message, sender_ldap: str, pipeline) -> None:
         """
-        Handles an updated chat message. This function is responsible for retrieving
-        old message data from Redis, comparing it with new message data, and updating
-        the record in Redis. It also manages updating the message's status in Redis
-        sorted sets. A message in neither index is stored as created, unless it
-        is already deleted in Teams.
+        Queues what an updated message changes in the indexes: nothing for an
+        edit, a move back to created for an undone deletion. A message in
+        neither index is added as created, unless it is already deleted in
+        Teams.
 
         Args:
             message: The microsoft.graph.chatMessage object containing the latest information.
@@ -283,8 +272,7 @@ class MicrosoftChatMessageUtil:
             pipeline: A Redis pipeline object for batching Redis commands.
 
         Raises:
-            ValueError: If input parameters are invalid, or the message is indexed
-                but its details are missing.
+            ValueError: If input parameters are invalid.
         """
         if not message:
             self.logger.error(
@@ -352,68 +340,19 @@ class MicrosoftChatMessageUtil:
                 created_index_redis_key,
                 score,
             )
-        else:
-            message_detail_key = MICROSOFT_CHAT_MESSAGES_DETAILS_KEY.format(
-                message_id=message_id
-            )
-            saved_data_json = self.redis_client.get(message_detail_key)
-            if not saved_data_json:
-                raise ValueError(
-                    f"Attempted to update non-existent message {message_detail_key}."
-                )
-            saved_data = json.loads(saved_data_json)
-            saved_message = StoredMicrosoftChatMessage(
-                sender=saved_data["sender"],
-                text=[TextContent(**t) for t in saved_data.get("text", [])],
-                reply_to=saved_data.get("reply_to"),
-                attachment=list(saved_data.get("attachment", [])),
-            )
-            body = message.body
-            new_content = body.content if body else ""
-            created_date_time = message.last_modified_date_time
-            formatted_create_date_time = (
-                self.date_time_util.format_datetime_to_iso_utc_z(created_date_time)
-            )
-            new_content_object = TextContent(
-                value=new_content, create_time=formatted_create_date_time
-            )
-            new_attachments = message.attachments
-            previous_attachments = saved_message.attachment
-            new_process_attachment_urls, new_reply_to_message_id = (
-                self._process_attachments(new_attachments, message_id)
-            )
-            is_updated = False
-            if not saved_message.text or saved_message.text[-1] != new_content_object:
-                saved_message.text.append(new_content_object)
-                is_updated = True
-            for url in new_process_attachment_urls:
-                if url not in previous_attachments:
-                    saved_message.attachment.append(url)
-                    is_updated = True
-                else:
-                    continue
-            if new_reply_to_message_id != saved_message.reply_to:
-                saved_message.reply_to = new_reply_to_message_id
-                is_updated = True
-
-            if is_updated:
-                pipeline.set(message_detail_key, json.dumps(saved_message.to_dict()))
-                self.logger.debug(
-                    "[MicrosoftChatMessageUtil] Updated message details for %s in Redis.",
-                    message_id,
-                )
 
     async def sync_near_real_time_message_to_redis(
         self, change_type: MicrosoftChatMessagesChangeType, resource: str
     ):
         """
         Synchronizes a single chat message update (create, update, or delete) from
-        Microsoft Graph notifications to Redis in near real-time.
+        Microsoft Graph notifications to Redis in near real-time, after saving its
+        text to the chat message bucket.
 
         This asynchronous function parses a resource string to extract `chat_id` and `message_id`.
         It then fetches the latest message details from the Microsoft Graph API. Based on the
-        `change_type`, it either handles the message creation, updates its content and metadata
-        in Redis, or marks it as deleted in Redis. External messages or those with missing
+        `change_type`, it adds the message to the created index, or moves it between that and
+        the deleted index. External messages or those with missing
         information are logged and skipped.
 
         Args:
@@ -470,6 +409,24 @@ class MicrosoftChatMessageUtil:
             # for a message already deleted in Teams must not count it again.
             # Undoing a deletion clears deleted_date_time.
             change_type = MicrosoftChatMessagesChangeType.DELETED.value
+
+        # A created event says nothing about a deletion handled before it; an
+        # update is also how an undone deletion arrives.
+        is_deleted = {
+            MicrosoftChatMessagesChangeType.DELETED.value: True,
+            MicrosoftChatMessagesChangeType.UPDATED.value: False,
+        }.get(change_type)
+        record = self._message_record(
+            message,
+            sender_ldap,
+            chat_id,
+            is_deleted=is_deleted,
+            stored=self._get_details(message_id),
+        )
+        # Before the indexes are read: another event of this message may be
+        # handled while this waits.
+        [kept] = await asyncio.to_thread(self.chat_message_store.save, [record])
+
         if MicrosoftChatMessagesChangeType.DELETED.value == change_type:
             created_index_redis_key = MICROSOFT_CHAT_MESSAGES_INDEX_KEY.format(
                 message_status=MicrosoftChatMessagesChangeType.CREATED.value,
@@ -488,6 +445,14 @@ class MicrosoftChatMessageUtil:
                 return
 
         elif MicrosoftChatMessagesChangeType.CREATED.value == change_type:
+            if kept["is_deleted"]:
+                # The deletion was handled while this was being saved, and found
+                # nothing in the indexes to move.
+                self.logger.info(
+                    "[MicrosoftChatMessageUtil] Created message %s is already deleted; not counting it.",
+                    message_id,
+                )
+                return
             self._handle_created_messages(message, sender_ldap, pipeline)
 
         else:
@@ -507,15 +472,16 @@ class MicrosoftChatMessageUtil:
             ) from e
 
     def sync_history_chat_messages_to_redis(
-        self, messages: list, all_ldaps: dict
+        self, messages: list, all_ldaps: dict, chat_id: str
     ) -> tuple[int, int]:
         """
-        Synchronizes a list of Microsoft chat messages (history) to Redis.
+        Synchronizes a list of Microsoft chat messages (history) to Redis, after
+        saving their text to the chat message bucket. Blocks on the network.
         This method iterates through a provided list of messages. For each valid,
         non-deleted message, it processes its content, sender information, and attachments.
 
-        It uses the `_handle_created_messages` helper function to prepare and add
-        the message data and its index entry to a Redis pipeline.
+        It uses the `_handle_created_messages` helper function to add its index
+        entry to a Redis pipeline.
         Messages that are marked as deleted, lack sender information, or whose senders
         are not found in the provided LDAP mapping are skipped.
 
@@ -524,6 +490,7 @@ class MicrosoftChatMessageUtil:
             all_ldaps: A dictionary mapping sender Microsoft Graph user IDs to their
                     corresponding LDAP identifiers. This mapping is used to determine the
                     sender's LDAP for storing in Redis.
+            chat_id: The Teams chat the messages are in.
 
         Returns:
             A tuple containing two integers:
@@ -547,6 +514,7 @@ class MicrosoftChatMessageUtil:
             raise ValueError("No display name LDAP mapping provided.")
 
         pipe = self.redis_client.pipeline()
+        records = []
         total_processed = 0
         total_skipped = 0
         for message in messages:
@@ -578,8 +546,10 @@ class MicrosoftChatMessageUtil:
                 continue
 
             self._handle_created_messages(message, sender_ldap, pipe)
+            records.append(self._message_record(message, sender_ldap, chat_id))
             total_processed += 1
 
+        self.chat_message_store.save(records)
         self.retry_utils.execute_pipeline(pipe)
 
         self.logger.debug(

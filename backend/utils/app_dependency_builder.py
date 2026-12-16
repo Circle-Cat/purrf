@@ -26,6 +26,7 @@ from backend.notification_management.chat_subscription_check_service import (
 from backend.notification_management.notification_controller import (
     NotificationController,
 )
+from backend.utils.chat_message_store import ChatMessageStore
 from backend.utils.google_chat_message_utils import GoogleChatMessagesUtils
 from backend.utils.microsoft_chat_message_util import MicrosoftChatMessageUtil
 from backend.utils.date_time_util import DateTimeUtil
@@ -214,6 +215,7 @@ from backend.notification_management.delivery_controller import (
     NotificationDeliveryController,
 )
 from backend.common.environment_constants import (
+    CHAT_MESSAGES_BUCKET,
     RESUME_BUCKET,
     APP_ORIGINS,
     MATCHER_JOB_RESOURCE,
@@ -507,12 +509,14 @@ class AppDependencyBuilder:
             chat_subscription_check_service=self.chat_subscription_check_service,
         )
         self.date_time_util = DateTimeUtil(logger=self.logger)
+        self.chat_message_store = ChatMessageStore(os.getenv(CHAT_MESSAGES_BUCKET))
         self.microsoft_chat_message_util = MicrosoftChatMessageUtil(
             logger=self.logger,
             redis_client=self.redis_client,
             microsoft_service=self.microsoft_service,
             date_time_util=self.date_time_util,
             retry_utils=self.retry_utils,
+            chat_message_store=self.chat_message_store,
         )
         self.gerrit_sync_service = GerritSyncService(
             logger=self.logger,
@@ -525,6 +529,7 @@ class AppDependencyBuilder:
             logger=self.logger,
             redis_client=self.redis_client,
             retry_utils=self.retry_utils,
+            chat_message_store=self.chat_message_store,
         )
         self.google_service = GoogleService(
             logger=self.logger,
