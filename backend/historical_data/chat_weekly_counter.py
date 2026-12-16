@@ -14,9 +14,11 @@ totals do not repeat the rest of what Redis serves. Weeks already before the
 window keep what they were counted as; a message deleted or backfilled there
 later is not reflected, as old weeks are not meant to be exact.
 
-Once a source's weeks are written, what Redis keeps of its messages sent
-before the window is removed. A message whose details there still hold its
-text is left until the text has been moved to the chat message bucket.
+After counting, what Redis keeps of messages sent before the week the previous
+count ended with is removed; the totals have had those since then. With a
+count every week that leaves the window and the week before it. A message
+whose details still hold its text is left until the text has been moved to
+the chat message bucket.
 
 A message counts once it is in its sender's created index and falls in the
 week it was sent (UTC). Deleting a message moves it out of that index, so
@@ -117,23 +119,20 @@ class ChatWeeklyCounter:
         self.chat_weekly_stats_repository = chat_weekly_stats_repository
         self.today = today or (lambda: datetime.now(timezone.utc).date())
 
-    def _first_week_to_count(self, source: str, oldest: date) -> date:
-        """The week after the oldest window week the last count of a source
-        wrote, or ``oldest`` when that is later or there is no record."""
+    def _last_counted_week(self, source: str) -> date | None:
+        """The oldest window week the last count of a source wrote, if any."""
         last = self.redis_client.get(
             CHAT_WEEKLY_LAST_COUNTED_WEEK_KEY.format(source=source)
         )
-        if not last:
-            return oldest
-        return min(date.fromisoformat(last) + timedelta(weeks=1), oldest)
+        return date.fromisoformat(last) if last else None
 
     async def recount(
         self, session: AsyncSession, sources: tuple[str, ...] = CHAT_SOURCES
     ) -> dict:
         """Write each source's weeks from the one after the oldest window week
         its last count wrote up to the oldest window week now; on its first
-        count, every week up to it. With rows but no record of a count, the
-        oldest window week only.
+        count, every week up to it. Without a record of the last count, the
+        last week with rows stands in for it. Then trim Redis.
 
         Args:
             session (AsyncSession): A session this call commits.
@@ -146,14 +145,19 @@ class ChatWeeklyCounter:
         """
         oldest = window_start(self.today())
         report = {}
+        last_counted = {}
         for source in sources:
-            first_run = not await self.chat_weekly_stats_repository.has_rows(
+            latest = await self.chat_weekly_stats_repository.latest_week(
                 session, source
             )
             # End the read before the Redis count so the connection does not
             # sit idle in a transaction.
             await session.commit()
-            start = None if first_run else self._first_week_to_count(source, oldest)
+            last_counted[source] = self._last_counted_week(source)
+            start = None
+            if latest is not None:
+                done = last_counted[source] or latest
+                start = min(done + timedelta(weeks=1), oldest)
             rows = await asyncio.to_thread(
                 self.count_messages,
                 source,
@@ -179,26 +183,33 @@ class ChatWeeklyCounter:
                 len(rows),
                 len(weeks),
                 first,
-                " (first run)" if first_run else "",
-            )
-            # Only now that the weeks before the window are committed.
-            trimmed, kept = await asyncio.to_thread(
-                self.trim_messages, source, day_start(oldest)
-            )
-            self.logger.info(
-                "Chat messages sent before %s (%s): trimmed %d, kept %d with text",
-                oldest,
-                source,
-                trimmed,
-                kept,
+                " (first run)" if latest is None else "",
             )
             report[source] = {
                 "weeks": len(weeks),
                 "rows": len(rows),
-                "first_run": first_run,
-                "trimmed": trimmed,
-                "kept_with_text": kept,
+                "first_run": latest is None,
+                "trimmed": 0,
+                "kept_with_text": 0,
             }
+
+        # After every source is counted, so a failure here leaves none out.
+        for source, week in last_counted.items():
+            if week is None:
+                continue
+            # Up to the week the previous count ended with, not this one: a
+            # recount running at the same time may have read that record, and
+            # counts from the week after it.
+            before = day_start(min(week, oldest))
+            trimmed, kept = await asyncio.to_thread(self.trim_messages, source, before)
+            self.logger.info(
+                "Chat messages sent before %s (%s): trimmed %d, kept %d with text",
+                before.date(),
+                source,
+                trimmed,
+                kept,
+            )
+            report[source].update(trimmed=trimmed, kept_with_text=kept)
         return report
 
     def count_messages(
@@ -226,7 +237,8 @@ class ChatWeeklyCounter:
             raise ValueError(f"Unknown chat source: {source}")
 
         indexes = []
-        for key in self.redis_client.scan_iter(match=pattern, count=1000):
+        # SCAN may return a key more than once.
+        for key in set(self.redis_client.scan_iter(match=pattern, count=1000)):
             parsed = parse(key)
             if parsed:
                 indexes.append((key, *parsed))

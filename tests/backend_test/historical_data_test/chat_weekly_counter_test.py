@@ -41,8 +41,11 @@ class ChatWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
         self.repo.replace_weeks = AsyncMock()
         # Sources already counted once, unless a test says otherwise.
         self.counted = {GOOGLE_CHAT_SOURCE, MICROSOFT_CHAT_SOURCE}
-        self.repo.has_rows = AsyncMock(
-            side_effect=lambda session, source: source in self.counted
+        self.latest_week = WINDOW_START - timedelta(weeks=1)
+        self.repo.latest_week = AsyncMock(
+            side_effect=lambda session, source: (
+                self.latest_week if source in self.counted else None
+            )
         )
         self.session = MagicMock()
         self.session.commit = AsyncMock()
@@ -197,7 +200,7 @@ class ChatWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
                     "weeks": len(weeks),
                     "rows": 2,
                     "first_run": True,
-                    "trimmed": 1,
+                    "trimmed": 0,
                     "kept_with_text": 0,
                 }
             },
@@ -228,7 +231,7 @@ class ChatWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
                     "weeks": 1,
                     "rows": 1,
                     "first_run": False,
-                    "trimmed": 2,
+                    "trimmed": 0,
                     "kept_with_text": 0,
                 }
             },
@@ -335,7 +338,12 @@ class ChatWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
             json.dumps({"sender": "alice", "is_deleted": deleted, **details}),
         )
 
+    def last_counted(self, week):
+        for source in ("google", "microsoft"):
+            self.redis.set(f"chat:weekly:{source}:last_counted_week", week.isoformat())
+
     async def test_recount_trims_google_messages_sent_before_the_window(self):
+        self.last_counted(WINDOW_START)
         before, opening = at(2026, 9, 20, 23, 59), at(2026, 9, 21, 0, 0)
         self.google_message("old", before)
         self.google_message("old-deleted", before, deleted=True)
@@ -358,6 +366,7 @@ class ChatWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report[GOOGLE_CHAT_SOURCE]["trimmed"], 2)
 
     async def test_recount_trims_teams_messages_sent_before_the_window(self):
+        self.last_counted(WINDOW_START)
         before, opening = at(2026, 9, 20, 23, 59), at(2026, 9, 21, 0, 0)
         self.redis.zadd("microsoft:chat:created:bob", {"1": before, "2": opening})
         self.redis.zadd("microsoft:chat:deleted:bob", {"3": before, "4": opening})
@@ -378,6 +387,7 @@ class ChatWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report[MICROSOFT_CHAT_SOURCE]["trimmed"], 2)
 
     async def test_messages_with_text_in_redis_are_not_trimmed(self):
+        self.last_counted(WINDOW_START)
         before = at(2026, 9, 15)
         text = [{"value": "hi"}]
         self.google_message("with-text", before, text=text)
@@ -401,6 +411,7 @@ class ChatWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(report[source]["kept_with_text"], 1)
 
     async def test_nothing_is_trimmed_when_the_weeks_are_not_written(self):
+        self.last_counted(WINDOW_START)
         self.google_message("old", at(2026, 9, 15))
         self.session.commit.side_effect = [None, RuntimeError("commit failed")]
 
@@ -411,6 +422,7 @@ class ChatWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(self.redis.get("spaces/AAA/messages/old"))
 
     async def test_a_trim_goes_through_every_batch(self):
+        self.last_counted(WINDOW_START)
         self.redis.zadd(
             "microsoft:chat:created:bob",
             {str(i): at(2026, 9, 15) for i in range(5)},
@@ -420,6 +432,68 @@ class ChatWeeklyCounterTest(unittest.IsolatedAsyncioTestCase):
             await self.counter.recount(self.session, (MICROSOFT_CHAT_SOURCE,))
 
         self.assertEqual(self.redis.zsets, {})
+
+    async def test_weeks_this_recount_writes_are_trimmed_by_the_next(self):
+        """A recount running at the same time may still have to count them."""
+        self.last_counted(date(2026, 9, 7))
+        stamps = {
+            "counted-before": at(2026, 9, 6),
+            "last-counted": at(2026, 9, 8),
+            "missed": at(2026, 9, 15),
+        }
+        self.redis.zadd("microsoft:chat:created:bob", stamps)
+
+        await self.counter.recount(self.session, (MICROSOFT_CHAT_SOURCE,))
+
+        self.assertEqual(
+            set(self.redis.zsets["microsoft:chat:created:bob"]),
+            {"last-counted", "missed"},
+        )
+
+        await self.counter.recount(self.session, (MICROSOFT_CHAT_SOURCE,))
+
+        self.assertEqual(self.redis.zsets, {})
+
+    async def test_without_a_record_the_weeks_after_the_last_row_are_counted(self):
+        self.latest_week = date(2026, 9, 7)
+        stamps = [at(2026, 9, 8), at(2026, 9, 15), at(2026, 9, 22)]
+        self.teams("bob", *stamps)
+
+        report = await self.counter.recount(self.session, (MICROSOFT_CHAT_SOURCE,))
+
+        weeks, rows = self.written(MICROSOFT_CHAT_SOURCE)
+        self.assertEqual(weeks, {date(2026, 9, 14), WINDOW_START})
+        self.assertEqual(
+            rows,
+            {
+                ChatWeekCounts("bob", NO_SPACE, date(2026, 9, 14), 1),
+                ChatWeekCounts("bob", NO_SPACE, WINDOW_START, 1),
+            },
+        )
+        self.assertEqual(report[MICROSOFT_CHAT_SOURCE]["trimmed"], 0)
+        self.assertEqual(len(self.redis.zsets["microsoft:chat:created:bob"]), 3)
+
+    async def test_failed_trim_leaves_every_source_counted(self):
+        self.last_counted(WINDOW_START)
+        self.google_message("old", at(2026, 9, 15))
+        self.redis.set("spaces/AAA/messages/old", "not json")
+
+        with self.assertRaises(ValueError):
+            await self.counter.recount(self.session)
+
+        self.assertEqual(
+            {c.args[1] for c in self.repo.replace_weeks.await_args_list},
+            {GOOGLE_CHAT_SOURCE, MICROSOFT_CHAT_SOURCE},
+        )
+
+    def test_index_scanned_twice_is_counted_once(self):
+        self.teams("alice", at(2026, 12, 8))
+        keys = list(self.redis.zsets)
+
+        with patch.object(self.redis, "scan_iter", return_value=keys * 2):
+            rows = self.counter.count_messages(MICROSOFT_CHAT_SOURCE)
+
+        self.assertEqual(rows, [ChatWeekCounts("alice", NO_SPACE, THIS_WEEK, 1)])
 
 
 if __name__ == "__main__":

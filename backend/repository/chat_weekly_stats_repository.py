@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import delete, exists, func, insert, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.entity.chat_weekly_stats_entity import ChatWeeklyStatsEntity
@@ -75,20 +75,22 @@ class ChatWeeklyStatsRepository:
         if new_rows:
             await session.execute(insert(ChatWeeklyStatsEntity), new_rows)
 
-    async def has_rows(self, session: AsyncSession, source: str) -> bool:
-        """Whether a source has written any rows yet.
+    async def latest_week(self, session: AsyncSession, source: str) -> date | None:
+        """The last week a source has rows for.
 
         Args:
             session (AsyncSession): The active async database session.
             source (str): GOOGLE_CHAT_SOURCE or MICROSOFT_CHAT_SOURCE.
 
         Returns:
-            bool: True once any row of that source exists.
+            date | None: Its Monday, or None before the source's first count.
         """
         result = await session.execute(
-            select(exists().where(ChatWeeklyStatsEntity.source == source))
+            select(func.max(ChatWeeklyStatsEntity.week_start)).where(
+                ChatWeeklyStatsEntity.source == source
+            )
         )
-        return bool(result.scalar())
+        return result.scalar()
 
     async def counts_by_ldap(
         self,
