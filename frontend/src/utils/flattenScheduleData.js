@@ -2,13 +2,14 @@
  * Flattens the nested schedule data from the backend into a flat array suitable for table display.
  *
  * @param {Record<string, any>} data - The schedule data keyed by LDAP with nested events and attendance.
+ * @param {string} timeZone - IANA zone the dates and times are given in.
  * @returns {Array<Object>} Array of flattened event entries with fields:
  *   - ldap: string
  *   - calendarName: string
  *   - summary: string
- *   - date: string (local date)
- *   - joinTime: string (local time)
- *   - leaveTime: string (local time)
+ *   - date: string (date in timeZone)
+ *   - joinTime: string (time in timeZone)
+ *   - leaveTime: string (time in timeZone)
  *   - key: string (unique key for React rendering)
  * @example
  * Input Data Structure (Example backend response)
@@ -42,7 +43,7 @@
  * ];
  *
  */
-export const flattenGoogleCalendarScheduleData = (data) => {
+export const flattenGoogleCalendarScheduleData = (data, timeZone) => {
   if (!data || typeof data !== "object") {
     return [];
   }
@@ -61,14 +62,15 @@ export const flattenGoogleCalendarScheduleData = (data) => {
           ldap: ldap,
           calendarName: event.calendar_name,
           summary: event.summary,
-          date: joinDate.toLocaleDateString(),
+          date: joinDate.toLocaleDateString([], { timeZone }),
           joinTime: joinDate.toLocaleTimeString([], {
             hour: "2-digit",
             minute: "2-digit",
+            timeZone,
           }),
           leaveTime: new Date(attendanceEntry.leave_time).toLocaleTimeString(
             [],
-            { hour: "2-digit", minute: "2-digit" },
+            { hour: "2-digit", minute: "2-digit", timeZone },
           ),
           key: `${ldap}-${event.event_id}-${index}`,
         };
