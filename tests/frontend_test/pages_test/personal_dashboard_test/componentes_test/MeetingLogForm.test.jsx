@@ -21,8 +21,9 @@ vi.mock("@/components/ui/select", () => ({
   ),
 }));
 
-// The calendar and its popover stand in as two buttons, so a test can move the
-// form between today and yesterday without driving the real day picker.
+// The calendar and its popover stand in as buttons, so a test can move the form
+// between today and yesterday without driving the real day picker. The real one
+// reports no date when the selected day is clicked again.
 vi.mock("@/components/ui/popover", () => ({
   Popover: ({ children }) => children,
   PopoverTrigger: () => null,
@@ -38,6 +39,7 @@ vi.mock("@/components/ui/calendar", () => ({
       <button onClick={() => onSelect(new Date(2026, 2, 10))}>
         pick-today
       </button>
+      <button onClick={() => onSelect(undefined)}>pick-selected-again</button>
     </div>
   ),
 }));
@@ -202,6 +204,22 @@ describe("MeetingLogForm", () => {
       ).toBeInTheDocument();
     });
     expect(postMyMentorshipMeetingLog).not.toHaveBeenCalled();
+  });
+
+  it("should keep the date when the selected day is clicked again", async () => {
+    postMyMentorshipMeetingLog.mockResolvedValue({});
+    render(<MeetingLogForm {...defaultProps} />);
+
+    fireEvent.click(screen.getByText("pick-yesterday"));
+    fireEvent.click(screen.getByText("pick-selected-again"));
+    selectTimes("10:00", "11:00");
+    fireEvent.click(screen.getByRole("button", { name: "Log Meeting" }));
+
+    await waitFor(() => {
+      expect(postMyMentorshipMeetingLog).toHaveBeenCalled();
+    });
+    const { startDatetime } = postMyMentorshipMeetingLog.mock.calls[0][0];
+    expect(new Date(startDatetime)).toEqual(new Date("2026-03-09T02:00:00Z"));
   });
 
   it("should refuse times kept from an earlier date that are later than now today", async () => {

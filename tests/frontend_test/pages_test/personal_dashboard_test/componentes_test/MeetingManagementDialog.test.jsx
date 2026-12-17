@@ -486,6 +486,39 @@ describe("MeetingManagementDialog Component", () => {
       vi.useRealTimers();
     });
 
+    it("opens an empty form again after a booking", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.setSystemTime(new Date("2026-07-15T12:00:00-04:00"));
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      mockBookMeeting.mockResolvedValue({
+        created: [{ meetingId: "g-1" }],
+        failed: [],
+      });
+
+      render(
+        <MeetingManagementDialog
+          roundId={2}
+          onBooked={mockOnBooked}
+          userTimezone="America/New_York"
+        />,
+      );
+      await fillScheduleForm(user);
+      expect(screen.getByText("09:00")).toBeInTheDocument();
+
+      await user.click(confirmButton());
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+
+      await user.click(
+        screen.getByRole("button", { name: /manage meetings/i }),
+      );
+      const form = (await screen.findByLabelText("Start Time")).closest("form");
+      expect(within(form).getByText("Pick a date")).toBeInTheDocument();
+      expect(within(form).queryByText("09:00")).not.toBeInTheDocument();
+      vi.useRealTimers();
+    });
+
     it("enables Confirm Booking again after a booking fails", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       vi.setSystemTime(new Date("2026-07-15T12:00:00-04:00"));
