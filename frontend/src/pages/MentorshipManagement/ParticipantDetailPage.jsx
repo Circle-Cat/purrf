@@ -330,8 +330,7 @@ const ParticipantDetailPage = () => {
     // The backend returns this round's mark counts after applying exemptions.
     const marks = detail.marks;
     const markedSinceExemption =
-      detail.exempted &&
-      ((marks.noShow ?? 0) > 0 || (marks.redFlag ?? 0) > 0);
+      detail.exempted && ((marks.noShow ?? 0) > 0 || (marks.redFlag ?? 0) > 0);
 
     body = (
       <div className="space-y-6">

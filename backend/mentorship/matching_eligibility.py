@@ -24,6 +24,7 @@ from enum import StrEnum
 if TYPE_CHECKING:
     from backend.repository.mentorship_participant_note_repository import TaggedNote
 
+
 class IneligibleReason(StrEnum):
     """Why someone is not in the matching pool."""
 

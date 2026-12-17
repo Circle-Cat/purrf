@@ -350,8 +350,7 @@ class MentorshipAdminService:
                 (
                     r
                     for r in rounds
-                    if r.promotion_start_at is not None
-                    and r.promotion_start_at <= now
+                    if r.promotion_start_at is not None and r.promotion_start_at <= now
                 ),
                 None,
             )
@@ -365,10 +364,7 @@ class MentorshipAdminService:
             for r in rounds
             if r.round_id != current.round_id
             and r.meetings_completion_deadline_at is not None
-            and (
-                deadline is None
-                or r.meetings_completion_deadline_at < deadline
-            )
+            and (deadline is None or r.meetings_completion_deadline_at < deadline)
         }
 
     @staticmethod
@@ -513,9 +509,7 @@ class MentorshipAdminService:
                         for f in findings.get(row.user_id, [])
                     ],
                     exemption_request=requests.get(row.user_id),
-                    exempted=row.round_id in exempted_rounds.get(
-                        row.user_id, set()
-                    ),
+                    exempted=row.round_id in exempted_rounds.get(row.user_id, set()),
                     marks=MarkCountsDto(
                         no_show=marked[
                             (row.user_id, row.round_id, IneligibleReason.NO_SHOW)

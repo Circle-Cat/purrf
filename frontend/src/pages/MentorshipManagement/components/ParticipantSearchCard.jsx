@@ -707,8 +707,7 @@ const ParticipantSearchCard = ({ onApprovalsChanged }) => {
               )}
               {row.exempted &&
               !(
-                (row.marks?.noShow ?? 0) > 0 ||
-                (row.marks?.redFlag ?? 0) > 0
+                (row.marks?.noShow ?? 0) > 0 || (row.marks?.redFlag ?? 0) > 0
               ) ? (
                 <Badge variant="secondary">Exempted</Badge>
               ) : (

@@ -6,7 +6,6 @@ people listed as eligible are exactly the people a run accepts.
 
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,7 +24,6 @@ from backend.mentorship.matching_eligibility import (
     Candidate,
     HistoryFinding,
     IneligibleReason,
-    Mark,
     PastPair,
     PastRound,
     history_findings,
@@ -43,7 +41,6 @@ _ONBOARDING_BY_ROLE = {
     ParticipantRole.MENTOR: TrainingCategory.MENTORSHIP_MENTOR_ONBOARDING,
     ParticipantRole.MENTEE: TrainingCategory.MENTORSHIP_MENTEE_ONBOARDING,
 }
-
 
 
 @dataclass(frozen=True)
@@ -240,7 +237,6 @@ class MatchingEligibilityService:
         """
         reasons = await self.ineligible_by_user(session, round_id)
         return {user_id for user_id, why in reasons.items() if not why}
-
 
     async def _past_rounds(
         self, session: AsyncSession, rounds: list, current, user_ids: list[int]
