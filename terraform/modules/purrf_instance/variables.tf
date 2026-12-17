@@ -349,6 +349,11 @@ variable "linear_client_id" {
   description = "Client ID of the Linear OAuth app that reads finished tasks. Empty, or linear_client_secret empty, leaves Linear sync off."
   type        = string
   default     = ""
+
+  validation {
+    condition     = can(regex("^([0-9a-f]{32})?$", var.linear_client_id))
+    error_message = "linear_client_id must be empty or 32 lowercase hex characters. A pasted value can carry an invisible character such as U+2028 or trailing text; copy it again."
+  }
 }
 
 variable "linear_client_secret" {
@@ -356,6 +361,11 @@ variable "linear_client_secret" {
   type        = string
   sensitive   = true
   default     = ""
+
+  validation {
+    condition     = can(regex("^[!-~]*$", var.linear_client_secret))
+    error_message = "linear_client_secret must be printable ASCII with no spaces. A pasted value can carry an invisible character such as U+2028 or trailing text; copy it again."
+  }
 }
 
 variable "alerting" {
