@@ -2,7 +2,7 @@ import copy
 import unittest
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import MagicMock, AsyncMock
+from unittest.mock import MagicMock, AsyncMock, patch
 from dateutil.parser import isoparse
 from backend.mentorship.matching_eligibility import (
     HistoryFinding,
@@ -236,7 +236,12 @@ class TestMentorshipAdminService(unittest.IsolatedAsyncioTestCase):
         )
 
         def _note(user_id, round_id, tag):
-            return SimpleNamespace(user_id=user_id, round_id=round_id, tag=tag)
+            return SimpleNamespace(
+                user_id=user_id,
+                round_id=round_id,
+                tag=tag,
+                created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            )
 
         self.mock_notes.list_tagged.return_value = [
             _note(21, 7, ParticipantNoteTag.NO_SHOW),
@@ -270,9 +275,9 @@ class TestMentorshipAdminService(unittest.IsolatedAsyncioTestCase):
             self.mock_session,
             [21, 22],
             [
+                ParticipantNoteTag.MATCHING_EXEMPTION,
                 ParticipantNoteTag.NO_SHOW,
                 ParticipantNoteTag.RED_FLAG,
-                ParticipantNoteTag.MATCHING_EXEMPTION,
             ],
         )
         self.assertEqual(
@@ -281,6 +286,13 @@ class TestMentorshipAdminService(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_each_row_counts_only_marks_after_its_latest_exemption(self):
+        self.enterContext(
+            patch.object(
+                self.service,
+                "_counted_mark_round_ids",
+                return_value={5, 7},
+            )
+        )
         self.mock_rounds_repo.get_all_rounds.return_value = []
         self.mock_participants_repo.search_participants_for_admin.return_value = (
             [
@@ -319,7 +331,7 @@ class TestMentorshipAdminService(unittest.IsolatedAsyncioTestCase):
             _note(21, 7, ParticipantNoteTag.NO_SHOW, 6),
             # After the latest exemption: still counted.
             _note(21, 7, ParticipantNoteTag.RED_FLAG, 7),
-            # An exemption in round 7 must not affect round 5.
+            # The latest exemption also clears earlier marks from past rounds.
             _note(21, 5, ParticipantNoteTag.RED_FLAG, 1),
             # Another person's marks must not be cleared.
             _note(22, 7, ParticipantNoteTag.NO_SHOW, 1),
@@ -342,12 +354,12 @@ class TestMentorshipAdminService(unittest.IsolatedAsyncioTestCase):
             ],
             [
                 (21, 7, True, 0, 1),
-                (21, 5, False, 0, 1),
+                (21, 5, False, 0, 0),
                 (22, 7, False, 1, 0),
             ],
         )
 
-        # A new exemption clears all the earlier marks in this round.
+        # A new exemption clears all this user's marks created before it.
         self.mock_notes.list_tagged.return_value.append(
             _note(21, 7, ParticipantNoteTag.MATCHING_EXEMPTION, 8)
         )
@@ -369,7 +381,7 @@ class TestMentorshipAdminService(unittest.IsolatedAsyncioTestCase):
             ],
             [
                 (21, 7, True, 0, 0),
-                (21, 5, False, 0, 1),
+                (21, 5, False, 0, 0),
                 (22, 7, False, 1, 0),
             ],
         )
@@ -680,6 +692,13 @@ class TestMentorshipAdminService(unittest.IsolatedAsyncioTestCase):
         self.mock_participants_repo.search_participants_for_admin.assert_not_awaited()
 
     async def test_needs_exemption_lists_why_and_the_request_waiting(self):
+        self.enterContext(
+            patch.object(
+                self.service,
+                "_counted_mark_round_ids",
+                return_value={5, 6, 7},
+            )
+        )
         self.mock_eligibility.needs_exemption.return_value = {
             21: [HistoryFinding(IneligibleReason.MEETINGS_SHORT, 5, 2, 6)],
             22: [HistoryFinding(IneligibleReason.QUIT_AFTER_MATCH, 6)],
