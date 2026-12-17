@@ -17,6 +17,36 @@ describe("parseDates", () => {
     });
     expect(parseDates("2021 to current")).toMatchObject({ isCurrentJob: true });
   });
+  it("does not read Present or Now inside a longer word", () => {
+    expect(
+      parseDates("Sales Representative May 2022 – Aug 2024"),
+    ).toMatchObject({
+      startDate: "2022-05",
+      endDate: "2024-08",
+      isCurrentJob: false,
+    });
+    expect(parseDates("Summer 2023 Presented findings")).toMatchObject({
+      startDate: "2023-06",
+      isCurrentJob: false,
+    });
+    expect(parseDates("Jun 2023 Built a knowledge base")).toMatchObject({
+      startDate: "2023-06",
+      isCurrentJob: false,
+    });
+  });
+  it("reads Present glued to the date before it", () => {
+    expect(parseDates("Jan 2024Present")).toMatchObject({
+      startDate: "2024-01",
+      endDate: null,
+      isCurrentJob: true,
+    });
+  });
+  it("treats Currently as the current job", () => {
+    expect(parseDates("2021 - Currently")).toMatchObject({
+      startDate: "2021-01",
+      isCurrentJob: true,
+    });
+  });
   it("treats a single date as start only", () => {
     expect(parseDates("2022")).toMatchObject({
       startDate: "2022-01",
