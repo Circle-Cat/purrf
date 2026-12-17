@@ -54,8 +54,8 @@ class ExemptionFindingDto(BaseDto):
 
 
 class MarkCountsDto(BaseDto):
-    """How many no show and red flag marks the person got in the row's
-    round, counting only marks after the latest exemption in that round, if any."""
+    """Mark counts in the row's round after the person's latest applicable
+    exemption, which may have been granted in another round."""
 
     no_show: int = 0
     red_flag: int = 0

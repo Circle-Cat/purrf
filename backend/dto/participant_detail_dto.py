@@ -10,7 +10,11 @@ from backend.dto.base_dto import BaseDto
 from backend.dto.base_request_dto import BaseRequestDto
 from backend.dto.block_dto import PendingBlockRequestDto
 from backend.dto.mentorship_approval_dto import ApprovalPairDto, ApprovalPersonDto
-from backend.dto.participant_search_dto import ParticipantRowDto, PersonRowDto
+from backend.dto.participant_search_dto import (
+    MarkCountsDto,
+    ParticipantRowDto,
+    PersonRowDto,
+)
 from backend.dto.round_feedback_dto import ParticipantFeedbackDto
 
 NOTE_MAX_LENGTH = 5000
@@ -71,7 +75,7 @@ class RejectedRequestDto(BaseDto):
 
 
 class ParticipationHistoryRowDto(ParticipantRowDto):
-    exempted: bool
+    """A participation history row with the search row's exemption status."""
 
 
 class ParticipantDetailDto(BaseDto):
@@ -80,6 +84,8 @@ class ParticipantDetailDto(BaseDto):
     # None when the person has not registered for the round.
     registration: ParticipantRowDto | None = None
     exempted: bool
+    # Effective marks in the viewed round, including for unregistered people.
+    marks: MarkCountsDto = Field(default_factory=MarkCountsDto)
     # None when the round asks no feedback of them: they had no pair in it.
     feedback: ParticipantFeedbackDto | None = None
     notes: list[ParticipantNoteDto]

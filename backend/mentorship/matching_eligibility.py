@@ -14,11 +14,15 @@ History is the person's, not a role's: being short of meetings as a mentee
 last round counts against registering as a mentor this round.
 """
 
+from backend.common.mentorship_enums import ParticipantNoteTag
+from typing import TYPE_CHECKING
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
+if TYPE_CHECKING:
+    from backend.repository.mentorship_participant_note_repository import TaggedNote
 
 class IneligibleReason(StrEnum):
     """Why someone is not in the matching pool."""
@@ -34,6 +38,11 @@ class IneligibleReason(StrEnum):
     NO_SHOW = "no_show"
     RED_FLAG = "red_flag"
 
+
+MARK_REASONS = {
+    ParticipantNoteTag.NO_SHOW: IneligibleReason.NO_SHOW,
+    ParticipantNoteTag.RED_FLAG: IneligibleReason.RED_FLAG,
+}
 
 # The reasons an exemption lifts. Someone whose every reason is one of these
 # is waiting on an exemption and nothing else.
@@ -105,6 +114,40 @@ class Mark:
     reason: IneligibleReason
     round_id: int
     created_at: datetime
+
+
+def exemptions_and_marks(
+    tagged: Iterable["TaggedNote"],
+    counted_round_ids: set[int],
+) -> tuple[dict[int, set[int]], dict[int, datetime], dict[int, list[Mark]]]:
+    """Collect each person's exemption rounds, latest exemption time and marks.
+
+    The latest exemption time considers only counted_round_ids.
+    Exemption rounds and marks include all supplied notes.
+    """
+    exempted_rounds: dict[int, set[int]] = {}
+    exempted_at: dict[int, datetime] = {}
+    marks: dict[int, list[Mark]] = {}
+
+    for note in tagged:
+        if note.tag == ParticipantNoteTag.MATCHING_EXEMPTION:
+            exempted_rounds.setdefault(note.user_id, set()).add(note.round_id)
+            latest = exempted_at.get(note.user_id)
+
+            if note.round_id in counted_round_ids and (
+                latest is None or note.created_at > latest
+            ):
+                exempted_at[note.user_id] = note.created_at
+        else:
+            marks.setdefault(note.user_id, []).append(
+                Mark(
+                    MARK_REASONS[note.tag],
+                    note.round_id,
+                    note.created_at,
+                )
+            )
+
+    return exempted_rounds, exempted_at, marks
 
 
 def history_findings(

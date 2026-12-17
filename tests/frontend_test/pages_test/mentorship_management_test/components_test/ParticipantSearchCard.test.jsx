@@ -918,6 +918,7 @@ describe("ParticipantSearchCard", () => {
         exempted: true,
         noShow: 0,
         redFlag: 0,
+        expectedExempted: true,
         expectedNoShow: null,
         expectedRedFlag: null,
       },
@@ -925,6 +926,7 @@ describe("ParticipantSearchCard", () => {
         exempted: true,
         noShow: 0,
         redFlag: 1,
+        expectedExempted: false,
         expectedNoShow: null,
         expectedRedFlag: "Red flag",
       },
@@ -932,6 +934,7 @@ describe("ParticipantSearchCard", () => {
         exempted: true,
         noShow: 1,
         redFlag: 2,
+        expectedExempted: false,
         expectedNoShow: "No show",
         expectedRedFlag: "Red flag ×2",
       },
@@ -939,6 +942,7 @@ describe("ParticipantSearchCard", () => {
         exempted: false,
         noShow: 2,
         redFlag: 1,
+        expectedExempted: false,
         expectedNoShow: "No show ×2",
         expectedRedFlag: "Red flag",
       },
@@ -948,6 +952,7 @@ describe("ParticipantSearchCard", () => {
         exempted,
         noShow,
         redFlag,
+        expectedExempted,
         expectedNoShow,
         expectedRedFlag,
       }) => {
@@ -967,7 +972,7 @@ describe("ParticipantSearchCard", () => {
 
         expect(approval.getByText("matched")).toBeInTheDocument();
 
-        if (exempted) {
+        if (expectedExempted) {
           expect(
             approval.getByText("Exempted", { exact: true }),
           ).toBeInTheDocument();
