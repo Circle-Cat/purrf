@@ -261,6 +261,7 @@ export default function MeetingManagementDialog({
       if (isOpen && created.length > 0) {
         setFormData(initialFormState);
         setSelectedDate(null);
+        setSelectedTime("");
         setIsOpen(false);
       }
     } catch {
