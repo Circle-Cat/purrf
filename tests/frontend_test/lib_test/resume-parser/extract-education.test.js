@@ -32,6 +32,16 @@ describe("extractFieldOfStudy", () => {
       extractFieldOfStudy("Bachelor of Arts inComputer Science(GPA:4.0/4.0)"),
     ).toBe("Computer Science");
   });
+  it.each([
+    ["Bachelor of Science in Information Systems", "Information Systems"],
+    ["B.S. in Industrial Engineering", "Industrial Engineering"],
+    ["Bachelor of International Relations", "International Relations"],
+    ["Bachelor of Office Administration", "Office Administration"],
+    ["Bachelor of Arts inInterior Design", "Interior Design"],
+    ["Bachelor ofInternational Relations", "International Relations"],
+  ])("keeps the whole field in %s", (degree, field) => {
+    expect(extractFieldOfStudy(degree)).toBe(field);
+  });
   it("reads a field stated before the degree abbreviation", () => {
     expect(extractFieldOfStudy("Mathematics BSc")).toBe("Mathematics");
     expect(extractFieldOfStudy("Data Science MSc")).toBe("Data Science");
