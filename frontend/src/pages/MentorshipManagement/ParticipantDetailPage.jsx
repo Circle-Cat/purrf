@@ -328,7 +328,7 @@ const ParticipantDetailPage = () => {
     );
 
     // The backend returns this round's mark counts after applying exemptions.
-    const marks = detail.marks;
+    const marks = registration?.marks ?? { noShow: 0, redFlag: 0 };
     const markedSinceExemption =
       detail.exempted && ((marks.noShow ?? 0) > 0 || (marks.redFlag ?? 0) > 0);
 
