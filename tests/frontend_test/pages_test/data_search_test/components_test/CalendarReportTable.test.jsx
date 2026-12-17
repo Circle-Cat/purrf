@@ -300,6 +300,21 @@ describe("CalendarReportTable", () => {
     ]);
   });
 
+  it("gives meeting dates and times in the zone searched in", async () => {
+    getGoogleCalendarEvents.mockResolvedValue({ data: mockCalendarEventsData });
+
+    render(<CalendarReportTable {...defaultProps} />);
+
+    await screen.findByTestId("mock-table");
+    const inZone = expect.objectContaining({ timeZone: "Asia/Shanghai" });
+    for (const spy of [toLocaleDateStringSpy, toLocaleTimeStringSpy]) {
+      expect(spy).toHaveBeenCalled();
+      for (const [, options] of spy.mock.calls) {
+        expect(options).toEqual(inZone);
+      }
+    }
+  });
+
   it("should display loading state initially", () => {
     getGoogleCalendarEvents.mockReturnValue(new Promise(() => {}));
     render(<CalendarReportTable {...defaultProps} />);

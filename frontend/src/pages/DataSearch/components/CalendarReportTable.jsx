@@ -60,7 +60,10 @@ export const CalendarReportTable = ({ googleCalendarReportProps }) => {
           ldaps: googleCalendarReportProps.searchParams.ldaps,
         });
         if (!alive) return;
-        const flattened = flattenGoogleCalendarScheduleData(eventDetails);
+        const flattened = flattenGoogleCalendarScheduleData(
+          eventDetails,
+          googleCalendarReportProps.searchParams.timeZone,
+        );
         setFlatEvents(flattened);
       } catch (err) {
         if (!alive) return;

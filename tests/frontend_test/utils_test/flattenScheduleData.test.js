@@ -13,6 +13,43 @@ const restoreDatePrototypes = () => {
   toLocaleTimeStringSpy?.mockRestore();
 };
 
+describe("flattenGoogleCalendarScheduleData time zones", () => {
+  // Late evening in New York is the next day in Shanghai.
+  const data = {
+    ldap1: [
+      {
+        calendar_name: "Calendar A",
+        summary: "Meeting 1",
+        event_id: "e1",
+        attendance: [
+          {
+            join_time: "2025-09-21T02:30:00Z",
+            leave_time: "2025-09-21T04:15:00Z",
+          },
+        ],
+      },
+    ],
+  };
+
+  it.each(["America/New_York", "Asia/Shanghai"])(
+    "gives the date and times in %s",
+    (timeZone) => {
+      const at = (iso, options) =>
+        new Intl.DateTimeFormat([], { timeZone, ...options }).format(
+          new Date(iso),
+        );
+      const time = { hour: "2-digit", minute: "2-digit" };
+      const day = timeZone === "America/New_York" ? 20 : 21;
+
+      const [row] = flattenGoogleCalendarScheduleData(data, timeZone);
+
+      expect(new Date(row.date).getDate()).toBe(day);
+      expect(row.joinTime).toBe(at("2025-09-21T02:30:00Z", time));
+      expect(row.leaveTime).toBe(at("2025-09-21T04:15:00Z", time));
+    },
+  );
+});
+
 describe("flattenGoogleCalendarScheduleData", () => {
   beforeEach(() => {
     const dateMap = {
