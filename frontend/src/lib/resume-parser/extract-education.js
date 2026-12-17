@@ -29,14 +29,16 @@ const GPA_FEATURES = [
   [hasLetter, -4],
 ];
 
-// field_of_study regexes (§6.3), tried in order, case-insensitive. The "in"/"of"
-// separators allow zero trailing space because line-merge sometimes glues the
-// next word ("...in Computer" -> "...inComputer").
+// Line-merge sometimes glues the word after "in"/"of" to it ("...inComputer").
+// A lowercase "in"/"of" running into a capital is that; "Information" is not.
+const GLUED_SEPARATOR_RE = /\b(in|of)(?=[A-Z])/g;
+
+// field_of_study regexes (§6.3), tried in order, case-insensitive.
 const FIELD_RES = [
-  /(?:Bachelor|Master|Associate|Doctor(?:ate)?)\s+of\s+\w+(?:\s+\w+)?\s+in\s*(.+)/i,
-  /(?:B|M|A)\.?\s?[SA]\.?\s+in\s*(.+)/i,
-  /\bin\s*(.+)/i,
-  /\bof\s*(.+)/i,
+  /(?:Bachelor|Master|Associate|Doctor(?:ate)?)\s+of\s+\w+(?:\s+\w+)?\s+in\s+(.+)/i,
+  /(?:B|M|A)\.?\s?[SA]\.?\s+in\s+(.+)/i,
+  /\bin\s+(.+)/i,
+  /\bof\s+(.+)/i,
   // Field stated BEFORE the degree abbreviation, e.g. "Mathematics BSc".
   /^(.+?)\s+(?:b\.?sc?|m\.?sc?|b\.?a|m\.?a|b\.?eng|m\.?eng|b\.?tech|m\.?tech|phd|mba)\b/i,
 ];
@@ -69,8 +71,9 @@ function cleanSchool(s) {
  * @returns {string} "" when no of/in field is found
  */
 export function extractFieldOfStudy(degreeText) {
+  const text = degreeText.replace(GLUED_SEPARATOR_RE, "$1 ");
   for (const re of FIELD_RES) {
-    const m = degreeText.match(re);
+    const m = text.match(re);
     if (!m) continue;
     const field = cleanField(m[1]);
     if (field && !DEGREE_TYPE_WORDS.has(field.toLowerCase())) return field;

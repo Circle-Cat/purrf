@@ -25,10 +25,11 @@ const MONTH_MAP = {
   dec: 12,
 };
 const SEASON_MAP = { spring: 3, summer: 6, fall: 9, autumn: 9, winter: 12 };
-const PRESENT_RE = /present|current|now/i;
-// Optional month/season word, then a 4-digit 19xx/20xx year — OR a present token.
+// Optional month/season word, then a 4-digit 19xx/20xx year — OR a present
+// token. A present token may touch a digit ("2024Present") but not a letter, so
+// "Representative" and "knowledge" are not read as one.
 const DATE_TOKEN_RE =
-  /([A-Za-z]{3,9})?\.?\s*((?:19|20)\d{2})|present|current|now/gi;
+  /([A-Za-z]{3,9})?\.?\s*((?:19|20)\d{2})|(?<![A-Za-z])(?:present|current(?:ly)?|now)(?![A-Za-z])/gi;
 
 function empty() {
   return {
@@ -55,7 +56,7 @@ export function parseDates(text) {
   DATE_TOKEN_RE.lastIndex = 0;
   let m;
   while ((m = DATE_TOKEN_RE.exec(text))) {
-    if (PRESENT_RE.test(m[0]) && !m[2]) {
+    if (!m[2]) {
       tokens.push({ present: true });
       continue;
     }
