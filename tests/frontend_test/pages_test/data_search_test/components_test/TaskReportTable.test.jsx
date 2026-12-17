@@ -146,22 +146,13 @@ describe("TaskReportTable", () => {
 
   it("should render nothing if the API returns empty summary data", async () => {
     getTaskBrief.mockResolvedValueOnce({ data: {} });
-    const { container } = render(
-      <TaskReportTable taskReportProps={mockTaskReportProps} />,
-    );
+    render(<TaskReportTable taskReportProps={mockTaskReportProps} />);
 
-    await waitFor(() => {
-      expect(getTaskBrief).toHaveBeenCalledWith(
-        mockTaskReportProps.searchParams,
-      );
-    });
-
-    expect(
-      container.querySelector('[data-testid="tasks-table-container"]'),
-    ).toBeInTheDocument();
-    expect(
-      container.querySelector('[data-testid="tasks-table-container"]'),
-    ).toBeEmptyDOMElement();
+    // The table replaces "Loading..." a render after the answer arrives, so
+    // wait for the table itself rather than for the call.
+    const table = await screen.findByTestId("tasks-table-container");
+    expect(getTaskBrief).toHaveBeenCalledWith(mockTaskReportProps.searchParams);
+    expect(table).toBeEmptyDOMElement();
   });
 
   it("should render user tables with correct names and initial status data", async () => {
