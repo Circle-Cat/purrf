@@ -251,10 +251,13 @@ go run github.com/bazelbuild/bazelisk@latest build //frontend:dist \
   --action_env=VITE_AUTH0_DOMAIN=$AUTH0_DOMAIN \
   --action_env=VITE_CF_ACCESS_TENANT_DOMAIN=$VITE_CF_ACCESS_TENANT_DOMAIN \
   --action_env=VITE_LAUNCHDARKLY_CLIENT_ID=$LD_CLIENT \
-  --action_env=VITE_DEPLOY_ENV=$DEPLOY_ENV
+  --action_env=VITE_DEPLOY_ENV=$DEPLOY_ENV \
+  && rm -rf dist && cp -rL bazel-bin/frontend/dist dist && chmod -R u+w dist
 EOF
 
-    destination_dir = "bazel-bin/frontend/dist"
+    # Pages refuses an output directory that links outside the repository, as
+    # bazel-bin does, so the build copies the site into a real one.
+    destination_dir = "dist"
     root_dir        = ""
   }
   source = {
