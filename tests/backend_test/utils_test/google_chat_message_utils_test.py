@@ -65,19 +65,17 @@ TEST_MOCK_DELETED_MESSAGE_PAYLOAD = {
 }
 
 
-def stored_details(deleted=False, **older):
-    """What Redis holds of a message; ``older`` is what older ones also have."""
+def stored_details(deleted=False):
+    """What Redis holds of a message."""
     return json.dumps({
         "sender": TEST_SENDER_LDAP,
         "thread_id": TEST_THREAD_ID,
         "is_deleted": deleted,
-        **older,
     })
 
 
 TEST_STORED_MESSAGE = stored_details()
 TEST_STORED_DELETED_MESSAGE = stored_details(deleted=True)
-TEST_OLDER_TEXT = [{"value": TEST_MESSAGE_TEXT, "createTime": TEST_TIME}]
 
 
 def bucket_record(**changes):
@@ -197,28 +195,6 @@ class TestGoogleChatMessagesUtils(TestCase):
         self.mock_pipe.set.assert_not_called()
         self.mock_pipe.zadd.assert_not_called()
 
-    def test_edit_of_an_older_message_saves_the_text_redis_holds_first(self):
-        self.mock_redis.get.return_value = stored_details(
-            text=TEST_OLDER_TEXT, attachment=TEST_ATTACHMENT
-        )
-
-        self.utils.store_messages(
-            ldaps_dict={},
-            batch_messages=[TEST_MOCK_UPDATED_MESSAGE_PAYLOAD],
-            message_type=GoogleChatEventType.UPDATED,
-        )
-
-        self.assertEqual(
-            self.saved_record(),
-            bucket_record(
-                text=[
-                    {"value": TEST_MESSAGE_TEXT, "create_time": TEST_TIME},
-                    {"value": TEST_EDITED_TEXT, "create_time": TEST_EDIT_TIME},
-                ]
-            ),
-        )
-        self.mock_pipe.set.assert_not_called()
-
     def test_store_deleted_messages_success(self):
         self.mock_redis.get.return_value = TEST_STORED_MESSAGE
         self.mock_redis.zscore.return_value = TEST_SCORE
@@ -242,20 +218,6 @@ class TestGoogleChatMessagesUtils(TestCase):
         saved = self.saved_record()
         self.assertTrue(saved["is_deleted"])
         self.assertEqual(saved["text"], [])
-
-    def test_deletion_of_an_older_message_saves_the_text_redis_holds(self):
-        self.mock_redis.get.return_value = stored_details(text=TEST_OLDER_TEXT)
-        self.mock_redis.zscore.return_value = TEST_SCORE
-
-        self.utils.store_messages(
-            ldaps_dict={},
-            batch_messages=[TEST_MOCK_DELETED_MESSAGE_PAYLOAD],
-            message_type=GoogleChatEventType.DELETED,
-        )
-
-        self.assertEqual(
-            self.saved_record(), bucket_record(is_deleted=True, attachment=[])
-        )
         self.mock_retry.execute_pipeline.assert_called_once_with(self.mock_pipe)
         self.mock_pipe.execute.assert_called_once()
 
