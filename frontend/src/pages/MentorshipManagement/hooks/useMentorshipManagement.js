@@ -15,6 +15,9 @@ import {
 export const useMentorshipManagement = (canReadRounds = true) => {
   const [rounds, setRounds] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  // The list failed to load: it holds no rounds that were read, so it must
+  // not be shown as there being none.
+  const [loadFailed, setLoadFailed] = useState(false);
 
   // Modal state: { open: bool, round: Object|null }
   // round === null → create mode; round !== null → edit mode
@@ -31,8 +34,10 @@ export const useMentorshipManagement = (canReadRounds = true) => {
     try {
       const { data: rounds } = await getAllMentorshipRounds(canReadRounds);
       setRounds(rounds ?? []);
+      setLoadFailed(false);
     } catch (err) {
       console.error("Failed to fetch mentorship rounds", err);
+      setLoadFailed(true);
     } finally {
       setIsLoading(false);
     }
@@ -73,6 +78,8 @@ export const useMentorshipManagement = (canReadRounds = true) => {
     sortedRounds,
     totals,
     isLoading,
+    loadFailed,
+    refreshRounds,
     roundModalState,
     openCreate,
     openEdit,
