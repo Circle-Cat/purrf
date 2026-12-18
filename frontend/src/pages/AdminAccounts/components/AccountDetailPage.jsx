@@ -63,6 +63,8 @@ const AccountDetailPage = ({ userId }) => {
     account,
     loading,
     notFound,
+    loadFailed,
+    reload,
     signInMethods,
     signInMethodsFailed,
     pendingRequest,
@@ -111,6 +113,16 @@ const AccountDetailPage = ({ userId }) => {
       <div className="flex flex-col gap-4 p-5">
         {backLink}
         <p className="text-sm text-slate-500">Loading account…</p>
+      </div>
+    );
+  }
+
+  if (loadFailed) {
+    return (
+      <div className="flex flex-col items-start gap-4 p-5">
+        {backLink}
+        <p className="text-sm text-slate-500">Couldn't load this account.</p>
+        <Button onClick={reload}>Retry</Button>
       </div>
     );
   }

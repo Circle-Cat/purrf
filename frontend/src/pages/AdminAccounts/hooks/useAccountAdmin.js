@@ -282,6 +282,9 @@ export const useAccountDetail = (userId) => {
   const [account, setAccount] = useState(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  // The account read failed: nothing is known about the account, least of all
+  // that it does not exist.
+  const [loadFailed, setLoadFailed] = useState(false);
   const [signInMethods, setSignInMethods] = useState(null);
   const [pendingRequest, setPendingRequest] = useState(null);
   // These two reads are allowed to fail without taking the page down, so the
@@ -323,11 +326,13 @@ export const useAccountDetail = (userId) => {
             "Failed to load the account",
         );
         setAccount(null);
-        setNotFound(true);
+        setNotFound(false);
+        setLoadFailed(true);
         return;
       }
       const row = listed.value?.data?.accounts?.[0] ?? null;
       setAccount(row);
+      setLoadFailed(false);
       // An id nobody holds is an empty result, not an error. Saying so once,
       // in the page, beats saying it twice in two different voices.
       setNotFound(row === null);
@@ -352,7 +357,8 @@ export const useAccountDetail = (userId) => {
     } catch (err) {
       if (!isCurrent(seq)) return;
       toast.error(err?.response?.data?.message ?? "Failed to load the account");
-      setNotFound(true);
+      setNotFound(false);
+      setLoadFailed(true);
     } finally {
       if (isCurrent(seq)) setLoading(false);
     }
@@ -449,6 +455,8 @@ export const useAccountDetail = (userId) => {
     account,
     loading,
     notFound,
+    loadFailed,
+    reload: load,
     signInMethods,
     signInMethodsFailed,
     pendingRequest,
