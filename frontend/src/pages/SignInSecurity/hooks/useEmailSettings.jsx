@@ -13,6 +13,7 @@ import { useRequestGuard } from "@/hooks/useRequestGuard";
  *
  * @returns {{
  *   isLoading: boolean,
+ *   loadFailed: boolean,
  *   emails: Array<object>,
  *   internalIdentities: Array<object>,
  *   externalIdentities: Array<object>,
@@ -21,6 +22,9 @@ import { useRequestGuard } from "@/hooks/useRequestGuard";
  */
 export function useEmailSettings() {
   const [isLoading, setIsLoading] = useState(true);
+  // The read failed: the lists hold nothing that was read, so they must not
+  // be shown as the account having no sign-in methods.
+  const [loadFailed, setLoadFailed] = useState(false);
   const [emails, setEmails] = useState([]);
   const [internalIdentities, setInternalIdentities] = useState([]);
   const [externalIdentities, setExternalIdentities] = useState([]);
@@ -35,12 +39,14 @@ export function useEmailSettings() {
       setEmails(data?.emails ?? []);
       setInternalIdentities(data?.internalIdentities ?? []);
       setExternalIdentities(data?.externalIdentities ?? []);
+      setLoadFailed(false);
     } catch (error) {
       if (!isCurrent(seq)) return;
       toast.error(
         error?.response?.data?.message ||
           "Could not load your email settings. Please try again.",
       );
+      setLoadFailed(true);
     } finally {
       if (isCurrent(seq)) setIsLoading(false);
     }
@@ -52,6 +58,7 @@ export function useEmailSettings() {
 
   return {
     isLoading,
+    loadFailed,
     emails,
     internalIdentities,
     externalIdentities,
