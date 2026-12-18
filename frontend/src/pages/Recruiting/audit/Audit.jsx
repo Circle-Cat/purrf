@@ -19,6 +19,8 @@ import {
   ChartTooltipContent,
 } from "@/components/ui/chart";
 import DateRangePicker from "@/components/common/DateRangePicker";
+import { Button } from "@/components/ui/button";
+import LoadGate from "@/pages/Recruiting/components/LoadGate";
 import { getAuditOverview } from "@/api/recruitingApi";
 import { formatLocalYmd } from "@/utils/dateTime";
 import { STAGE_COLORS } from "@/pages/Recruiting/audit/auditColors";
@@ -197,13 +199,24 @@ const Audit = () => {
   const [endDate, setEndDate] = useState(defaultEnd);
   const [selectedJobIds, setSelectedJobIds] = useState(null); // null until jobs load
   const [overview, setOverview] = useState(null);
+  // The latest read failed: the figures held, if any, answer an earlier
+  // range or job selection, not the one on screen.
+  const [loadError, setLoadError] = useState(false);
 
   const fetchOverview = useCallback(async (jobIds, start, end) => {
-    const { data } = await getAuditOverview({
-      startDate: start,
-      endDate: end,
-      jobIds: jobIds ?? [],
-    });
+    setLoadError(false);
+    let data;
+    try {
+      ({ data } = await getAuditOverview({
+        startDate: start,
+        endDate: end,
+        jobIds: jobIds ?? [],
+      }));
+    } catch (err) {
+      console.error("Failed to load the recruiting audit", err);
+      setLoadError(true);
+      return;
+    }
     setOverview(data);
     if (jobIds === null) {
       // First load: default the selector to only currently-published jobs.
@@ -246,8 +259,19 @@ const Audit = () => {
     return split;
   }, [overview, selectedJobIds]);
 
+  const retry = () =>
+    selectedJobIds === null
+      ? fetchOverview(null, defaultStart, defaultEnd)
+      : fetchOverview(selectedJobIds, startDate, endDate);
+
   if (!overview || selectedJobIds === null) {
-    return <div className="p-6 text-sm text-slate-500">Loading…</div>;
+    return (
+      <LoadGate
+        error={loadError}
+        errorMessage="Couldn't load the recruiting audit."
+        onRetry={retry}
+      />
+    );
   }
 
   return (
@@ -282,17 +306,28 @@ const Audit = () => {
         </div>
       </div>
 
-      <StageBreakdownSection
-        kind="employment"
-        title="Employment"
-        rows={stageBreakdownByKind.employment}
-      />
+      {loadError ? (
+        <div className="flex flex-col items-start gap-3">
+          <p className="m-0 text-sm text-slate-500">
+            Couldn't load the figures for this range and these jobs.
+          </p>
+          <Button onClick={retry}>Retry</Button>
+        </div>
+      ) : (
+        <>
+          <StageBreakdownSection
+            kind="employment"
+            title="Employment"
+            rows={stageBreakdownByKind.employment}
+          />
 
-      <StageBreakdownSection
-        kind="activity"
-        title="Activity"
-        rows={stageBreakdownByKind.activity}
-      />
+          <StageBreakdownSection
+            kind="activity"
+            title="Activity"
+            rows={stageBreakdownByKind.activity}
+          />
+        </>
+      )}
 
       {/* Task 5 (daily trend) renders here. */}
     </div>
