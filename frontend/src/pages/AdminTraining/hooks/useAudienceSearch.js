@@ -80,6 +80,9 @@ export function useAudienceSearch({ courses }) {
 
   const [selected, setSelected] = useState(() => new Set());
   const [assigning, setAssigning] = useState(false);
+  // Bumped by each assignment that lands, so what was read per person can be
+  // dropped: it no longer lists everything they hold.
+  const [assignCount, setAssignCount] = useState(0);
 
   const { begin, isCurrent } = useRequestGuard();
 
@@ -255,6 +258,7 @@ export function useAudienceSearch({ courses }) {
       });
       toast.success(response?.message ?? "Training assigned.");
       setSelected(new Set());
+      setAssignCount((count) => count + 1);
       await fetchPage();
     } catch (error) {
       toast.error(error.message);
@@ -314,5 +318,6 @@ export function useAudienceSearch({ courses }) {
     clearSelection,
     assign,
     assigning,
+    assignCount,
   };
 }

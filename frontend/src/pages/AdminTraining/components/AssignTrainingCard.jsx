@@ -296,6 +296,9 @@ export default function AssignTrainingCard({ courses, canWrite = true }) {
           </p>
         ) : (
           <AudienceTable
+            // A new table after each assignment: the courses read for an
+            // expanded row are kept in it and would miss the new one.
+            key={audience.assignCount}
             rows={audience.rows}
             courseScoped={audience.resultsCourseId !== ""}
             selectable={canAssign && !audience.facetsEdited}
