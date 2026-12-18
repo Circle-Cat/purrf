@@ -450,6 +450,54 @@ describe("AssignTrainingCard", () => {
     expect(listUserAssignments).toHaveBeenCalledTimes(1);
   });
 
+  it("reads a person's courses again after assigning them one", async () => {
+    const user = userEvent.setup();
+    renderCard();
+    await pickCourse(user, "Corporate Culture");
+    await submitSearch(user);
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Show courses for Ada Internal",
+      }),
+    );
+    await screen.findByText("No courses assigned.");
+
+    listUserAssignments.mockResolvedValue({
+      data: {
+        userId: 11,
+        rows: [
+          {
+            trainingId: 901,
+            courseId: 1,
+            courseName: "Corporate Culture",
+            category: "corporate_culture_course",
+            status: "not_started",
+            deadline: null,
+            completedTimestamp: null,
+            lessonStatus: null,
+            scoreRaw: null,
+            scoreMax: null,
+            sessionTimeSeconds: null,
+            lastAccessedAt: null,
+          },
+        ],
+      },
+    });
+    await user.click(screen.getByLabelText("Select Ada Internal"));
+    await user.click(screen.getByRole("button", { name: "Assign" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Show courses for Ada Internal",
+      }),
+    );
+
+    const held = within(await screen.findByTestId("user-assignments-11"));
+    expect(await held.findByText("Corporate Culture")).toBeInTheDocument();
+    expect(listUserAssignments).toHaveBeenCalledTimes(2);
+  });
+
   it("reports a failed read of a person's courses", async () => {
     const user = userEvent.setup();
     listUserAssignments.mockRejectedValue(new Error("could not read the list"));
