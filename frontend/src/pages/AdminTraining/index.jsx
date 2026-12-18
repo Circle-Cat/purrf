@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { listCourses } from "@/api/trainingApi";
 import { useAuth } from "@/context/auth/AuthContext";
@@ -9,11 +10,13 @@ import CourseTable from "@/pages/AdminTraining/components/CourseTable";
 
 /**
  * The admin landing page for training: every course, and whether it can be
- * assigned yet. `null` courses means still loading, `[]` means the
- * catalogue is genuinely empty -- the two need different copy.
+ * assigned yet. `null` courses means still loading, or that the first load
+ * failed, `[]` means the catalogue is genuinely empty -- each needs its own
+ * copy.
  */
 export default function AdminTraining() {
   const [courses, setCourses] = useState(null);
+  const [loadError, setLoadError] = useState(false);
   // The route is gated on the read grant, so a reader reaches this page and
   // must not be shown a control whose action the API would refuse. Both
   // halves below take the same grant: the table withholds its row actions,
@@ -26,13 +29,15 @@ export default function AdminTraining() {
   // The single source of truth for the list. Row actions in CourseTable
   // never patch `courses` themselves -- they call this again once their
   // mutation succeeds, so the counts shown always come from the server.
-  const fetchCourses = useCallback(
-    () =>
-      listCourses()
-        .then(({ data }) => setCourses(data ?? []))
-        .catch((error) => toast.error(error.message)),
-    [],
-  );
+  const fetchCourses = useCallback(() => {
+    setLoadError(false);
+    return listCourses()
+      .then(({ data }) => setCourses(data ?? []))
+      .catch((error) => {
+        toast.error(error.message);
+        setLoadError(true);
+      });
+  }, []);
 
   useEffect(() => {
     fetchCourses();
@@ -49,7 +54,14 @@ export default function AdminTraining() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          {courses === null ? (
+          {courses === null && loadError ? (
+            <div className="flex flex-col items-start gap-3">
+              <p className="m-0 text-sm text-muted-foreground">
+                Couldn't load the training courses.
+              </p>
+              <Button onClick={fetchCourses}>Retry</Button>
+            </div>
+          ) : courses === null ? (
             <p className="text-sm text-muted-foreground">Loading...</p>
           ) : courses.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">
