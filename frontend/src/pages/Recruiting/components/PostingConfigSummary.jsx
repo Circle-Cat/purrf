@@ -97,7 +97,7 @@ const PostingConfigSummary = ({ job, interviewPool = [], jobOwners = [] }) => {
         <ul className="space-y-1">
           {PROFILE_FIELDS.map(({ key, label }) => (
             <li key={key} className="text-sm text-slate-700">
-              {label}: {humanize(profile[key] ?? "off")}
+              {label}: {humanize(profile[key] ?? "optional")}
             </li>
           ))}
         </ul>

@@ -1519,7 +1519,7 @@ const ApplicationDetailPage = () => {
       ...cancelUpcomingMeetingBody,
     })
       .then(() => {
-        toast.success(`Advanced to ${humanize(target)}.`);
+        toast.success(`Advanced to ${stageLabel(target, job?.kind)}.`);
         setAdvanceOpen(false);
         load();
       })
