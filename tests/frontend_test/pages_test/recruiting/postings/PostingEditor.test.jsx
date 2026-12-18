@@ -212,6 +212,50 @@ describe("PostingEditor", () => {
     );
   });
 
+  it("offers no form to save over a posting that failed to load", async () => {
+    const user = userEvent.setup();
+    api.getJob.mockRejectedValueOnce(new Error("server down"));
+    render(
+      <RouterProvider
+        router={createMemoryRouter(
+          [{ path: "/postings/:id/edit", element: <PostingEditor /> }],
+          { initialEntries: ["/postings/5/edit"] },
+        )}
+      />,
+    );
+
+    expect(
+      await screen.findByText("Couldn't load this posting."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Save" }),
+    ).not.toBeInTheDocument();
+    expect(toast.error).toHaveBeenCalledWith("server down");
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByDisplayValue("Loaded")).toBeInTheDocument();
+    expect(api.getJob).toHaveBeenCalledTimes(2);
+    expect(api.updateJob).not.toHaveBeenCalled();
+  });
+
+  it("shows no form while an existing posting is still loading", () => {
+    api.getJob.mockReturnValue(new Promise(() => {}));
+    render(
+      <RouterProvider
+        router={createMemoryRouter(
+          [{ path: "/postings/:id/edit", element: <PostingEditor /> }],
+          { initialEntries: ["/postings/5/edit"] },
+        )}
+      />,
+    );
+
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Save" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("says the change was staged, not updated, when saving a live posting", async () => {
     // "Posting updated." is the belief the editor's own note corrects: saving
     // a live posting changes nothing an applicant can see.
