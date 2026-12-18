@@ -24,7 +24,8 @@ const statusOf = (e) => e?.response?.status;
  *
  * @param {number|null} threadId - Selected thread, or null.
  * @param {{onChanged: () => void, onGone: () => void}} callbacks
- * @returns {{thread: object|null, loading: boolean, stale: boolean,
+ * @returns {{thread: object|null, loading: boolean, loadFailed: boolean,
+ *   retry: () => void, stale: boolean,
  *   reply: (html: string) => Promise<boolean>, archive: Function,
  *   unarchive: Function, assign: (body: object) => Promise<boolean>,
  *   move: (service: string) => Promise<void>,
@@ -34,6 +35,8 @@ export const useInboxThread = (threadId, { onChanged, onGone }) => {
   const { begin, isCurrent } = useRequestGuard();
   const [thread, setThread] = useState(null);
   const [loading, setLoading] = useState(false);
+  // The thread could not be read, for a reason other than its being gone.
+  const [loadFailed, setLoadFailed] = useState(false);
   const [stale, setStale] = useState(false);
   const [pendingId, setPendingId] = useState(null);
   const selectedRef = useRef(threadId);
@@ -45,11 +48,17 @@ export const useInboxThread = (threadId, { onChanged, onGone }) => {
     if (threadId == null) return;
     try {
       const { data } = await getInboxThread(threadId);
-      if (isCurrent(seq)) setThread(data);
+      if (isCurrent(seq)) {
+        setThread(data);
+        setLoadFailed(false);
+      }
     } catch (e) {
       if (!isCurrent(seq)) return;
       if (statusOf(e) === 400) onGone();
-      else toast.error(e.message);
+      else {
+        toast.error(e.message);
+        setLoadFailed(true);
+      }
     } finally {
       if (isCurrent(seq)) setLoading(false);
     }
@@ -58,9 +67,16 @@ export const useInboxThread = (threadId, { onChanged, onGone }) => {
   useEffect(() => {
     setThread(null);
     setStale(false);
+    setLoadFailed(false);
     setLoading(threadId != null);
     load();
   }, [threadId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const retry = () => {
+    setLoadFailed(false);
+    setLoading(true);
+    load();
+  };
 
   // Runs one write for the thread open now. The response is applied only
   // while that thread is still the open one, and it supersedes any load that
@@ -145,6 +161,8 @@ export const useInboxThread = (threadId, { onChanged, onGone }) => {
   return {
     thread,
     loading,
+    loadFailed,
+    retry,
     stale,
     pending: pendingId != null && pendingId === threadId,
     reply,
