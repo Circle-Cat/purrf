@@ -53,6 +53,20 @@ describe("RoundsManagementCard", () => {
     vi.clearAllMocks();
   });
 
+  it("says the rounds could not be loaded, not that there are none, and retries", async () => {
+    const onRetry = vi.fn();
+    renderCard({ rounds: [], loadFailed: true, onRetry });
+
+    expect(screen.getByText("Couldn't load the rounds.")).toBeInTheDocument();
+    expect(screen.queryByText("No rounds found.")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Create New Round/ }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
   it("renders the card title", () => {
     renderCard();
     expect(screen.getByText("Mentorship Round Management")).toBeInTheDocument();
