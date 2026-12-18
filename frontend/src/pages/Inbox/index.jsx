@@ -343,6 +343,15 @@ const InboxPage = () => {
                 : undefined
             }
           />
+        ) : selectedId != null && detail.loadFailed ? (
+          <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-slate-300 bg-white p-6">
+            <p className="m-0 text-sm text-slate-500">
+              Couldn't load this thread.
+            </p>
+            <Button size="sm" onClick={detail.retry}>
+              Retry
+            </Button>
+          </div>
         ) : (
           <p className="hidden rounded-lg border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500 lg:block">
             {selectedId == null ? "Select a thread to read it." : "Loading…"}
