@@ -11,6 +11,7 @@ import { ROUTE_PATHS } from "@/constants/RoutePaths";
 import PostingsList from "@/pages/Recruiting/components/PostingsList";
 import ReviewQueue from "@/pages/Recruiting/components/ReviewQueue";
 import SectionCard from "@/pages/Recruiting/components/SectionCard";
+import LoadGate from "@/pages/Recruiting/components/LoadGate";
 
 /**
  * Job Postings page: a card of the postings waiting on the viewer's review
@@ -22,14 +23,23 @@ const Postings = () => {
   const canWrite = permissions.includes(PERMISSIONS.RECRUITING_JOB_WRITE);
   const canApprove = permissions.includes(PERMISSIONS.RECRUITING_JOB_APPROVE);
   const navigate = useNavigate();
-  const [jobs, setJobs] = useState([]);
+  // null until the list has loaded: an empty list would read as "No postings
+  // yet." while it is on its way, and for good if it never arrives.
+  const [jobs, setJobs] = useState(null);
+  const [jobsError, setJobsError] = useState(false);
   const [ownersById, setOwnersById] = useState({});
   const [myPostingsOnly, setMyPostingsOnly] = useState(false);
   const [reviews, setReviews] = useState([]);
 
   const refresh = useCallback(async () => {
-    const { data } = await listJobs();
-    setJobs(data ?? []);
+    setJobsError(false);
+    try {
+      const { data } = await listJobs();
+      setJobs(data ?? []);
+    } catch (e) {
+      setJobsError(true);
+      toast.error(e.message);
+    }
   }, []);
 
   const loadOwners = useCallback(async () => {
@@ -48,13 +58,13 @@ const Postings = () => {
   }, [canApprove]);
 
   useEffect(() => {
-    refresh().catch((e) => toast.error(e.message));
+    refresh();
     loadOwners().catch((e) => toast.error(e.message));
     loadReviews().catch((e) => toast.error(e.message));
   }, [refresh, loadOwners, loadReviews]);
 
   const visibleJobs = useMemo(() => {
-    if (!myPostingsOnly) return jobs;
+    if (jobs === null || !myPostingsOnly) return jobs;
     return jobs.filter((j) =>
       (j.pipelineConfig?.ownerIds ?? []).includes(user?.userId),
     );
@@ -97,13 +107,21 @@ const Postings = () => {
           </>
         }
       >
-        <PostingsList
-          jobs={visibleJobs}
-          ownersById={ownersById}
-          onRowClick={(job) =>
-            navigate(ROUTE_PATHS.RECRUITING_POSTING_DETAIL(job.id))
-          }
-        />
+        {visibleJobs === null ? (
+          <LoadGate
+            error={jobsError}
+            errorMessage="Couldn't load the postings."
+            onRetry={refresh}
+          />
+        ) : (
+          <PostingsList
+            jobs={visibleJobs}
+            ownersById={ownersById}
+            onRowClick={(job) =>
+              navigate(ROUTE_PATHS.RECRUITING_POSTING_DETAIL(job.id))
+            }
+          />
+        )}
       </SectionCard>
     </div>
   );

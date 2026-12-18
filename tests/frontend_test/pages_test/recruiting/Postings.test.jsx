@@ -169,6 +169,29 @@ describe("Postings", () => {
     );
   });
 
+  it("says the postings failed to load instead of showing none, and retries", async () => {
+    api.listJobs.mockRejectedValueOnce(new Error("server down"));
+    renderPage();
+
+    expect(
+      await screen.findByText("Couldn't load the postings."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No postings yet.")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByText("Backend Engineer")).toBeInTheDocument();
+    expect(api.listJobs).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not say there are no postings while the list is loading", () => {
+    api.listJobs.mockReturnValue(new Promise(() => {}));
+    renderPage();
+
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    expect(screen.queryByText("No postings yet.")).not.toBeInTheDocument();
+  });
+
   describe("review card", () => {
     const DetailPage = () => <p>detail page {useParams().id}</p>;
 
