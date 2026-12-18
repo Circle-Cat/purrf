@@ -195,6 +195,22 @@ describe("PostingConfigSummary", () => {
     expect(screen.getByText("Work experience: Required")).toBeInTheDocument();
   });
 
+  it("shows an unset requirement as Optional, the level the form applies", () => {
+    render(
+      <PostingConfigSummary
+        job={{
+          pipelineConfig: null,
+          screenRules: { rules: [] },
+          profileConfig: { education: "off", resume: "required" },
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Education: Off")).toBeInTheDocument();
+    expect(screen.getByText("Work experience: Optional")).toBeInTheDocument();
+    expect(screen.getByText("Resume: Required")).toBeInTheDocument();
+  });
+
   it("shows Posting type, Mentorship role, and Cooldown days above the pipeline summary", () => {
     render(
       <PostingConfigSummary
