@@ -53,6 +53,11 @@ from backend.common.mentorship_enums import (
 from backend.common.mentorship_email_enums import MentorshipEmailNotificationState
 from backend.common.name_utils import display_name_or_id, user_display_name
 from backend.entity.mentorship_meeting_entity import MentorshipMeetingEntity
+from backend.mentorship.matching_eligibility import (
+    MARK_REASONS,
+    IneligibleReason,
+    exemptions_and_marks,
+)
 from backend.mentorship.round_windows import is_in_progress
 from backend.repository.user_id_condition import UserIdCondition
 
@@ -329,6 +334,54 @@ class MentorshipAdminService:
         round_entity = rounds_map.get(row.round_id) if row.round_id else None
         return round_entity.required_meetings if round_entity else None
 
+    @staticmethod
+    def _counted_mark_round_ids(rounds: list, now: datetime) -> set[int]:
+        """The current round and earlier rounds for exemption calculations.
+
+        Rounds are ordered by meetings deadline, latest first.
+        Between rounds, use the latest already-started round.
+        """
+        current = next(
+            (r for r in rounds if is_in_progress(r, now)),
+            None,
+        )
+        if current is None:
+            current = next(
+                (
+                    r
+                    for r in rounds
+                    if r.promotion_start_at is not None and r.promotion_start_at <= now
+                ),
+                None,
+            )
+
+        if current is None:
+            return set()
+
+        deadline = current.meetings_completion_deadline_at
+        return {current.round_id} | {
+            r.round_id
+            for r in rounds
+            if r.round_id != current.round_id
+            and r.meetings_completion_deadline_at is not None
+            and (deadline is None or r.meetings_completion_deadline_at < deadline)
+        }
+
+    @staticmethod
+    def _count_effective_marks(marks: dict, exempted_at: dict) -> Counter:
+        """Count each round's marks after the person's latest exemption."""
+
+        def after_latest_exemption(user_id, mark):
+            latest = exempted_at.get(user_id)
+            return latest is None or mark.created_at > latest
+
+        return Counter(
+            (user_id, mark.round_id, mark.reason)
+            for user_id, own_marks in marks.items()
+            for mark in own_marks
+            if after_latest_exemption(user_id, mark)
+        )
+
     async def search_participants(
         self,
         session: AsyncSession,
@@ -408,14 +461,21 @@ class MentorshipAdminService:
             if filters.needs_exemption
             else {}
         )
-        marked = Counter(
-            (note.user_id, note.round_id, note.tag)
-            for note in await self.note_repository.list_tagged(
-                session,
-                sorted({row.user_id for row in rows}),
-                [ParticipantNoteTag.NO_SHOW, ParticipantNoteTag.RED_FLAG],
-            )
+
+        notes = await self.note_repository.list_tagged(
+            session,
+            sorted({row.user_id for row in rows}),
+            [ParticipantNoteTag.MATCHING_EXEMPTION, *MARK_REASONS],
         )
+
+        counted_round_ids = self._counted_mark_round_ids(
+            rounds, datetime.now(timezone.utc)
+        )
+        exempted_rounds, exempted_at, marks = exemptions_and_marks(
+            notes, counted_round_ids
+        )
+
+        marked = self._count_effective_marks(marks, exempted_at)
 
         participant_rows: list[ParticipantRowDto] = []
         for row in rows:
@@ -449,12 +509,13 @@ class MentorshipAdminService:
                         for f in findings.get(row.user_id, [])
                     ],
                     exemption_request=requests.get(row.user_id),
+                    exempted=row.round_id in exempted_rounds.get(row.user_id, set()),
                     marks=MarkCountsDto(
                         no_show=marked[
-                            (row.user_id, row.round_id, ParticipantNoteTag.NO_SHOW)
+                            (row.user_id, row.round_id, IneligibleReason.NO_SHOW)
                         ],
                         red_flag=marked[
-                            (row.user_id, row.round_id, ParticipantNoteTag.RED_FLAG)
+                            (row.user_id, row.round_id, IneligibleReason.RED_FLAG)
                         ],
                     ),
                 )
@@ -680,6 +741,31 @@ class MentorshipAdminService:
             )
         ).get(user_id, set())
 
+        if registration is not None:
+            detail_exempted = registration.exempted
+            detail_marks = registration.marks
+        else:
+            # Unregistered people have no search row for this round.
+            rounds = await self.rounds_repository.get_all_rounds(session)
+            tagged = await self.note_repository.list_tagged(
+                session,
+                [user_id],
+                [ParticipantNoteTag.MATCHING_EXEMPTION, *MARK_REASONS],
+            )
+            counted_round_ids = self._counted_mark_round_ids(
+                rounds, datetime.now(timezone.utc)
+            )
+            exempted_rounds, exempted_at, marks = exemptions_and_marks(
+                tagged, counted_round_ids
+            )
+            marked = self._count_effective_marks(marks, exempted_at)
+
+            detail_exempted = round_id in exempted_rounds.get(user_id, set())
+            detail_marks = MarkCountsDto(
+                no_show=marked[(user_id, round_id, IneligibleReason.NO_SHOW)],
+                red_flag=marked[(user_id, round_id, IneligibleReason.RED_FLAG)],
+            )
+
         primary_email, alternative_emails = self._extract_emails(
             emails_map.get(user_id, [])
         )
@@ -706,7 +792,8 @@ class MentorshipAdminService:
                 first_meeting_deadline_at=round_entity.first_meeting_deadline_at,
             ),
             registration=registration,
-            exempted=round_id in exempted_rounds,
+            exempted=detail_exempted,
+            marks=detail_marks,
             feedback=await self._feedback_of(session, round_id, user_id),
             notes=await self._notes_of(session, round_id, user_id),
             pending_block_request=await pending_block_summary(
