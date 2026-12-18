@@ -196,7 +196,11 @@ export default function MentorshipParticipantsCard({
       await refreshMeetings?.();
     } catch (error) {
       console.error("Failed to cancel meeting:", error);
-      toast.error("Failed to cancel the meeting.");
+      // The server says why it refused -- a meeting already held, a round
+      // closed -- which is what the member needs to know.
+      toast.error(
+        error?.response?.data?.message ?? "Failed to cancel the meeting.",
+      );
     }
   };
 
@@ -229,7 +233,9 @@ export default function MentorshipParticipantsCard({
       await refreshMeetings?.();
     } catch (error) {
       console.error("Failed to reschedule meeting:", error);
-      toast.error("Failed to reschedule the meeting.");
+      toast.error(
+        error?.response?.data?.message ?? "Failed to reschedule the meeting.",
+      );
     } finally {
       setIsReschedulingMeeting(false);
     }
