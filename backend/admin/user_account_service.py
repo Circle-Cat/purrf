@@ -298,9 +298,10 @@ class UserAccountService:
             PermissionError: If the operator is deactivating themselves, or
                 is deactivating a permission admin without being one (surfaces
                 as 403).
-            ConflictError: The person is still in a mentorship round under
-                way (code ``mentorship_open``, surfaces as 409); the message
-                names each round.
+            ConflictError: The account is already deactivated (code
+                ``already_deactivated``), or the person is still in a
+                mentorship round under way (code ``mentorship_open``); both
+                surface as 409, and the second message names each round.
         """
         target = await self._require_user(session, user_id)
         if user_id == actor_id:
@@ -316,6 +317,12 @@ class UserAccountService:
             users_repository=self._users,
             user_permissions_repository=self._permissions,
         )
+        if not target.is_active:
+            # Typically a page opened before someone else deactivated them.
+            # Writing again would replace who did it, when and why.
+            raise ConflictError(
+                "This account is already deactivated.", code="already_deactivated"
+            )
         still_in = await self._mentorship.list_open(session, user_id)
         if still_in:
             raise ConflictError(_still_in_mentorship(still_in), code="mentorship_open")
