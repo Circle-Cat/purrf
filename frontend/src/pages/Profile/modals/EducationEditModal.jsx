@@ -60,6 +60,9 @@ const EducationEditModal = ({ isOpen, onClose, initialData, onSave }) => {
       if (field === "startMonth" || field === "startYear") {
         delete next[`${id}-startDate`];
       }
+      if (field === "endMonth" || field === "endYear") {
+        delete next[`${id}-endDate`];
+      }
       return next;
     });
   };
