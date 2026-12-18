@@ -16,7 +16,8 @@ const EMPTY = {
  *
  * @param {{service?: string, needsReply?: boolean, archived?: boolean,
  *   q?: string, userId?: string}} filters
- * @returns {{data: object, loading: boolean, refresh: () => Promise<void>,
+ * @returns {{data: object, loading: boolean, loadFailed: boolean,
+ *   refresh: () => Promise<void>,
  *   drop: (threadIds: number[]) => void}}
  */
 export const useInboxThreads = ({
@@ -29,6 +30,9 @@ export const useInboxThreads = ({
   const { begin, isCurrent } = useRequestGuard();
   const [data, setData] = useState(EMPTY);
   const [loading, setLoading] = useState(true);
+  // The latest read failed: what `data` holds is not an answer to the
+  // current filters -- empty on a first load, another filter's otherwise.
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const refresh = useCallback(async () => {
     const params = {};
@@ -40,9 +44,15 @@ export const useInboxThreads = ({
     const seq = begin();
     try {
       const res = await listInboxThreads(params);
-      if (isCurrent(seq)) setData(res.data ?? EMPTY);
+      if (isCurrent(seq)) {
+        setData(res.data ?? EMPTY);
+        setLoadFailed(false);
+      }
     } catch (e) {
-      if (isCurrent(seq)) toast.error(e.message);
+      if (isCurrent(seq)) {
+        toast.error(e.message);
+        setLoadFailed(true);
+      }
     } finally {
       if (isCurrent(seq)) setLoading(false);
     }
@@ -60,5 +70,5 @@ export const useInboxThreads = ({
     }));
   }, []);
 
-  return { data, loading, refresh, drop };
+  return { data, loading, loadFailed, refresh, drop };
 };
