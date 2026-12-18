@@ -155,6 +155,20 @@ class TestUserAccountService(unittest.IsolatedAsyncioTestCase):
         )
         self.session.commit.assert_awaited_once()
 
+    async def test_deactivating_an_already_deactivated_account_is_refused(self):
+        """A second deactivation would overwrite who did the first, and when."""
+        self.users.get_user_by_user_id.return_value = _user(TARGET, is_active=False)
+
+        with self.assertRaises(ConflictError) as caught:
+            await self.service.deactivate(
+                self.session, actor_id=ME, user_id=TARGET, note="again"
+            )
+
+        self.assertEqual(caught.exception.code, "already_deactivated")
+        self.assertEqual(str(caught.exception), "This account is already deactivated.")
+        self.users.deactivate.assert_not_awaited()
+        self.session.commit.assert_not_awaited()
+
     async def test_deactivation_is_refused_while_a_mentorship_round_holds_them(self):
         self.users.get_user_by_user_id.return_value = _user(TARGET)
         self.mentorship.list_open.return_value = [
