@@ -123,6 +123,22 @@ describe("useEmailSettings", () => {
     );
   });
 
+  it("reports a failed load, and clears it once a refresh succeeds", async () => {
+    listEmails.mockRejectedValueOnce(new Error("network"));
+    listEmails.mockResolvedValue({ data: fullPayload });
+
+    const { result } = renderHook(() => useEmailSettings());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.loadFailed).toBe(true);
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+
+    expect(result.current.loadFailed).toBe(false);
+    expect(result.current.emails).toEqual(fullPayload.emails);
+  });
+
   it("re-pulls the view when refresh is called", async () => {
     listEmails.mockResolvedValue({ data: fullPayload });
 

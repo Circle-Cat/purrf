@@ -120,6 +120,19 @@ describe("SignInSecurity page", () => {
 
   afterEach(cleanup);
 
+  it("says the sign-in methods could not be loaded, rather than listing none, and retries", async () => {
+    useEmailSettings.mockReturnValue({ ...defaultHookValue, loadFailed: true });
+    render(<SignInSecurity />);
+
+    expect(
+      screen.getByText("Couldn't load your sign-in methods."),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("sign-in-method-list")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
   it("renders a single card with the merged sign-in and email list", () => {
     render(<SignInSecurity />);
 
