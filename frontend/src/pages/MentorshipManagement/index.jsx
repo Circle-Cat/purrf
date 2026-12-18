@@ -40,6 +40,8 @@ const MentorshipManagement = () => {
     sortedRounds,
     totals,
     isLoading,
+    loadFailed,
+    refreshRounds,
     roundModalState,
     openCreate,
     openEdit,
@@ -55,6 +57,8 @@ const MentorshipManagement = () => {
           rounds={sortedRounds}
           totals={totals}
           isLoading={isLoading}
+          loadFailed={loadFailed}
+          onRetry={refreshRounds}
           roundModalState={roundModalState}
           openCreate={openCreate}
           openEdit={openEdit}
