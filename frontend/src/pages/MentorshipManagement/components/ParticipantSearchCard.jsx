@@ -1203,6 +1203,7 @@ const ParticipantSearchCard = ({ onApprovalsChanged }) => {
           loading={meetingLoading}
           error={meetingError}
           roundInProgress={activeRoundInProgress}
+          canWrite={canWrite}
           onSave={handleMeetingSave}
         />
       </CardContent>

@@ -19,12 +19,13 @@ const ROLE_LABELS = { mentor: "Mentor", mentee: "Mentee" };
 
 /**
  * Dialog showing a pair's full meeting log for a round. Read-only by default;
- * a non-empty v2 pair in a round still in progress gets an Edit mode for Complete Status/Note and batch
- * deletion. Update and delete are independent actions, each sent as its own
- * request and each gated behind its own confirmation, which takes the
- * dialog's place until it is confirmed or cancelled. On success, the dialog
- * itself never closes, but edit mode exits back to the read-only view with
- * the latest `meetings` data, the same as on first opening it.
+ * an administrator who can write gets an Edit mode for Complete Status/Note and
+ * batch deletion on a non-empty v2 pair in a round still in progress. Update
+ * and delete are independent actions, each sent as its own request and each
+ * gated behind its own confirmation, which takes the dialog's place until it is
+ * confirmed or cancelled. On success, the dialog itself never closes, but edit
+ * mode exits back to the read-only view with the latest `meetings` data, the
+ * same as on first opening it.
  *
  * The header renders immediately from the row data already available to
  * the caller; it never waits for the fetch. Only the body switches between
@@ -36,6 +37,7 @@ const ROLE_LABELS = { mentor: "Mentor", mentee: "Mentee" };
  *   onOpenChange: (open: boolean) => void,
  *   roundName: string,
  *   roundInProgress: boolean,
+ *   canWrite: boolean,
  *   subjectName: string,
  *   subjectRole: "mentor" | "mentee",
  *   partnerName: string,
@@ -51,6 +53,7 @@ const MeetingLogDialog = ({
   onOpenChange,
   roundName,
   roundInProgress,
+  canWrite,
   subjectName,
   subjectRole,
   partnerName,
@@ -63,7 +66,7 @@ const MeetingLogDialog = ({
   const mentorName = subjectRole === "mentor" ? subjectName : partnerName;
   const menteeName = subjectRole === "mentee" ? subjectName : partnerName;
   const editor = useMeetingLogEditor({ meetings, onSave });
-  const canEdit = roundInProgress && meetings.length > 0;
+  const canEdit = canWrite && roundInProgress && meetings.length > 0;
   const { confirmAction, setConfirmAction, resetEditState } = editor;
 
   useEffect(() => {
