@@ -47,6 +47,46 @@ describe("Audit", () => {
     api.getAuditOverview.mockResolvedValue({ data: OVERVIEW });
   });
 
+  it("says the audit could not be loaded instead of loading forever, and retries", async () => {
+    const user = userEvent.setup();
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    api.getAuditOverview.mockRejectedValueOnce(new Error("boom"));
+    render(<Audit />);
+
+    expect(
+      await screen.findByText("Couldn't load the recruiting audit."),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText(/Open positions: 2/)).toBeInTheDocument();
+    expect(api.getAuditOverview.mock.calls[1][0].jobIds).toEqual([]);
+    consoleSpy.mockRestore();
+  });
+
+  it("does not show the earlier selection's figures when a re-fetch fails, and retries it", async () => {
+    const user = userEvent.setup();
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(<Audit />);
+    await screen.findAllByRole("table");
+
+    api.getAuditOverview.mockRejectedValueOnce(new Error("boom"));
+    await user.click(screen.getByRole("checkbox", { name: "Old Posting" }));
+
+    expect(
+      await screen.findByText(
+        "Couldn't load the figures for this range and these jobs.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryAllByRole("table")).toHaveLength(0);
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findAllByRole("table")).toHaveLength(2);
+    expect(api.getAuditOverview.mock.calls.at(-1)[0].jobIds.sort()).toEqual([
+      1, 2, 3, 4,
+    ]);
+    consoleSpy.mockRestore();
+  });
+
   it("shows the open-positions KPI independent of filters", async () => {
     render(<Audit />);
     await waitFor(() =>
