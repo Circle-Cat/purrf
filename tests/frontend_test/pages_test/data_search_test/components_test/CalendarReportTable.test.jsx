@@ -412,6 +412,55 @@ describe("CalendarReportTable", () => {
     );
   });
 
+  it("sorts by date in a browser whose dates Date cannot read back", async () => {
+    // en-GB writes 30 September as "30/09/2025", which new Date() cannot
+    // parse, and "05/09/2025" as 5 September, which it reads as 9 May.
+    restoreDatePrototypes();
+    mockDatePrototypes(
+      {
+        "2025-09-05": "05/09/2025",
+        "2025-09-12": "12/09/2025",
+        "2025-09-30": "30/09/2025",
+      },
+      {},
+    );
+    const at = (ldap, day) => ({
+      [ldap]: [
+        {
+          calendar_name: "Calendar",
+          summary: `Event ${ldap}`,
+          event_id: `e-${ldap}`,
+          attendance: [
+            {
+              join_time: `2025-09-${day}T09:00:00Z`,
+              leave_time: `2025-09-${day}T10:00:00Z`,
+            },
+          ],
+        },
+      ],
+    });
+    getGoogleCalendarEvents.mockResolvedValue({
+      data: {
+        ...at("ldapC", "30"),
+        ...at("ldapA", "05"),
+        ...at("ldapB", "12"),
+      },
+    });
+    render(<CalendarReportTable {...defaultProps} />);
+    await screen.findByTestId("mock-table");
+    const user = userEvent.setup();
+
+    await user.click(screen.getByTestId("sort-button-date"));
+    expect(screen.getByTestId("table-data")).toHaveTextContent(
+      JSON.stringify(["ldapA", "ldapB", "ldapC"]),
+    );
+
+    await user.click(screen.getByTestId("sort-button-date"));
+    expect(screen.getByTestId("table-data")).toHaveTextContent(
+      JSON.stringify(["ldapC", "ldapB", "ldapA"]),
+    );
+  });
+
   it("should sort data by DATE in ascending and descending order", async () => {
     getGoogleCalendarEvents.mockResolvedValue({ data: mockCalendarEventsData });
     render(<CalendarReportTable {...defaultProps} />);
