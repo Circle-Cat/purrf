@@ -85,6 +85,8 @@ const InboxPage = () => {
 
   const {
     data: { threads, counts, services },
+    loading: threadsLoading,
+    loadFailed: threadsLoadFailed,
     refresh,
     drop,
   } = useInboxThreads({
@@ -296,18 +298,33 @@ const InboxPage = () => {
               </Button>
             </div>
           )}
-          <ThreadList
-            threads={threads}
-            selectedId={selectedId}
-            onOpen={setSelectedId}
-            checked={deletable ? checked : undefined}
-            onToggle={toggle}
-            emptyText={
-              q
-                ? `No threads match "${q}" with these filters.`
-                : "No threads match these filters."
-            }
-          />
+          {threadsLoadFailed ? (
+            <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-slate-300 bg-white p-6">
+              <p className="m-0 text-sm text-slate-500">
+                Couldn't load the threads.
+              </p>
+              <Button size="sm" onClick={refresh}>
+                Retry
+              </Button>
+            </div>
+          ) : threadsLoading ? (
+            <p className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
+              Loading…
+            </p>
+          ) : (
+            <ThreadList
+              threads={threads}
+              selectedId={selectedId}
+              onOpen={setSelectedId}
+              checked={deletable ? checked : undefined}
+              onToggle={toggle}
+              emptyText={
+                q
+                  ? `No threads match "${q}" with these filters.`
+                  : "No threads match these filters."
+              }
+            />
+          )}
         </div>
         {thread ? (
           <ThreadDetail
