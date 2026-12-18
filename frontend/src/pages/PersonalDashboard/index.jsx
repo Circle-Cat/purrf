@@ -89,6 +89,8 @@ const PersonalDashboard = () => {
     participantDetails, // Round info, per-partner meeting overview, and user role
     refreshMeetings, // Trigger a refresh of meeting log data for the selected round
     isParticipantCardLoading, // Whether the participant card data is currently loading
+    participantCardLoadFailed, // Whether the participant card data failed to load
+    retryParticipantCard, // Load the participant card data again after a failure
     isLoading: isMentorshipLoading, // Whether the rounds and registration fetch is still in flight
     userTimezone, // Current user's IANA timezone string from their profile
   } = useMentorshipData({
@@ -193,6 +195,8 @@ const PersonalDashboard = () => {
             participantDetails={participantDetails}
             refreshMeetings={refreshMeetings}
             isRegistrationOpen={isRegistrationOpen}
+            loadFailed={participantCardLoadFailed}
+            onRetry={retryParticipantCard}
           />
         </>
       )}
