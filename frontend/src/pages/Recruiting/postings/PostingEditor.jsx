@@ -18,6 +18,7 @@ import ScreenRulesEditor from "@/pages/Recruiting/postings/ScreenRulesEditor";
 import ProfileConfigEditor from "@/pages/Recruiting/postings/ProfileConfigEditor";
 import { validatePosting } from "@/pages/Recruiting/postings/postingValidation";
 import PendingNotice from "@/pages/Recruiting/components/PendingNotice";
+import LoadGate from "@/pages/Recruiting/components/LoadGate";
 import { GLOSSARY } from "@/pages/Recruiting/components/glossary";
 
 /** A blank posting draft. */
@@ -66,6 +67,10 @@ const PostingEditor = () => {
   // red under a half-finished question.
   const [errors, setErrors] = useState({});
   const [interviewPool, setInterviewPool] = useState([]);
+  // An existing posting is held back until it has loaded. The blank form
+  // under it would otherwise save over the posting with empty fields.
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [jobOwners, setJobOwners] = useState([]);
 
   // Kind/mentorship role are only editable while a posting is still a
@@ -85,8 +90,10 @@ const PostingEditor = () => {
       .catch((e) => toast.error(e.message));
   }, []);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     if (!id) return;
+    setLoaded(false);
+    setLoadError(false);
     getJob(id)
       .then(({ data }) => {
         // A CLOSED posting can already have a staged edit in pendingPayload
@@ -106,9 +113,17 @@ const PostingEditor = () => {
           screenRules: source.screenRules ?? null,
           profileConfig: source.profileConfig ?? null,
         });
+        setLoaded(true);
       })
-      .catch((e) => toast.error(e.message));
+      .catch((e) => {
+        setLoadError(true);
+        toast.error(e.message);
+      });
   }, [id]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const patch = useCallback(
     (fields) => setDraft((d) => ({ ...d, ...fields })),
@@ -199,6 +214,16 @@ const PostingEditor = () => {
       setSaving(false);
     }
   };
+
+  if (id && !loaded) {
+    return (
+      <LoadGate
+        error={loadError}
+        errorMessage="Couldn't load this posting."
+        onRetry={load}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6 p-6">
