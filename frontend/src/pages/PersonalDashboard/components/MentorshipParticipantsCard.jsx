@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { formatInTz, formatDateTimeWithZone } from "@/utils/dateTime";
 import { useFeatureFlags } from "@/hooks/useFeatureFlags";
 import { FEATURE_FLAGS } from "@/constants/FeatureFlags";
@@ -45,7 +46,9 @@ import { MentorshipRoundStatus } from "@/constants/MentorshipRoundStatus";
  *     matchStatus?: string | null
  *   },
  *   refreshMeetings: () => void,
- *   isRegistrationOpen?: boolean
+ *   isRegistrationOpen?: boolean,
+ *   loadFailed?: boolean,
+ *   onRetry?: () => void
  * }} props - `isRegistrationRound` is whether the selected round is the one
  *   taking registrations; with `isRegistrationOpen` it decides whether the
  *   empty state points the viewer at the banner's register button.
@@ -60,6 +63,8 @@ export default function MentorshipParticipantsCard({
   refreshMeetings,
   userTimezone,
   isRegistrationOpen = false,
+  loadFailed = false,
+  onRetry,
 }) {
   // The meeting awaiting a new slot, and which partner's row it came from.
   // `meetingToReschedule` is a `meetingTimeList` entry, which carries only
@@ -299,6 +304,15 @@ export default function MentorshipParticipantsCard({
         {isParticipantCardLoading ? (
           <div className="py-10 text-center text-gray-500">
             Loading participation data...
+          </div>
+        ) : loadFailed ? (
+          // What is held is empty, not an answer: shown as one, it would
+          // tell a paired member they are not taking part.
+          <div className="flex flex-col items-start gap-3">
+            <p className="m-0 text-sm text-muted-foreground">
+              Couldn't load your participation data.
+            </p>
+            <Button onClick={onRetry}>Retry</Button>
           </div>
         ) : !hasParticipation ? (
           <div className="text-center py-8 text-gray-500">

@@ -227,6 +227,7 @@ describe("useMentorshipData Hook", () => {
     });
     getMyMentorshipPartners.mockResolvedValue({ data: [] });
     getMyMentorshipMeetingLog.mockResolvedValue({ data: { meetingInfo: [] } });
+    getMyMentorshipMatchResult.mockResolvedValue({ data: null });
 
     const { result } = renderHook(() => useMentorshipData());
     await waitFor(() =>
@@ -323,7 +324,7 @@ describe("useMentorshipData Hook", () => {
       expect(result.current.participantDetails.matchStatus).toBe("withdrawn");
     });
 
-    it("reports not registered when asking about that round fails", async () => {
+    it("reports a failed load, not an unregistered user, when asking about that round fails", async () => {
       setUp();
       const consoleSpy = vi
         .spyOn(console, "error")
@@ -337,10 +338,13 @@ describe("useMentorshipData Hook", () => {
           : Promise.resolve({ data: { currentStatus: "pending" } }),
       );
 
-      const result = await loadEarlierRound();
+      const { result } = renderHook(() => useMentorshipData());
 
-      expect(result.current.participantDetails.isRegistered).toBe(false);
-      expect(result.current.participantDetails.matchStatus).toBeNull();
+      await waitFor(() =>
+        expect(result.current.participantCardLoadFailed).toBe(true),
+      );
+      expect(result.current.isParticipantCardLoading).toBe(false);
+      expect(result.current.participantDetails.isRegistered).toBeUndefined();
       consoleSpy.mockRestore();
     });
   });
@@ -424,6 +428,59 @@ describe("useMentorshipData Hook", () => {
     });
 
     expect(consoleSpy).toHaveBeenCalled();
+    consoleSpy.mockRestore();
+  });
+
+  it("reports a failed load and fetches the rounds again on retry", async () => {
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    getAllMentorshipRounds.mockRejectedValueOnce(new Error("Network Error"));
+    getAllMentorshipRounds.mockResolvedValue({ data: [] });
+
+    const { result } = renderHook(() => useMentorshipData());
+
+    await waitFor(() =>
+      expect(result.current.participantCardLoadFailed).toBe(true),
+    );
+    expect(result.current.isParticipantCardLoading).toBe(false);
+
+    act(() => result.current.retryParticipantCard());
+
+    await waitFor(() =>
+      expect(result.current.participantCardLoadFailed).toBe(false),
+    );
+    expect(result.current.isLoading).toBe(false);
+    expect(getAllMentorshipRounds).toHaveBeenCalledTimes(2);
+    consoleSpy.mockRestore();
+  });
+
+  it("reports a failed load when the selected round's meetings fail, and retries them", async () => {
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    getAllMentorshipRounds.mockResolvedValue({
+      data: [{ id: "round-1", name: "Spring", requiredMeetings: 4 }],
+    });
+    mockSlots({ activeRoundId: "round-1" });
+    getMyMentorshipMeetingLog.mockRejectedValueOnce(new Error("boom"));
+    getMyMentorshipMeetingLog.mockResolvedValue({ data: { meetingInfo: [] } });
+    getMyMentorshipPartners.mockResolvedValue({
+      data: [{ id: 9, preferredName: "Bo", isActive: true }],
+    });
+
+    const { result } = renderHook(() => useMentorshipData());
+
+    await waitFor(() =>
+      expect(result.current.participantCardLoadFailed).toBe(true),
+    );
+    expect(result.current.participantDetails.partnerMeetingOverview).toEqual(
+      [],
+    );
+
+    await act(() => result.current.retryParticipantCard());
+
+    expect(result.current.participantCardLoadFailed).toBe(false);
+    expect(
+      result.current.participantDetails.partnerMeetingOverview,
+    ).toHaveLength(1);
+    expect(getAllMentorshipRounds).toHaveBeenCalledTimes(1);
     consoleSpy.mockRestore();
   });
 
