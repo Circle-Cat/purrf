@@ -105,6 +105,25 @@ describe("useMyLeaveRequests", () => {
     expect(api.getMyLeaveRequests).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps a refused withdrawal apart from a refused filing, and re-reads the list", async () => {
+    api.withdrawLeaveRequest.mockRejectedValue(
+      refusal("This request was already approved."),
+    );
+
+    const { result } = renderHook(() => useMyLeaveRequests());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await result.current.withdraw(1);
+
+    await waitFor(() =>
+      expect(result.current.withdrawError).toBe(
+        "This request was already approved.",
+      ),
+    );
+    expect(result.current.saveError).toBeNull();
+    expect(api.getMyLeaveRequests).toHaveBeenCalledTimes(2);
+  });
+
   it("asks nothing while the feature is switched off", () => {
     renderHook(() => useMyLeaveRequests({ enabled: false }));
 
