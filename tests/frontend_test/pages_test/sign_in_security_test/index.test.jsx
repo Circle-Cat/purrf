@@ -1,4 +1,4 @@
-import { render, screen, cleanup, waitFor } from "@testing-library/react";
+import { act, render, screen, cleanup, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
@@ -334,6 +334,33 @@ describe("SignInSecurity page", () => {
       await waitFor(() => expect(initiateSetPrimary).toHaveBeenCalledTimes(2));
     });
 
+    it("stays closed when the dialog is closed before a resent code arrives", async () => {
+      const user = userEvent.setup();
+      initiateSetPrimary.mockResolvedValue({ data: { state: "st-1" } });
+      render(<SignInSecurity />);
+
+      await user.click(
+        screen.getByRole("button", { name: "trigger-set-primary" }),
+      );
+      await screen.findByTestId("stepup-dialog");
+
+      let arrive;
+      initiateSetPrimary.mockReturnValueOnce(
+        new Promise((resolve) => {
+          arrive = resolve;
+        }),
+      );
+      await user.click(
+        screen.getByRole("button", { name: `resend:${PRIMARY_TITLE}` }),
+      );
+      await user.click(
+        screen.getByRole("button", { name: `close:${PRIMARY_TITLE}` }),
+      );
+      await act(async () => arrive({ data: { state: "st-9" } }));
+
+      expect(screen.queryByTestId("stepup-dialog")).not.toBeInTheDocument();
+    });
+
     it("closes the dialog via onOpenChange(false)", async () => {
       const user = userEvent.setup();
       initiateSetPrimary.mockResolvedValue({ data: { state: "st-1" } });
@@ -423,6 +450,31 @@ describe("SignInSecurity page", () => {
       await waitFor(() =>
         expect(screen.queryByTestId("stepup-dialog")).not.toBeInTheDocument(),
       );
+    });
+
+    it("stays closed when the unlink dialog is closed before a resent code arrives", async () => {
+      const user = userEvent.setup();
+      initiateUnlink.mockResolvedValue({ data: { state: "st-2" } });
+      render(<SignInSecurity />);
+
+      await user.click(screen.getByRole("button", { name: "trigger-unlink" }));
+      await screen.findByTestId("stepup-dialog");
+
+      let arrive;
+      initiateUnlink.mockReturnValueOnce(
+        new Promise((resolve) => {
+          arrive = resolve;
+        }),
+      );
+      await user.click(
+        screen.getByRole("button", { name: `resend:${UNLINK_TITLE}` }),
+      );
+      await user.click(
+        screen.getByRole("button", { name: `close:${UNLINK_TITLE}` }),
+      );
+      await act(async () => arrive({ data: { state: "st-9" } }));
+
+      expect(screen.queryByTestId("stepup-dialog")).not.toBeInTheDocument();
     });
 
     it("re-initiates when the unlink dialog resends", async () => {
