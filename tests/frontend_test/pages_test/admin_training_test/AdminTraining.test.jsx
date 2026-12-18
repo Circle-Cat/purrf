@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -81,6 +81,23 @@ describe("AdminTraining page", () => {
       expect(toast.error).toHaveBeenCalledWith("network error"),
     );
   });
+  it("says the courses could not be loaded instead of loading forever, and retries", async () => {
+    api.listCourses.mockRejectedValueOnce(new Error("network error"));
+    api.listCourses.mockResolvedValue({ data: [course] });
+
+    renderPage();
+
+    expect(
+      await screen.findByText("Couldn't load the training courses."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Loading...")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(
+      await screen.findByRole("cell", { name: /mentor onboarding/i }),
+    ).toBeInTheDocument();
+  });
+
   it("still shows a read-only caller who is on a course", async () => {
     // The card answers two questions, and only one of them is assigning:
     // "what does this person hold" is a read, and the read grant is what
