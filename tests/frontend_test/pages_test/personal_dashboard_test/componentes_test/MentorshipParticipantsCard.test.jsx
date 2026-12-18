@@ -186,6 +186,30 @@ describe("MentorshipParticipantsCard", () => {
     ).toBeInTheDocument();
   });
 
+  it("says the data failed to load, not that the viewer is not taking part, and retries", () => {
+    const onRetry = vi.fn();
+    render(
+      <MentorshipParticipantsCard
+        {...baseProps}
+        participantDetails={{
+          roundInfo: null,
+          partnerMeetingOverview: [],
+          participantRole: null,
+        }}
+        loadFailed
+        onRetry={onRetry}
+      />,
+    );
+
+    expect(
+      screen.getByText("Couldn't load your participation data."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/not taking part/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
   it("points an unregistered viewer at the banner while the selected round takes registrations", () => {
     render(
       <MentorshipParticipantsCard
