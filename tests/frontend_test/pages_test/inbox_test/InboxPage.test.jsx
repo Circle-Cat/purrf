@@ -360,6 +360,24 @@ describe("InboxPage list", () => {
 });
 
 describe("InboxPage thread detail", () => {
+  it("says the thread could not be loaded instead of loading forever, and retries", async () => {
+    api.getInboxThread.mockRejectedValueOnce(new Error("boom"));
+    renderAt();
+    await screen.findByRole("button", {
+      name: "Open thread Question about meeting cadence",
+    });
+    open("Question about meeting cadence");
+
+    expect(
+      await screen.findByText("Couldn't load this thread."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Loading…")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await thread()).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load this thread.")).toBeNull();
+  });
+
   it("shows a pasted image from the message's own attachment", async () => {
     api.getInboxThread.mockResolvedValue({
       data: detail({
