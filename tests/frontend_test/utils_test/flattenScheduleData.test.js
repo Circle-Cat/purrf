@@ -162,6 +162,7 @@ describe("flattenGoogleCalendarScheduleData", () => {
         date: "9/20/2025",
         joinTime: "9:00 AM",
         leaveTime: "10:00 AM",
+        startedAt: "2025-09-20T09:00:00Z",
         key: "ldap1-e1-0",
       },
       {
@@ -171,6 +172,7 @@ describe("flattenGoogleCalendarScheduleData", () => {
         date: "9/21/2025",
         joinTime: "11:00 AM",
         leaveTime: "12:00 PM",
+        startedAt: "2025-09-21T11:00:00Z",
         key: "ldap1-e1-1",
       },
       {
@@ -180,6 +182,7 @@ describe("flattenGoogleCalendarScheduleData", () => {
         date: "9/20/2025",
         joinTime: "2:30 PM",
         leaveTime: "3:00 PM",
+        startedAt: "2025-09-20T14:30:00Z",
         key: "ldap1-e2-0",
       },
       {
@@ -189,6 +192,7 @@ describe("flattenGoogleCalendarScheduleData", () => {
         date: "9/21/2025",
         joinTime: "3:30 PM",
         leaveTime: "4:00 PM",
+        startedAt: "2025-09-21T15:30:00Z",
         key: "ldap2-e3-0",
       },
     ];
