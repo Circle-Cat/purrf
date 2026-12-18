@@ -30,6 +30,7 @@ const refusalMessage = (error) =>
  *   loadError: boolean,
  *   isSaving: boolean,
  *   saveError: string|null,
+ *   withdrawError: string|null,
  *   withdrawingId: number|null,
  *   load: () => void,
  *   file: (payload: object) => Promise<boolean>,
@@ -41,7 +42,11 @@ export const useMyLeaveRequests = ({ enabled = true } = {}) => {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  // A refused filing, shown in the filing dialog only.
   const [saveError, setSaveError] = useState(null);
+  // A refused withdrawal, shown on the page. Kept apart so a filing refusal
+  // left behind by a closed dialog never reads as a withdrawal's.
+  const [withdrawError, setWithdrawError] = useState(null);
   const [withdrawingId, setWithdrawingId] = useState(null);
 
   const load = useCallback(() => {
@@ -87,12 +92,15 @@ export const useMyLeaveRequests = ({ enabled = true } = {}) => {
     async (requestId) => {
       if (withdrawingId !== null) return;
       setWithdrawingId(requestId);
-      setSaveError(null);
+      setWithdrawError(null);
       try {
         await withdrawLeaveRequest(requestId);
         await load();
       } catch (error) {
-        setSaveError(refusalMessage(error));
+        setWithdrawError(refusalMessage(error));
+        // A refusal usually means the request moved on -- decided by the
+        // approver meanwhile -- so the row shown is out of date.
+        await load();
       } finally {
         setWithdrawingId(null);
       }
@@ -106,6 +114,7 @@ export const useMyLeaveRequests = ({ enabled = true } = {}) => {
     loadError,
     isSaving,
     saveError,
+    withdrawError,
     withdrawingId,
     load,
     file,

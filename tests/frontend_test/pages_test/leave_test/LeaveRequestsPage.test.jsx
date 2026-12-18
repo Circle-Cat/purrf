@@ -298,6 +298,49 @@ describe("LeaveRequestsPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("does not leave a refused filing on the page once the form is closed", async () => {
+    const refused = new Error("Request failed");
+    refused.response = { data: { message: "These days are already covered" } };
+    api.submitLeaveRequest.mockRejectedValue(refused);
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "New request" }));
+    fileOneDay();
+    await screen.findByText("These days are already covered");
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { name: "New request" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(
+      screen.queryByText("These days are already covered"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows a refused withdrawal and the request as it now stands", async () => {
+    const refused = new Error("Request failed");
+    refused.response = {
+      data: { message: "This request was already approved." },
+    };
+    api.withdrawLeaveRequest.mockRejectedValue(refused);
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
+    api.getMyLeaveRequests.mockResolvedValue(
+      envelope([row({ status: "approved" })]),
+    );
+
+    expect(
+      await screen.findByText("This request was already approved."),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Withdraw" }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
   it("says when sick leave was approved automatically, and why", async () => {
     api.getMyLeaveRequests.mockResolvedValue(
       envelope([
