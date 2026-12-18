@@ -2754,6 +2754,9 @@ describe("ApplicationDetailPage — activity jobs have no Offer step", () => {
         assigneeId: undefined,
       }),
     );
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Advanced to Admitted."),
+    );
   });
 
   it("shows the stage badge as Admitted for a hired application", async () => {
