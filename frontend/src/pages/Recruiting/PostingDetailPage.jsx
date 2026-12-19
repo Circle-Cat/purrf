@@ -389,7 +389,7 @@ const PostingDetailPage = () => {
     try {
       await deleteJob(id);
       toast.success("Posting deleted.");
-      window.location.assign(ROUTE_PATHS.RECRUITING_POSTINGS);
+      navigate(ROUTE_PATHS.RECRUITING_POSTINGS);
     } catch (e) {
       toast.error(e.message);
       setDeleting(false);
