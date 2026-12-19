@@ -2759,6 +2759,69 @@ describe("ApplicationDetailPage — activity jobs have no Offer step", () => {
     );
   });
 
+  // Each row is labelled by its OWN job's kind: an activity row reads
+  // Admitted, an employment row still reads Hired.
+  const mixedOtherApplications = () => ({
+    data: {
+      otherJobs: [
+        makeOtherApplication({
+          id: 201,
+          jobTitle: "Spring Volunteer Week",
+          jobKind: "activity",
+          stage: "hired",
+        }),
+        makeOtherApplication({
+          id: 202,
+          jobTitle: "Backend Engineer",
+          jobKind: "employment",
+          stage: "hired",
+        }),
+      ],
+      previousSameJob: [
+        makeOtherApplication({
+          id: 301,
+          jobTitle: ACTIVITY_JOB.title,
+          jobKind: "activity",
+          stage: "hired",
+        }),
+      ],
+    },
+  });
+
+  it("labels hired rows of other and previous applications by their own job kind", async () => {
+    authState.userId = OWNER_ID;
+    api.getJob.mockResolvedValue({ data: ACTIVITY_JOB });
+    api.getApplicationDetail.mockResolvedValue({
+      data: makeDetail({ isOwner: true }),
+    });
+    api.getOtherApplications.mockResolvedValue(mixedOtherApplications());
+    renderPage();
+    await waitLoaded();
+
+    expect(
+      await screen.findByText("Spring Volunteer Week — Admitted"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Backend Engineer — Hired")).toBeInTheDocument();
+    expect(screen.getByText(/Applied .* — Admitted/)).toBeInTheDocument();
+  });
+
+  it("labels them the same way for an evaluator", async () => {
+    authState.userId = ASSIGNEE_ID;
+    api.getJob.mockResolvedValue({ data: ACTIVITY_JOB });
+    api.getApplicationDetail.mockResolvedValue({
+      data: makeDetail({ isOwner: false, assigneeId: ASSIGNEE_ID }),
+    });
+    api.getOtherApplications.mockResolvedValue(mixedOtherApplications());
+    renderEvaluatorPage();
+    await waitLoaded();
+
+    expect(
+      await screen.findByText("Spring Volunteer Week — Admitted"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Backend Engineer — Hired")).toBeInTheDocument();
+    expect(screen.getByText(/Applied .* — Admitted/)).toBeInTheDocument();
+  });
+
   it("shows the stage badge as Admitted for a hired application", async () => {
     authState.userId = OWNER_ID;
     api.getJob.mockResolvedValue({ data: ACTIVITY_JOB });
