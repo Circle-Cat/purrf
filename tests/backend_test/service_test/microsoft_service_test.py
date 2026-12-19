@@ -230,6 +230,7 @@ class TestMicrosoftService(IsolatedAsyncioTestCase):
         mock_chat = MagicMock()
         mock_response = MagicMock()
         mock_response.value = [mock_chat]
+        mock_response.odata_next_link = None
 
         mock_get_retry_on_transient = AsyncMock(return_value=mock_response)
         self.service.retry_utils.get_async_retry_on_transient = (
@@ -252,6 +253,7 @@ class TestMicrosoftService(IsolatedAsyncioTestCase):
         mock_subscription = MagicMock()
         mock_response = MagicMock()
         mock_response.value = [mock_subscription]
+        mock_response.odata_next_link = None
 
         mock_get_retry_on_transient = AsyncMock(return_value=mock_response)
         self.service.retry_utils.get_async_retry_on_transient = (
@@ -301,6 +303,7 @@ class TestMicrosoftService(IsolatedAsyncioTestCase):
         mock_groups = [MagicMock(id="group1"), MagicMock(id="group2")]
         mock_response = MagicMock()
         mock_response.value = mock_groups
+        mock_response.odata_next_link = None
         mock_get_retry_on_transient = AsyncMock(return_value=mock_response)
         self.service.retry_utils.get_async_retry_on_transient = (
             mock_get_retry_on_transient
@@ -316,6 +319,7 @@ class TestMicrosoftService(IsolatedAsyncioTestCase):
     async def test_list_all_groups_returns_empty_list(self):
         mock_response = MagicMock()
         mock_response.value = []
+        mock_response.odata_next_link = None
         mock_get_retry_on_transient = AsyncMock(return_value=mock_response)
         self.service.retry_utils.get_async_retry_on_transient = (
             mock_get_retry_on_transient
@@ -333,6 +337,7 @@ class TestMicrosoftService(IsolatedAsyncioTestCase):
         mock_members = [MagicMock(id="member1"), MagicMock(id="member2")]
         mock_response = MagicMock()
         mock_response.value = mock_members
+        mock_response.odata_next_link = None
         mock_get_retry_on_transient = AsyncMock(return_value=mock_response)
         self.service.retry_utils.get_async_retry_on_transient = (
             mock_get_retry_on_transient
@@ -361,6 +366,7 @@ class TestMicrosoftService(IsolatedAsyncioTestCase):
         group_id = "test_group_id"
         mock_response = MagicMock()
         mock_response.value = []
+        mock_response.odata_next_link = None
         mock_get_retry_on_transient = AsyncMock(return_value=mock_response)
         self.service.retry_utils.get_async_retry_on_transient = (
             mock_get_retry_on_transient
@@ -411,7 +417,10 @@ class TestMicrosoftServiceRetries(IsolatedAsyncioTestCase):
     async def test_a_failed_call_is_tried_again(self):
         groups = [MagicMock(id="group1")]
         self.graph.groups.get = AsyncMock(
-            side_effect=[ConnectionError("reset"), MagicMock(value=groups)]
+            side_effect=[
+                ConnectionError("reset"),
+                MagicMock(value=groups, odata_next_link=None),
+            ]
         )
 
         result = await self.service.list_all_groups()
@@ -459,6 +468,86 @@ class TestMicrosoftServiceRetries(IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(self.graph.subscriptions.post.await_count, 1)
+
+
+class TestMicrosoftServicePaging(IsolatedAsyncioTestCase):
+    """Collections Graph returns in pages are read to the last page."""
+
+    async def asyncSetUp(self):
+        patcher = patch(
+            "backend.utils.retry_utils.wait_exponential", return_value=wait_none()
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.graph = MagicMock()
+        self.service = MicrosoftService(MagicMock(), self.graph, RetryUtils())
+
+    @staticmethod
+    def _paged(builder, pages):
+        """Serve ``pages`` (lists of items) from ``builder``: the first via
+        ``get``, each later one via ``with_url(<next link>).get``."""
+        links = [f"https://graph.example/next/{i}" for i in range(1, len(pages))]
+        responses = [
+            MagicMock(value=items, odata_next_link=links[i] if i < len(links) else None)
+            for i, items in enumerate(pages)
+        ]
+        builder.get = AsyncMock(return_value=responses[0])
+        by_link = {
+            link: MagicMock(get=AsyncMock(return_value=responses[i + 1]))
+            for i, link in enumerate(links)
+        }
+        builder.with_url = MagicMock(side_effect=lambda url: by_link[url])
+        return by_link
+
+    async def test_group_members_are_read_from_every_page(self):
+        members = self.graph.groups.by_group_id.return_value.members
+        self._paged(
+            members, [[MagicMock(id="m1"), MagicMock(id="m2")], [MagicMock(id="m3")]]
+        )
+
+        result = await self.service.get_group_members("g1")
+
+        self.assertEqual([m.id for m in result], ["m1", "m2", "m3"])
+
+    async def test_groups_are_read_from_every_page(self):
+        self._paged(
+            self.graph.groups,
+            [[MagicMock(id="g1")], [MagicMock(id="g2")], [MagicMock(id="g3")]],
+        )
+
+        result = await self.service.list_all_groups()
+
+        self.assertEqual([g.id for g in result], ["g1", "g2", "g3"])
+
+    async def test_user_chats_are_read_from_every_page(self):
+        chats = self.graph.users.by_user_id.return_value.chats
+        self._paged(chats, [[MagicMock(id="c1")], [MagicMock(id="c2")]])
+
+        result = await self.service.get_user_chats_by_user_id("u1")
+
+        self.assertEqual([c.id for c in result], ["c1", "c2"])
+
+    async def test_subscriptions_are_read_from_every_page(self):
+        self._paged(
+            self.graph.subscriptions, [[MagicMock(id="s1")], [MagicMock(id="s2")]]
+        )
+
+        result = await self.service.list_all_subscriptions()
+
+        self.assertEqual([s.id for s in result], ["s1", "s2"])
+
+    async def test_a_later_page_that_fails_transiently_is_retried(self):
+        by_link = self._paged(
+            self.graph.groups, [[MagicMock(id="g1")], [MagicMock(id="g2")]]
+        )
+        later = next(iter(by_link.values()))
+        page_two = later.get.return_value
+        later.get = AsyncMock(side_effect=[ConnectionError("reset"), page_two])
+
+        result = await self.service.list_all_groups()
+
+        self.assertEqual([g.id for g in result], ["g1", "g2"])
+        self.assertEqual(later.get.await_count, 2)
 
 
 if __name__ == "__main__":

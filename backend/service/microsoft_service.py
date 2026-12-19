@@ -54,6 +54,31 @@ class MicrosoftService:
         self.graph_service_client = graph_service_client
         self.retry_utils = retry_utils
 
+    async def _list_every_page(self, request_builder) -> list:
+        """
+        Fetches a Graph collection and every page after it, retrying each page.
+
+        Graph returns one page (typically 100 items) and an ``@odata.nextLink``
+        for the rest; reading only the first page silently drops the others.
+
+        Args:
+            request_builder: The Graph request builder for the collection; its
+                ``get`` reads the first page and ``with_url`` the later ones.
+
+        Returns:
+            list: The items of every page, in order.
+        """
+        items = []
+        page = await self.retry_utils.get_async_retry_on_transient(request_builder.get)
+        while page:
+            items.extend(page.value or [])
+            if not page.odata_next_link:
+                break
+            page = await self.retry_utils.get_async_retry_on_transient(
+                request_builder.with_url(page.odata_next_link).get
+            )
+        return items
+
     async def get_all_microsoft_members(self) -> list:
         """
         Fetches a list of Microsoft 365 users whose email ends with 'circlecat.org' from Microsoft Graph API.
@@ -263,11 +288,9 @@ class MicrosoftService:
         if not user_id:
             raise ValueError("User ID is required.")
 
-        result = await self.retry_utils.get_async_retry_on_transient(
-            self.graph_service_client.users.by_user_id(user_id).chats.get
+        return await self._list_every_page(
+            self.graph_service_client.users.by_user_id(user_id).chats
         )
-
-        return result.value
 
     async def list_all_subscriptions(self) -> list:
         """
@@ -279,10 +302,7 @@ class MicrosoftService:
         Returns:
             List[Subscription]: A list of Microsoft Graph `Subscription` objects.
         """
-        subscriptions = await self.retry_utils.get_async_retry_on_transient(
-            self.graph_service_client.subscriptions.get
-        )
-        return subscriptions.value
+        return await self._list_every_page(self.graph_service_client.subscriptions)
 
     async def delete_subscription(self, subscription_id: str):
         """
@@ -345,10 +365,7 @@ class MicrosoftService:
         Returns:
             List[Group]: A list of Microsoft Graph Group objects.
         """
-        result = await self.retry_utils.get_async_retry_on_transient(
-            self.graph_service_client.groups.get
-        )
-        return result.value
+        return await self._list_every_page(self.graph_service_client.groups)
 
     async def get_group_members(self, group_id: str) -> list:
         """
@@ -366,8 +383,6 @@ class MicrosoftService:
         if not group_id:
             raise ValueError("Group ID is required.")
 
-        result = await self.retry_utils.get_async_retry_on_transient(
-            self.graph_service_client.groups.by_group_id(group_id).members.get
+        return await self._list_every_page(
+            self.graph_service_client.groups.by_group_id(group_id).members
         )
-
-        return result.value
