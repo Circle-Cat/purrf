@@ -387,6 +387,43 @@ class TestTrainingAudienceRepository(BaseRepositoryTestLib):
 
         self.assertEqual(ids, [self.external.user_id])
 
+    async def test_search_matches_a_whole_name(self):
+        rows, _ = await self._search(TrainingAudienceFilterDto(search="ada  INTERNAL "))
+
+        self.assertEqual([row.user_id for row in rows], [self.internal.user_id])
+
+    async def test_search_matches_the_preferred_name_with_the_last_name(self):
+        fern = self._user("Fernanda", "Kiln", is_internal=False)
+        fern.preferred_name = "Fen"
+        await self.insert_entities([fern])
+
+        rows, _ = await self._search(TrainingAudienceFilterDto(search="fen kiln"))
+
+        self.assertEqual([row.user_id for row in rows], [fern.user_id])
+
+    async def test_search_wildcards_match_only_themselves(self):
+        for term in ("_", "%"):
+            with self.subTest(term=term):
+                rows, total = await self._search(TrainingAudienceFilterDto(search=term))
+
+                self.assertEqual(rows, [])
+                self.assertEqual(total, 0)
+
+    async def test_a_user_id_too_large_for_the_column_matches_nobody(self):
+        rows, total = await self._search(TrainingAudienceFilterDto(user_id=2**31))
+
+        self.assertEqual(rows, [])
+        self.assertEqual(total, 0)
+
+    async def test_search_finds_an_address_stored_with_capitals(self):
+        await self.insert_entities([self._email(self.external, "Bo.Kiln@Example.com")])
+
+        rows, _ = await self._search(
+            TrainingAudienceFilterDto(search="bo.kiln@example")
+        )
+
+        self.assertEqual([row.user_id for row in rows], [self.external.user_id])
+
 
 if __name__ == "__main__":
     unittest.main()
