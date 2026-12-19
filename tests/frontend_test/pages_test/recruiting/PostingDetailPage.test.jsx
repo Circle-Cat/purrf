@@ -241,6 +241,39 @@ describe("PostingDetailPage", () => {
     ).not.toBeInTheDocument();
   });
 
+  // A full page load would drop the "Posting deleted." toast before it shows.
+  it("goes to the postings list in-app after Delete succeeds", async () => {
+    api.getJob.mockResolvedValue({
+      data: {
+        id: 1,
+        title: "Backend Engineer",
+        description: "desc",
+        status: "closed",
+        wasPublished: false,
+        pipelineConfig: null,
+        screenRules: null,
+        profileConfig: null,
+        reviewerId: null,
+      },
+    });
+    api.deleteJob.mockResolvedValue({ data: null });
+    authState.permissions = ["recruiting.job.write"];
+    const { router } = renderAt(1);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(
+        ROUTE_PATHS.RECRUITING_POSTINGS,
+      ),
+    );
+    expect(api.deleteJob).toHaveBeenCalledWith("1");
+    expect(toast.success).toHaveBeenCalledWith("Posting deleted.");
+    expect(screen.getByText("Postings list")).toBeInTheDocument();
+  });
+
   it("shows the Operate block for a canWrite viewer", async () => {
     authState.permissions = ["recruiting.job.write"];
     renderAt(1);
