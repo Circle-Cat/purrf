@@ -17,6 +17,7 @@ from backend.common.mentorship_enums import (
     TrainingStatus,
 )
 from backend.common.exceptions import ConflictError
+from backend.mentorship.deadline_text import format_deadline, reader_zone
 
 
 class RegistrationService:
@@ -161,8 +162,14 @@ class RegistrationService:
                 register_time,
                 registration_deadline,
             )
+            # On the reader's clock, as the banner and the emails state it.
+            user = await self.users_repo.get_user_by_user_id(
+                session=session, user_id=user_context.user_id
+            )
+            zone = reader_zone(user.timezone if user else None)
             raise ValueError(
-                f"Registration period has ended at {registration_deadline}."
+                "Registration closed on "
+                f"{format_deadline(registration_deadline, zone)}."
             )
 
         global_pref = await self._update_skill_and_industry_preferences(
