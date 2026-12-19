@@ -5,14 +5,71 @@ from backend.entity.users_entity import UsersEntity
 from backend.entity.user_emails_entity import UserEmailsEntity
 from backend.entity.user_permissions_entity import UserPermissionsEntity
 from backend.common.identity_type import IdentityType
-from sqlalchemy import and_, exists, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, exists, false, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+
+# The largest value a Postgres int4 column holds.
+_INT32_MAX = 2**31 - 1
 
 
 class UsersRepository:
     """
     Repository for handling database operations related to UsersEntity.
     """
+
+    @staticmethod
+    def search_text(term: str) -> str:
+        """The search box text as it is matched: lowercased, with runs of spaces
+        collapsed, so "Alice  Smith " finds Alice Smith."""
+        return " ".join(term.split()).lower()
+
+    @staticmethod
+    def name_or_email_matches(term: str) -> ColumnElement[bool]:
+        """Whether a user's name or any of their email addresses contains ``term``.
+
+        The name may be typed whole: "Alice Smith" matches first and last name
+        together, and so does the preferred name with the last name ("Ally
+        Smith"). ``%`` and ``_`` in the term match themselves.
+
+        Args:
+            term (str): The search box text, not yet normalised.
+
+        Returns:
+            ColumnElement[bool]: A condition on ``UsersEntity``.
+        """
+        needle = UsersRepository.search_text(term)
+        first = UsersEntity.first_name
+        last = UsersEntity.last_name
+        preferred = UsersEntity.preferred_name
+        names = [
+            func.lower(first),
+            func.lower(last),
+            func.lower(preferred),
+            func.lower(func.concat_ws(" ", first, last)),
+            func.lower(func.concat_ws(" ", preferred, last)),
+        ]
+        # lower() as well: new addresses are stored lowercased, but nothing
+        # enforces it for rows written by older code or by hand.
+        email = (
+            select(UserEmailsEntity.email_id)
+            .where(
+                UserEmailsEntity.user_id == UsersEntity.user_id,
+                func.lower(UserEmailsEntity.email).contains(needle, autoescape=True),
+            )
+            .exists()
+        )
+        return or_(*(name.contains(needle, autoescape=True) for name in names), email)
+
+    @staticmethod
+    def user_id_is(user_id: int) -> ColumnElement[bool]:
+        """``UsersEntity.user_id == user_id``, or nothing for an ID out of range.
+
+        Postgres rejects an int4 literal outside its range, so an ID no row can
+        hold has to match nothing rather than reach the query.
+        """
+        if not 1 <= user_id <= _INT32_MAX:
+            return false()
+        return UsersEntity.user_id == user_id
 
     @staticmethod
     def _any_email_matches(pattern: str):

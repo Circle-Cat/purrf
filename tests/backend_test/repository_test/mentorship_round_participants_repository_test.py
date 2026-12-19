@@ -2011,6 +2011,53 @@ class TestMentorshipRoundParticipantsRepository(BaseRepositoryTestLib):
             await self.repo.list_registered_rounds_by_user_ids(self.session, []), {}
         )
 
+    async def _search_q(self, q):
+        rows, _ = await self.repo.search_participants_for_admin(
+            self.session, ParticipantSearchFilterDto(q=q), limit=50, offset=0
+        )
+        return [r.user_id for r in rows]
+
+    async def test_search_matches_a_whole_name(self):
+        await self._register(self.user)
+
+        self.assertEqual(await self._search_q("Alice Admin"), [self.user.user_id])
+
+    async def test_search_matches_the_preferred_name_with_the_last_name(self):
+        fern = self._make_user(
+            first_name="Fernanda",
+            last_name="Kiln",
+            preferred_name="Fen",
+            email="fen@example.com",
+        )
+        await self.insert_entities([fern])
+        await self._hire_for_activity(fern)
+        await self._register(self.user, fern)
+
+        self.assertEqual(await self._search_q("fen kiln"), [fern.user_id])
+
+    async def test_search_wildcards_match_only_themselves(self):
+        await self._register(self.user)
+
+        for term in ("_", "%"):
+            with self.subTest(term=term):
+                self.assertEqual(await self._search_q(term), [])
+
+    async def test_search_finds_an_address_stored_with_capitals(self):
+        await self.insert_entities([
+            UserEmailsEntity(
+                user_id=self.user.user_id,
+                email="Alice.Kiln@Example.com",
+                otp_confirmed=True,
+                is_primary=False,
+                added_at=datetime.now(timezone.utc),
+            )
+        ])
+        await self._register(self.user)
+
+        self.assertEqual(
+            await self._search_q("alice.kiln@example"), [self.user.user_id]
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
