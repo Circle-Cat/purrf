@@ -61,30 +61,16 @@ class UsersRepository:
         return or_(*(name.contains(needle, autoescape=True) for name in names), email)
 
     @staticmethod
-    def user_id_is(user_id: int) -> ColumnElement[bool]:
-        """``UsersEntity.user_id == user_id``, or nothing for an ID out of range.
+    def user_id_is(user_id: int | None) -> ColumnElement[bool]:
+        """``UsersEntity.user_id == user_id``; None or an ID out of range matches
+        nobody.
 
         Postgres rejects an int4 literal outside its range, so an ID no row can
         hold has to match nothing rather than reach the query.
         """
-        if not 1 <= user_id <= _INT32_MAX:
+        if user_id is None or not 1 <= user_id <= _INT32_MAX:
             return false()
         return UsersEntity.user_id == user_id
-
-    @staticmethod
-    def _any_email_matches(pattern: str):
-        """
-        EXISTS filter: any of the user's user_emails rows (primary or not)
-        matches the lowercased LIKE ``pattern``. The email leg of the admin
-        substring searches; user_emails stores addresses already lowercased,
-        so no lower() is needed on the column.
-        """
-        return exists(
-            select(UserEmailsEntity.email_id).where(
-                UserEmailsEntity.user_id == UsersEntity.user_id,
-                UserEmailsEntity.email.like(pattern),
-            )
-        )
 
     async def get_user_by_user_id(
         self, session: AsyncSession, user_id: int
@@ -103,7 +89,8 @@ class UsersRepository:
             UsersEntity | None: The matching user entity if found; otherwise None.
         """
         result = await session.execute(
-            select(UsersEntity).where(UsersEntity.user_id == user_id)
+            # An ID too large for the column finds nobody instead of failing.
+            select(UsersEntity).where(self.user_id_is(user_id))
         )
 
         return result.scalars().one_or_none()
@@ -317,22 +304,17 @@ class UsersRepository:
         })
 
         filters = []
-        search = (search or "").strip()
-        if search:
-            pattern = f"%{search.lower()}%"
-            search_targets = [
-                func.lower(UsersEntity.first_name).like(pattern),
-                func.lower(UsersEntity.last_name).like(pattern),
-                func.lower(UsersEntity.preferred_name).like(pattern),
-                self._any_email_matches(pattern),
-            ]
+        if search and self.search_text(search):
+            search_targets = [self.name_or_email_matches(search)]
             if search_blocked_reason:
                 search_targets.append(
-                    func.lower(UsersEntity.blocked_reason).like(pattern)
+                    func.lower(UsersEntity.blocked_reason).contains(
+                        self.search_text(search), autoescape=True
+                    )
                 )
             filters.append(or_(*search_targets))
         if user_id is not None:
-            filters.append(UsersEntity.user_id == user_id)
+            filters.append(self.user_id_is(user_id))
         if is_super_admin is not None:
             filters.append(UsersEntity.is_super_admin == is_super_admin)
         if is_active is not None:
