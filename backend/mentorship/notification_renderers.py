@@ -16,7 +16,7 @@ once at startup for that side effect, alongside ``recipient_resolvers``.
 
 import html
 from datetime import datetime
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +24,7 @@ from backend.common.mentorship_email_enums import MentorshipEmailSendStatus
 from backend.common.mentorship_enums import MentorshipEvent
 from backend.entity.event_entity import EventEntity
 from backend.mentorship import notification_email_copy as copy
+from backend.mentorship.deadline_text import format_deadline, reader_zone
 from backend.mentorship.mentorship_email_service import PACIFIC
 from backend.notification_management.render_registry import register_render
 from backend.common.name_utils import user_display_name
@@ -35,34 +36,6 @@ from backend.repository.users_repository import UsersRepository
 # Stateless, so these module-level instances serve every render.
 _users_repository = UsersRepository()
 _approval_request_repository = ApprovalRequestRepository()
-
-# Where a recipient with no usable timezone on file is assumed to be. Most
-# mentors are in North America, and ``users.timezone`` is a free-form string
-# column with no enum behind it, so "not a resolvable IANA zone" includes
-# empty, misspelled and outright invented values.
-#
-# Getting this wrong costs the reader a conversion, not the deadline: the
-# zone is always named, so a Shanghai mentor whose profile is blank reads
-# "8:59 AM (America/Los_Angeles)" -- the same instant as their own 11:59 PM.
-_FALLBACK_TIMEZONE = "America/Los_Angeles"
-
-
-def _zone(timezone_name: str | None) -> ZoneInfo:
-    """The recipient's timezone, or the fallback when it does not resolve.
-
-    Args:
-        timezone_name (str | None): ``users.timezone``, unvalidated.
-
-    Returns:
-        ZoneInfo: A usable zone. Never raises -- an unresolvable zone must
-            not stop the email, only shift which clock it is stated on.
-    """
-    if timezone_name:
-        try:
-            return ZoneInfo(timezone_name)
-        except (ZoneInfoNotFoundError, ValueError):
-            pass
-    return ZoneInfo(_FALLBACK_TIMEZONE)
 
 
 def _instant(raw: str | None) -> datetime | None:
@@ -86,21 +59,6 @@ def _instant(raw: str | None) -> datetime | None:
     except ValueError:
         return None
     return parsed if parsed.tzinfo is not None else None
-
-
-def _format_deadline(instant: datetime, zone: ZoneInfo) -> str:
-    """ "September 30, 2026, at 11:59 PM (Asia/Shanghai)".
-
-    Rendered to the minute with the zone named, because being off by a few
-    hours here makes someone miss the registration window.
-    """
-    local = instant.astimezone(zone)
-    hour = local.hour % 12 or 12
-    meridiem = "AM" if local.hour < 12 else "PM"
-    return (
-        f"{local.strftime('%B')} {local.day}, {local.year}, "
-        f"at {hour}:{local.strftime('%M')} {meridiem} ({zone.key})"
-    )
 
 
 def _format_matching_date(instant: datetime, zone: ZoneInfo) -> str:
@@ -152,7 +110,7 @@ async def _render_mentor_admitted(session: AsyncSession, event: EventEntity):
     resolved from ``subject_id`` here.
     """
     display_name, timezone_name = await _recipient(session, event.subject_id)
-    zone = _zone(timezone_name)
+    zone = reader_zone(timezone_name)
 
     deadline = _instant(event.details.get("registrationDeadlineAt"))
     matching = _instant(event.details.get("matchNotificationAt"))
@@ -162,7 +120,7 @@ async def _render_mentor_admitted(session: AsyncSession, event: EventEntity):
     return copy.mentor_admitted_with_round(
         display_name,
         event.details.get("roundName"),
-        _format_deadline(deadline, zone),
+        format_deadline(deadline, zone),
         _format_matching_date(matching, zone),
     )
 
