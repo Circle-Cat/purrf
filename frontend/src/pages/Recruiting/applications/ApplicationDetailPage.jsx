@@ -2150,7 +2150,7 @@ const ApplicationDetailPage = () => {
                           viewerTimezone,
                         )
                       : "earlier"
-                  } — ${humanize(other.application.stage)}`
+                  } — ${stageLabel(other.application.stage, other.jobKind)}`
                 }
               />
 
@@ -2166,7 +2166,7 @@ const ApplicationDetailPage = () => {
                   )
                 }
                 labelFor={(other) =>
-                  `${other.jobTitle} — ${humanize(other.application.stage)}`
+                  `${other.jobTitle} — ${stageLabel(other.application.stage, other.jobKind)}`
                 }
               />
             </div>
@@ -2224,7 +2224,7 @@ const ApplicationDetailPage = () => {
                             viewerTimezone,
                           )
                         : "earlier"
-                    } — ${humanize(other.application.stage)}`
+                    } — ${stageLabel(other.application.stage, other.jobKind)}`
                   }
                 />
 
@@ -2241,7 +2241,7 @@ const ApplicationDetailPage = () => {
                   }
                   showHistoryTabs={false}
                   labelFor={(other) =>
-                    `${other.jobTitle} — ${humanize(other.application.stage)}`
+                    `${other.jobTitle} — ${stageLabel(other.application.stage, other.jobKind)}`
                   }
                 />
               </>
