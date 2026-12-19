@@ -295,6 +295,13 @@ class SearchPeopleTest(_OptionsFixture):
         self.assertEqual(self.user_repo.list_users.await_args.kwargs["search"], "ann")
         self.assertEqual(self.user_repo.list_users.await_args.kwargs["limit"], 20)
 
+    async def test_a_person_with_no_name_is_offered_by_user_id(self):
+        self.found = [_user(44, None, " ")]
+
+        result = await self.service.search_people(self.session, "ext")
+
+        self.assertEqual([p.name for p in result], ["User 44"])
+
     async def test_digit_query_puts_the_exact_id_first_without_duplicating(self):
         for q in ("42", "#42"):
             result = await self.service.search_people(self.session, q)
