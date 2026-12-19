@@ -33,6 +33,27 @@ describe("extractProjects", () => {
     expect(projects[1].name).toBe("Kernel Benchmark");
   });
 
+  it("keeps a name whose word merely contains present or current", () => {
+    const lines = [
+      [
+        tok("Concurrent Web Crawler", 700, { fontName: "Helvetica-Bold" }),
+        tok("Apr 2025 - Present", 700, { x: 400 }),
+      ],
+      [tok("• Crawled pages", 685)],
+      [
+        tok("Presentation Builder", 650, { fontName: "Helvetica-Bold" }),
+        tok("Team project", 650, { x: 250 }),
+        tok("Jan 2026 - May 2026", 650, { x: 400 }),
+      ],
+      [tok("• Built slides", 635)],
+    ];
+    const projects = extractProjects(lines);
+    expect(projects.map((p) => p.name)).toEqual([
+      "Concurrent Web Crawler",
+      "Presentation Builder",
+    ]);
+  });
+
   it("returns [] for empty input", () => {
     expect(extractProjects([])).toEqual([]);
   });
