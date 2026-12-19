@@ -4,14 +4,16 @@ import { isBold } from "./lib/features";
 import { parseDates } from "./lib/dates";
 import { splitIntoSubsections } from "./lib/subsections";
 
-const DATE_HINT_RE = /(?:19|20)\d{2}|present|current/i;
+// A whole word only, so "Presentation" or "Concurrent" is not a date.
+const DATE_HINT_RE =
+  /(?:19|20)\d{2}|(?<![A-Za-z])(?:present|current)(?![A-Za-z])/i;
 
 // (Kept tiny and local rather than shared with extract-work to avoid coupling.)
 /** Strip a trailing date range ("… Apr. 2026 – Present"). */
 function stripDate(text) {
   return text
     .replace(/\s*(?:[A-Za-z]{3,9}\.?\s*)?(?:19|20)\d{2}\b.*$/i, "")
-    .replace(/\s*(?:present|current)\b.*$/i, "")
+    .replace(/\s*[-–—]?\s*(?<![A-Za-z])(?:present|current)(?![A-Za-z]).*$/i, "")
     .trim();
 }
 

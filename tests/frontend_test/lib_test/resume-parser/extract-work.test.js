@@ -54,4 +54,28 @@ describe("extractWork", () => {
     expect(job.title).toBe("Intramural Soccer Official");
     expect(job.companyOrOrganization).toMatch(/Recreational Sports/);
   });
+
+  // "Recurrent" and "Concurrent" end in "current"; only a whole word is a date.
+  it("keeps a company or title whose word merely contains present or current", () => {
+    const lines = [
+      [
+        tok("Recurrent Fern Labs | Representative Analyst", 700),
+        tok("Jan 2026 - Present", 700, { x: 400 }),
+      ],
+      [tok("• Ran the numbers", 685)],
+    ];
+    const [job] = extractWork(lines);
+    expect(job.companyOrOrganization).toBe("Recurrent Fern Labs");
+    expect(job.title).toBe("Representative Analyst");
+  });
+
+  it("still strips a trailing Present or Current written as its own word", () => {
+    const lines = [
+      [tok("Concurrent Kiln Co | Data Engineer – Current", 700)],
+      [tok("• Built pipelines", 685)],
+    ];
+    const [job] = extractWork(lines);
+    expect(job.companyOrOrganization).toBe("Concurrent Kiln Co");
+    expect(job.title).toBe("Data Engineer");
+  });
 });

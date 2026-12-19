@@ -98,7 +98,7 @@ function firstBulletIdx(lines) {
 function stripDate(text) {
   return text
     .replace(/\s*(?:[A-Za-z]{3,9}\.?\s*)?(?:19|20)\d{2}\b.*$/i, "")
-    .replace(/\s*(?:present|current)\b.*$/i, "")
+    .replace(/\s*[-–—]?\s*(?<![A-Za-z])(?:present|current)(?![A-Za-z]).*$/i, "")
     .trim();
 }
 
