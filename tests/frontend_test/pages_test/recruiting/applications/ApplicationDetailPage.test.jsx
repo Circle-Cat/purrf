@@ -1704,11 +1704,18 @@ describe("ApplicationDetailPage — advance round", () => {
     api.getJob.mockResolvedValue({
       data: jobWithStageRounds("recruiter_screening", 3),
     });
-    api.getApplicationDetail.mockResolvedValue({
+    api.getApplicationDetail.mockResolvedValueOnce({
       data: makeDetail({
         isOwner: true,
         stage: "recruiter_screening",
         currentRound: 1,
+      }),
+    });
+    api.getApplicationDetail.mockResolvedValue({
+      data: makeDetail({
+        isOwner: true,
+        stage: "recruiter_screening",
+        currentRound: 2,
       }),
     });
     api.getEvaluationsForApplication.mockResolvedValue({
@@ -1736,9 +1743,58 @@ describe("ApplicationDetailPage — advance round", () => {
         undefined,
       ),
     );
-    // Local state patched in place: the button now reflects round 2 -> 3.
+    // Read back after the advance: the button now reflects round 2 -> 3.
     expect(
       await screen.findByRole("button", { name: "Advance to Session 3" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the new session's assignee and drops the old meeting after advancing", async () => {
+    // The backend moves more than the round number: the assignee, the
+    // sub-status and the meeting all change, so the page must read it again.
+    const user = userEvent.setup();
+    authState.userId = OWNER_ID;
+    api.getJob.mockResolvedValue({ data: jobWithTechRounds(3) });
+    api.getEvaluationsForApplication.mockResolvedValue({
+      data: [confirmedEval("tech", 1)],
+    });
+    api.getApplicationDetail.mockResolvedValueOnce({
+      data: makeDetail({
+        isOwner: true,
+        stage: "tech",
+        currentRound: 1,
+        interview: { ...INTERVIEW_FIXTURE, stage: "tech" },
+      }),
+    });
+    api.getApplicationDetail.mockResolvedValue({
+      data: makeDetail({
+        isOwner: true,
+        stage: "tech",
+        currentRound: 2,
+        assigneeId: 11,
+        interview: null,
+      }),
+    });
+    api.setApplicationRound.mockResolvedValue({ data: {} });
+    renderPage();
+    await waitLoaded();
+    expect(screen.getByText("Assigned to: Eve Evaluator")).toBeInTheDocument();
+    expect(screen.getByText(/2026-08-05/)).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Advance to Session 2" }),
+    );
+    await user.click(screen.getByRole("radio", { name: /ivan interviewer/i }));
+    await user.click(
+      screen.getByRole("button", { name: "Confirm advance session" }),
+    );
+
+    expect(
+      await screen.findByText("Assigned to: Ivan Interviewer"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/2026-08-05/)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Advance to Session 3" }),
     ).toBeInTheDocument();
   });
 
