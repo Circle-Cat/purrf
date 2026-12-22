@@ -23,6 +23,7 @@ ASSIGNEE_ID = 42
 OWNER_ID = 2
 APPLICATION_ID = 10
 JOB_ID = 1
+NOW = datetime(2026, 8, 1, 12, 0, tzinfo=timezone.utc)
 
 
 class _BaseTest(unittest.IsolatedAsyncioTestCase):
@@ -34,6 +35,13 @@ class _BaseTest(unittest.IsolatedAsyncioTestCase):
         )
         self.record_event = recorder.start()
         self.addCleanup(recorder.stop)
+        # Before every slot these tests book, so none of them expires.
+        clock = patch(
+            "backend.recruiting.interview_scheduling_service._now",
+            return_value=NOW,
+        )
+        clock.start()
+        self.addCleanup(clock.stop)
 
         # autospec (not a bare MagicMock) so a caller/repo signature drift
         # (e.g. a new required param) fails the test instead of silently
@@ -491,6 +499,29 @@ class ScheduleRejectionTest(_BaseTest):
         self.meeting_svc.schedule.assert_not_awaited()
         self.assignment_repo.upsert.assert_not_awaited()
 
+    async def test_a_start_time_that_has_passed_is_rejected(self):
+        # 05:00 in Los Angeles is exactly NOW; one minute later is bookable.
+        for day, start_time in ((date(2025, 8, 5), "14:00"), (NOW.date(), "05:00")):
+            with self.subTest(day=day), self.assertRaises(ValueError) as ctx:
+                await self.service.schedule(
+                    self.session,
+                    self._ctx(),
+                    APPLICATION_ID,
+                    self._dto(day=day, start_time=start_time),
+                )
+            self.assertEqual(str(ctx.exception), "Choose a start time in the future.")
+        self.meeting_svc.schedule.assert_not_awaited()
+        self.interview_repo.create.assert_not_awaited()
+        self.assertEqual(self.application.sub_status, "scheduling")
+
+        await self.service.schedule(
+            self.session,
+            self._ctx(),
+            APPLICATION_ID,
+            self._dto(day=NOW.date(), start_time="05:01"),
+        )
+        self.meeting_svc.schedule.assert_awaited_once()
+
     async def test_nothing_is_written_when_google_fails(self):
         self.meeting_svc.schedule = AsyncMock(side_effect=RuntimeError("boom"))
         with self.assertRaises(RuntimeError):
@@ -573,9 +604,37 @@ class UpdateTest(_BaseTest):
         self.meeting_svc.update.assert_awaited_once()
         self.assignment_repo.upsert.assert_not_awaited()
 
-    async def test_patches_a_past_meeting_too(self):
-        # No past/future branch: the invariant "assignment and calendar never
-        # diverge" is worth more than avoiding an odd notification.
+    async def test_moving_a_meeting_to_a_past_time_is_rejected(self):
+        for start_at in (
+            self.existing.start_at,
+            datetime(2020, 1, 1, tzinfo=timezone.utc),
+        ):
+            self.existing.start_at = start_at
+            with self.subTest(start_at=start_at), self.assertRaises(ValueError) as ctx:
+                await self.service.update(
+                    self.session,
+                    self._ctx(),
+                    APPLICATION_ID,
+                    self._dto(day=date(2025, 8, 6)),
+                )
+            self.assertEqual(str(ctx.exception), "Choose a start time in the future.")
+        self.meeting_svc.update.assert_not_awaited()
+        self.interview_repo.update_schedule.assert_not_awaited()
+
+    async def test_a_past_meeting_can_change_its_length(self):
+        self.existing.start_at = datetime(2026, 7, 1, 21, 0, tzinfo=timezone.utc)
+        self.existing.end_at = datetime(2026, 7, 1, 21, 45, tzinfo=timezone.utc)
+        await self.service.update(
+            self.session,
+            self._ctx(),
+            APPLICATION_ID,
+            self._dto(day=date(2026, 7, 1), duration_minutes=60),
+        )
+        self.assertEqual(
+            self.existing.end_at, datetime(2026, 7, 1, 22, 0, tzinfo=timezone.utc)
+        )
+
+    async def test_a_past_meeting_can_move_to_a_future_time(self):
         self.existing.start_at = datetime(2020, 1, 1, tzinfo=timezone.utc)
         dto = self._dto(day=date(2026, 8, 6))
         await self.service.update(self.session, self._ctx(), APPLICATION_ID, dto)

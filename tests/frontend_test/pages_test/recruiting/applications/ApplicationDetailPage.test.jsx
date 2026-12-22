@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, onTestFinished } from "vitest";
 import {
   act,
   fireEvent,
@@ -5708,6 +5708,11 @@ describe("ApplicationDetailPage — interview meeting card & scheduling", () => 
   it("schedules a meeting with the round's assignee and refreshes the detail", async () => {
     // The assignee (10) differs from behavioral's stage default (11), so a
     // fallback to the default would send the wrong interviewer.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-08-01T12:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const user = userEvent.setup();
     authState.userId = OWNER_ID;
     api.getApplicationDetail
