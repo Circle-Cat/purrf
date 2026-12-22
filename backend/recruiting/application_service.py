@@ -277,6 +277,11 @@ class ApplicationService:
                     # Numbered, not keyed: the row's `rpf-9` id appears nowhere
                     # on the page the candidate is looking at.
                     raise ValueError(f"{section} entry {index}: {problem}")
+            if (
+                section == "experience"
+                and sum(bool(row.get("isCurrentlyWorking")) for row in rows or []) > 1
+            ):
+                raise ValueError("only one experience entry can be a current job")
 
         for question in form_visibility.visible_questions(
             job.form_schema, dto.answers, is_internal=is_internal

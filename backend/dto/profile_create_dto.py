@@ -89,3 +89,12 @@ class ProfileCreateDto(BaseRequestDto):
     user: UsersRequestDto | None = None
     work_history: list[WorkHistoryRequestDto] | None = None
     education: list[EducationRequestDto] | None = None
+
+    @field_validator("work_history")
+    @classmethod
+    def validate_one_current_job(
+        cls, v: list[WorkHistoryRequestDto] | None
+    ) -> list[WorkHistoryRequestDto] | None:
+        if sum(job.is_current_job for job in v or []) > 1:
+            raise ValueError("Only one job can be marked as current")
+        return v
