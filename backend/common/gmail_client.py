@@ -44,7 +44,6 @@ from email.message import Message
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import getaddresses, make_msgid, parseaddr
-from html import escape
 from http import HTTPStatus
 
 from google.auth.exceptions import RefreshError
@@ -67,7 +66,7 @@ from backend.common.exceptions import (
     HistoryExpiredError,
     RateLimitedError,
 )
-from backend.common.html_text import html_to_text
+from backend.common.html_text import html_to_text, text_to_html
 
 # OAuth2 token endpoint the refresh token is redeemed against.
 _TOKEN_URI = "https://oauth2.googleapis.com/token"
@@ -866,11 +865,14 @@ class GmailClient:
     def _extract_bodies(self, payload):
         """Return the message body as (html, plain); either may be None.
 
-        A named text file or an attached message is only used when the message
-        has no body of its own.
+        A named text file or an attached message is only read when the message
+        has no text of its own. A mail forwarded as an attachment often has a
+        blank body, which the plain version shows without parsing any HTML.
         """
         bodies = self._read_part(payload, include_attached=False)
-        if not any(bodies):
+        html_body, plain_body = bodies
+        own_text = html_body if plain_body is None else plain_body
+        if not (own_text or "").strip():
             bodies = self._read_part(payload, include_attached=True)
         return bodies
 
@@ -897,24 +899,19 @@ class GmailClient:
             for child in part.get("parts", []) or []
         ]
         bodies = [body for body in bodies if any(body)]
-        has_html = any(html for html, _ in bodies)
-        has_plain = any(plain for _, plain in bodies)
         if mime_type == "multipart/alternative":
             # The last version is the sender's preferred one.
             html_body = next((html for html, _ in reversed(bodies) if html), None)
             plain_body = next((plain for _, plain in bodies if plain), None)
             return html_body, plain_body
-        # Readers are shown one of the two, so each has to be complete.
-        html_body = "\n".join(
-            html or self._plain_to_html(plain) for html, plain in bodies
-        )
-        plain_body = "\n".join(plain or html_to_text(html) for html, plain in bodies)
-        return html_body if has_html else None, plain_body if has_plain else None
-
-    @staticmethod
-    def _plain_to_html(text):
-        """Show plain text inside an HTML body, keeping its line breaks."""
-        return f"<div>{'<br>'.join(escape(text).splitlines())}</div>"
+        # The page shows the HTML when there is any, so that one has to hold
+        # all the text. The plain one is not filled in from received HTML:
+        # html_to_text can take minutes on malformed input.
+        html_body = None
+        if any(html for html, _ in bodies):
+            html_body = "\n".join(html or text_to_html(plain) for html, plain in bodies)
+        plain_body = "\n".join(plain for _, plain in bodies if plain) or None
+        return html_body, plain_body
 
     @staticmethod
     def _decode(data):

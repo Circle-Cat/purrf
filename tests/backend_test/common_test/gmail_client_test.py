@@ -729,7 +729,7 @@ class TestGmailClient(TestCase):
             self._bodies(payload), ("<p>Before</p>\n<p>After</p>", "Before After")
         )
 
-    def test_plain_text_after_html_reaches_both_bodies(self):
+    def test_plain_text_after_html_reaches_the_html_body(self):
         payload = self._multipart(
             "mixed",
             self._multipart(
@@ -742,17 +742,24 @@ class TestGmailClient(TestCase):
         )
         self.assertEqual(
             self._bodies(payload),
-            ("<p>Hello</p>\n<div>a &lt; b<br>bye</div>", "Hello\na < b\nbye"),
+            (
+                '<p>Hello</p>\n<div style="white-space:pre-wrap">a &lt; b<br>bye</div>',
+                "Hello\na < b\nbye",
+            ),
         )
 
-    def test_html_after_plain_text_reaches_both_bodies(self):
+    def test_plain_text_before_html_reaches_the_html_body(self):
         payload = self._multipart(
             "mixed",
             self._text("Hello"),
             self._text("<p>Bye</p>", "text/html"),
         )
         self.assertEqual(
-            self._bodies(payload), ("<div>Hello</div>\n<p>Bye</p>", "Hello\nBye")
+            self._bodies(payload),
+            (
+                '<div style="white-space:pre-wrap">Hello</div>\n<p>Bye</p>',
+                "Hello",
+            ),
         )
 
     def test_alternatives_are_not_repeated(self):
@@ -783,6 +790,39 @@ class TestGmailClient(TestCase):
             {"mimeType": "message/rfc822", "parts": [self._text("original mail")]},
         )
         self.assertEqual(self._bodies(payload), (None, "original mail"))
+
+    def test_an_attached_message_is_shown_when_the_body_is_blank(self):
+        attached = {
+            "mimeType": "message/rfc822",
+            "parts": [
+                self._multipart(
+                    "alternative",
+                    self._text("original mail"),
+                    self._text("<p>original mail</p>", "text/html"),
+                )
+            ],
+        }
+        blank = self._multipart(
+            "alternative",
+            self._text("\r\n"),
+            self._text("<div><br></div>", "text/html"),
+        )
+        for body in (blank, self._text("\r\n")):
+            with self.subTest(body["mimeType"]):
+                html, plain = self._bodies(self._multipart("mixed", body, attached))
+                self.assertIn("<p>original mail</p>", html)
+                self.assertIn("original mail", plain)
+
+    def test_received_html_is_never_converted_to_plain_text(self):
+        payload = self._multipart(
+            "mixed",
+            self._text("<p>Hello</p>", "text/html"),
+            self._IMAGE,
+            self._text("bye"),
+        )
+        with patch("backend.common.gmail_client.html_to_text") as convert:
+            self._bodies(payload)
+        convert.assert_not_called()
 
     def _parsed_with_headers(self, mime_type, headers):
         self._stub_message({
