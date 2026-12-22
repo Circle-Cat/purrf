@@ -866,12 +866,13 @@ class TestMentorshipMeetingRepository(BaseRepositoryTestLib):
 
     # --- update_schedule ---
 
-    async def test_update_schedule_moves_only_the_two_time_columns(self):
+    async def test_update_schedule_moves_the_slot_and_frees_it_for_the_sweep(self):
         """A reschedule must not disturb the row's identity or its Meet data.
 
         `created_datetime` is Google's own event-creation time and the
         ordering tiebreaker; `meet_link` survives because the Meet space is
-        never re-opened by a Calendar patch.
+        never re-opened by a Calendar patch. The attendance markers belong to
+        the old slot, so they go.
         """
         pair = await self._seed_pair()
         original_created = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -883,6 +884,8 @@ class TestMentorshipMeetingRepository(BaseRepositoryTestLib):
             meet_link="https://meet.google.com/abc-defg-hij",
             created_datetime=original_created,
         )
+        meeting.last_sync_at = original_created
+        meeting.attendance_set_by_admin_at = original_created
         await self.insert_entities([meeting])
         repo = MentorshipMeetingRepository()
 
@@ -912,6 +915,8 @@ class TestMentorshipMeetingRepository(BaseRepositoryTestLib):
         self.assertEqual(moved.created_datetime, original_created)
         self.assertEqual(moved.meet_link, "https://meet.google.com/abc-defg-hij")
         self.assertFalse(moved.is_completed)
+        self.assertIsNone(moved.last_sync_at)
+        self.assertIsNone(moved.attendance_set_by_admin_at)
 
     # --- delete_meetings ---
 

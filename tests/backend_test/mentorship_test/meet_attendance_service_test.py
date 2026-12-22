@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import ANY, MagicMock, AsyncMock, patch
 
 from dateutil.parser import isoparse
+from sqlalchemy import inspect
+from sqlalchemy.orm import make_transient_to_detached
 
 from backend.common.mentorship_enums import MeetingSource
 from backend.entity.mentorship_meeting_entity import MentorshipMeetingEntity
@@ -1075,6 +1077,35 @@ class TestSyncAttendance(unittest.IsolatedAsyncioTestCase):
         self._assert_untouched(meeting)
         self.mock_meeting_repo.recalculate_completed_count.assert_not_awaited()
         self.mock_session.commit.assert_not_awaited()
+
+    async def test_a_result_is_written_whole_over_a_tag_set_mid_sweep(self):
+        """An admin's tag from before the start leaves no marker, so the sweep
+        writes. Its result has nobody absent, the same as the row it loaded;
+        that column must still be in the UPDATE, or the tag saved meanwhile
+        would stay on a meeting now marked completed."""
+        _, meeting = self._arrange_a_meeting_meet_says_completed()
+        for column in MentorshipMeetingEntity.__table__.columns.keys():
+            if column not in inspect(meeting).dict:
+                setattr(meeting, column, None)
+        # As loaded from the database: no pending changes.
+        make_transient_to_detached(meeting)
+
+        result = await self.service.sync_attendance(
+            session=self.mock_session, lookback_hours=2
+        )
+
+        self.assertEqual(result["meetings_completed"], 1)
+        self.assertIsNone(meeting.absent_user_id)
+        attrs = inspect(meeting).attrs
+        for column in (
+            "is_completed",
+            "absent_user_id",
+            "late_user_ids",
+            "has_unknown_absent",
+            "has_unknown_late",
+            "has_insufficient_duration",
+        ):
+            self.assertTrue(attrs[column].history.has_changes(), column)
 
     async def test_a_meeting_moved_mid_sweep_is_not_written(self):
         """Attendance worked out for the old slot must not land on a meeting
