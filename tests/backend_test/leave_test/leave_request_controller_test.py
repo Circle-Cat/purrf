@@ -300,7 +300,7 @@ class TestLeaveRequestRoutesOverHttp(unittest.TestCase):
         """The code is how a page tells this apart from somebody else having
         decided it first."""
         self.service.decide.side_effect = ConflictError(
-            "This leave started on 2026-08-13.", code=APPROVAL_CHECKS_FAILED
+            "This request is for 16.00 hours.", code=APPROVAL_CHECKS_FAILED
         )
 
         response = self._decide({"approve": True})

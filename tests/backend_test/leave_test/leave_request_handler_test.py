@@ -20,7 +20,7 @@ from backend.leave.leave_workdays import request_hours
 LEAVE_ID = 77
 EMPLOYEE = 12
 MANAGER = 40
-# Pinned, so the "already started" check does not depend on the day the test
+# Pinned, so the check on when it started does not depend on the day the test
 # runs; the leave below is three working days after it (the weekend is Sunday
 # and Monday).
 TODAY = datetime.date(2026, 10, 7)
@@ -152,14 +152,78 @@ class LeaveRequestHandlerTest(unittest.IsolatedAsyncioTestCase):
             await self.handler.problems_at_approval(self.session, _request()), []
         )
 
-    async def test_leave_that_has_started_cannot_be_approved(self):
+    async def test_leave_that_started_this_year_can_still_be_approved(self):
+        for start, end in [
+            (TODAY - datetime.timedelta(days=1), TODAY + datetime.timedelta(days=1)),
+            (datetime.date(2026, 1, 1), datetime.date(2026, 1, 2)),
+        ]:
+            for leave_type in LeaveRequestType:
+                with self.subTest(start=start, leave_type=leave_type):
+                    is_exchange = leave_type is LeaveRequestType.EXCHANGE
+                    self.holidays.list_by_year.return_value = [
+                        _holiday(start + datetime.timedelta(days=n), exchangeable=True)
+                        for n in range((end - start).days + 1)
+                        if is_exchange
+                    ] or [_holiday(OTHER_EXCHANGEABLE_DAY)]
+                    self.leave = _leave(
+                        leave_type=leave_type,
+                        start=start,
+                        end=end,
+                        hours=Decimal(8 * ((end - start).days + 1))
+                        if is_exchange
+                        else None,
+                    )
+                    self.assertEqual(
+                        await self.handler.problems_at_approval(
+                            self.session, _request()
+                        ),
+                        [],
+                    )
+
+    async def test_leave_that_started_last_year_cannot_be_approved(self):
+        # Even when it runs into this year.
         self.leave = _leave(
-            start=TODAY - datetime.timedelta(days=1),
-            end=TODAY + datetime.timedelta(days=1),
+            start=datetime.date(2025, 12, 31), end=TODAY + datetime.timedelta(days=1)
         )
         problems = await self.handler.problems_at_approval(self.session, _request())
         self.assertEqual(len(problems), 1)
-        self.assertIn("started", problems[0])
+        self.assertIn("the leave year 2025 is over", problems[0])
+        self.assertIn("a leave administrator can adjust the balance", problems[0])
+
+    async def test_sick_leave_from_last_year_is_not_sent_for_an_adjustment(self):
+        # Sick leave never touches the balance, so adjusting it would take
+        # paid hours away.
+        self.leave = _leave(
+            leave_type=LeaveRequestType.SICK,
+            start=datetime.date(2025, 12, 31),
+            end=TODAY,
+        )
+        problems = await self.handler.problems_at_approval(self.session, _request())
+        self.assertEqual(len(problems), 1)
+        self.assertIn("days that have need no adjustment", problems[0])
+        self.assertNotIn("administrator", problems[0])
+
+    async def test_leave_that_has_started_is_still_checked_against_the_calendar(self):
+        yesterday = TODAY - datetime.timedelta(days=1)
+        self.leave = _leave(start=yesterday, end=TODAY)
+        self.holidays.list_by_year.return_value = [_holiday(yesterday)]
+        problems = await self.handler.problems_at_approval(self.session, _request())
+        self.assertEqual(len(problems), 1)
+        self.assertIn("company holidays entered since", problems[0])
+        # Yesterday cannot be filed again, so that is not the advice.
+        self.assertNotIn("ask for it to be filed again", problems[0])
+        self.assertIn("a leave administrator can adjust the balance", problems[0])
+
+    async def test_a_started_exchange_that_lost_its_holiday_is_not_filed_again(self):
+        yesterday = TODAY - datetime.timedelta(days=1)
+        self.leave = _leave(
+            leave_type=LeaveRequestType.EXCHANGE, start=yesterday, end=yesterday
+        )
+        self.holidays.list_by_year.return_value = [_holiday(yesterday)]
+        problems = await self.handler.problems_at_approval(self.session, _request())
+        self.assertEqual(len(problems), 1)
+        self.assertIn("no longer exchangeable company holidays", problems[0])
+        self.assertNotIn("ask for it to be filed again", problems[0])
 
     async def test_leave_starting_today_can_still_be_approved(self):
         # Filing for today is allowed, so approving it must be too.
