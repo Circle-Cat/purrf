@@ -1714,6 +1714,36 @@ class TestMentorshipAdminService(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(reopened.attendance_set_by_admin_at)
         self.assertIsNone(tagged.attendance_set_by_admin_at)
 
+    async def test_apply_batch_correcting_an_early_result_is_final(self):
+        """A pair that met ahead of the scheduled start already has a result
+        from the sweep. Correcting it takes the row over; otherwise the next
+        run would find the same conference and undo the correction."""
+        now = datetime.now(timezone.utc)
+        meeting = _make_meeting(
+            meeting_id="early-1",
+            start_datetime=(now + timedelta(hours=1)).isoformat(),
+            end_datetime=(now + timedelta(hours=2)).isoformat(),
+            is_completed=True,
+        )
+        meeting.last_sync_at = now - timedelta(minutes=10)
+        self.mock_pairs_repo.get_pair_by_id.return_value = _make_pair()
+        self.mock_meeting_repo.get_meetings_by_pair.return_value = [meeting]
+        self.mock_meeting_repo.recalculate_completed_count.return_value = 0
+
+        await self.service.apply_v2_meeting_batch(
+            self.mock_session,
+            1,
+            V2MeetingBatchUpdateDto(
+                updates=[
+                    V2MeetingUpdateItemDto(meeting_id="early-1", is_completed=False)
+                ]
+            ),
+        )
+
+        self.assertFalse(meeting.is_completed)
+        self.assertIsNotNone(meeting.attendance_set_by_admin_at)
+        self.assertGreaterEqual(meeting.attendance_set_by_admin_at, now)
+
     async def test_apply_batch_updates_a_manual_row_on_a_mixed_pair(self):
         """A pair holding both kinds of row: the manual one is edited like the
         Google one, so saving a batch that ticks it no longer fails."""

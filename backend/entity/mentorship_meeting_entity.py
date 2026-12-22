@@ -100,9 +100,10 @@ class MentorshipMeetingEntity(Base):
     has_insufficient_duration: Mapped[bool | None] = mapped_column(Boolean)
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Set when an admin changes any attendance result above through the
-    # meeting log editor once the meeting has started. From then on the row's
-    # outcome is the admin's, and the attendance sweep no longer selects it.
-    # Such a change before the start leaves this NULL.
+    # meeting log editor once the meeting has started, or once the attendance
+    # sweep has recorded a result. From then on the row's outcome is the
+    # admin's, and the sweep no longer selects it. An earlier change leaves
+    # this NULL.
     attendance_set_by_admin_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True)
     )
