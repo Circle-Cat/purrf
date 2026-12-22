@@ -39,12 +39,7 @@ _MEETING_GONE_MESSAGE = (
     "schedule a new one."
 )
 
-
 _PAST_START_MESSAGE = "Choose a start time in the future."
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _meeting_title(candidate_first_name: str, stage: ApplicationStage) -> str:
@@ -217,7 +212,7 @@ class InterviewSchedulingService:
         start_utc, end_utc = wall_clock_to_utc(
             dto.date, dto.start_time, dto.duration_minutes, dto.timezone
         )
-        if start_utc <= _now():
+        if start_utc <= datetime.now(timezone.utc):
             raise ValueError(_PAST_START_MESSAGE)
         attendee_ids = [application.user_id, dto.assignee_id, current_user.user_id]
         try:
@@ -359,7 +354,7 @@ class InterviewSchedulingService:
         start_utc, end_utc = wall_clock_to_utc(
             dto.date, dto.start_time, dto.duration_minutes, dto.timezone
         )
-        if start_utc != from_start_at and start_utc <= _now():
+        if start_utc != from_start_at and start_utc <= datetime.now(timezone.utc):
             raise ValueError(_PAST_START_MESSAGE)
         attendee_ids = [application.user_id, dto.assignee_id, interview.scheduled_by]
         try:

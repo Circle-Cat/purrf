@@ -36,11 +36,8 @@ class _BaseTest(unittest.IsolatedAsyncioTestCase):
         self.record_event = recorder.start()
         self.addCleanup(recorder.stop)
         # Before every slot these tests book, so none of them expires.
-        clock = patch(
-            "backend.recruiting.interview_scheduling_service._now",
-            return_value=NOW,
-        )
-        clock.start()
+        clock = patch("backend.recruiting.interview_scheduling_service.datetime")
+        clock.start().now.return_value = NOW
         self.addCleanup(clock.stop)
 
         # autospec (not a bare MagicMock) so a caller/repo signature drift
