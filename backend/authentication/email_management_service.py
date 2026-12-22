@@ -11,6 +11,7 @@ address confirmed through this flow lands in ``user_emails`` as a usable contact
 and notification target; the raw IdP claim stays on ``user_identities`` only.
 """
 
+import asyncio
 import os
 import re
 import time
@@ -198,7 +199,7 @@ class EmailManagementService:
         ):
             raise ConflictError(_EMAIL_IN_USE_MESSAGE)
 
-        self._auth0.start_passwordless(normalized)
+        await asyncio.to_thread(self._auth0.start_passwordless, normalized)
 
         state = self._sign_state(
             _STATE_FLOW,
@@ -253,7 +254,9 @@ class EmailManagementService:
         ):
             raise ConflictError(_EMAIL_IN_USE_MESSAGE)
 
-        id_token_claims = self._auth0.exchange_otp(target_email, otp)
+        id_token_claims = await asyncio.to_thread(
+            self._auth0.exchange_otp, target_email, otp
+        )
         if not id_token_claims.get("email_verified"):
             self._logger.warning(
                 "[EmailManagementService] OTP exchange returned email_verified=false"
@@ -410,7 +413,7 @@ class EmailManagementService:
                 "Your account has no primary contact email to send a code to."
             )
 
-        self._auth0.start_passwordless(primary.email)
+        await asyncio.to_thread(self._auth0.start_passwordless, primary.email)
         state = self._sign_state(
             _SET_PRIMARY_STATE_FLOW,
             user_id=current_user_id,
@@ -528,7 +531,7 @@ class EmailManagementService:
                 "Your primary contact email changed while this was in "
                 "progress. Please start over."
             )
-        self._auth0.exchange_otp(primary.email, code)
+        await asyncio.to_thread(self._auth0.exchange_otp, primary.email, code)
 
     async def _absorb_internal_identity(
         self, session, user_id: int, email: str
@@ -688,7 +691,7 @@ class EmailManagementService:
                 "Your account has no primary contact email to send a code to."
             )
 
-        self._auth0.start_passwordless(primary.email)
+        await asyncio.to_thread(self._auth0.start_passwordless, primary.email)
         state = self._sign_state(
             _UNLINK_STATE_FLOW,
             user_id=current_user_id,
@@ -768,7 +771,7 @@ class EmailManagementService:
         # The Auth0 user backing this sign-in must not outlive the unlink.
         # Before the commit: if the delete fails the transaction rolls back and
         # the unlink is retryable (delete_user treats 404 as already gone).
-        self._auth0.delete_user(identity.subject_identifier)
+        await asyncio.to_thread(self._auth0.delete_user, identity.subject_identifier)
 
         await session.commit()
         return {"ok": True}
