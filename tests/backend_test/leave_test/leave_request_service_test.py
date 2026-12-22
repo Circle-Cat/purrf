@@ -1200,11 +1200,11 @@ class TestDecisions(LeaveRequestServiceTest):
             await self._decide()
 
     async def test_an_approval_that_no_longer_holds_leaves_it_waiting(self):
-        """The leave has started since it was filed: approving now would write
-        the ledger backwards. Refused as a conflict the page can tell apart
-        from somebody else having decided it."""
+        """The year the leave started in has ended: approving now would change
+        a balance already carried over. Refused as a conflict the page can tell
+        apart from somebody else having decided it."""
         request = self._pending()
-        self._set_today(datetime.date(2026, 8, 14))
+        self._set_today(datetime.date(2027, 1, 1))
 
         with self.assertRaises(ConflictError) as caught:
             await self._decide()
@@ -1213,6 +1213,18 @@ class TestDecisions(LeaveRequestServiceTest):
         self.assertEqual(request.status, LeaveRequestStatus.PENDING)
         self.assertEqual(self._ledger_rows(), [])
         self.session.commit.assert_not_awaited()
+
+    async def test_leave_approved_after_it_started_is_dated_on_its_own_days(self):
+        request = self._pending()
+        self._set_today(request.end_date + datetime.timedelta(days=1))
+
+        await self._decide()
+
+        self.assertEqual(request.status, LeaveRequestStatus.APPROVED)
+        rows = self._ledger_rows()
+        self.assertEqual(rows[0].effective_date, request.start_date)
+        self.assertEqual(rows[-1].effective_date, request.end_date)
+        self.assertEqual(sum(row.hours for row in rows), -request.hours)
 
     async def test_a_decision_is_committed_and_tells_the_employee(self):
         self._pending()
