@@ -291,6 +291,158 @@ describe("useAudienceSearch", () => {
     expect(searchAudience).toHaveBeenCalled();
   });
 
+  // Pages of a list that assigning everybody ticked makes shorter.
+  const serveShrinkingList = (count) => {
+    let people = Array.from({ length: count }, (_, i) => ({ userId: i + 1 }));
+    searchAudience.mockImplementation(async ({ limit, offset }) =>
+      page(people.slice(offset, offset + limit), people.length),
+    );
+    assignCourseBulk.mockImplementation(async ({ userIds }) => {
+      people = people.filter((person) => !userIds.includes(person.userId));
+      return {};
+    });
+  };
+
+  const searchedForLiveCourse = async (total) => {
+    const view = render();
+    act(() => view.result.current.setCourseId(String(LIVE_COURSE.courseId)));
+    act(() => view.result.current.submitSearch());
+    await waitFor(() => expect(view.result.current.total).toBe(total));
+    return view;
+  };
+
+  const openLastPageAndAssignIt = async (total, lastOffset) => {
+    const view = await searchedForLiveCourse(total);
+    const { result } = view;
+    for (let offset = 20; offset <= lastOffset; offset += 20) {
+      act(() => result.current.nextPage());
+      await waitFor(() =>
+        expect(result.current.rows[0].userId).toBe(offset + 1),
+      );
+    }
+    act(() => result.current.togglePage(true));
+    await act(async () => {
+      await result.current.assign();
+    });
+    return view;
+  };
+
+  it("goes back to the last page with people when assigning empties this one", async () => {
+    serveShrinkingList(45);
+
+    const { result } = await openLastPageAndAssignIt(45, 40);
+
+    await waitFor(() => expect(result.current.offset).toBe(20));
+    await waitFor(() => expect(result.current.rows).toHaveLength(20));
+    expect(result.current.rows[0].userId).toBe(21);
+    expect(result.current.total).toBe(40);
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("ends on an empty first page when everybody has been assigned", async () => {
+    serveShrinkingList(25);
+    const { result } = await openLastPageAndAssignIt(25, 20);
+    await waitFor(() => expect(result.current.total).toBe(20));
+
+    act(() => result.current.togglePage(true));
+    await act(async () => {
+      await result.current.assign();
+    });
+
+    await waitFor(() => expect(result.current.total).toBe(0));
+    expect(result.current.offset).toBe(0);
+    expect(result.current.rows).toEqual([]);
+  });
+
+  it("skips every emptied page, not only the last one", async () => {
+    serveShrinkingList(65);
+    listAudienceIds.mockResolvedValue({
+      data: { userIds: Array.from({ length: 40 }, (_, i) => i + 26) },
+    });
+    const { result } = await searchedForLiveCourse(65);
+    for (const first of [21, 41, 61]) {
+      act(() => result.current.nextPage());
+      await waitFor(() => expect(result.current.rows[0].userId).toBe(first));
+    }
+    await act(async () => {
+      await result.current.selectAllMatching();
+    });
+    await act(async () => {
+      await result.current.assign();
+    });
+
+    await waitFor(() => expect(result.current.total).toBe(25));
+    expect(result.current.offset).toBe(20);
+    expect(result.current.rows.map((row) => row.userId)).toEqual([
+      21, 22, 23, 24, 25,
+    ]);
+    const offsets = searchAudience.mock.calls.map(([params]) => params.offset);
+    expect(offsets.slice(-2)).toEqual([60, 20]);
+  });
+
+  it("shows the new search when an assignment lands while it is loading", async () => {
+    serveShrinkingList(25);
+    const { result } = await searchedForLiveCourse(25);
+    act(() => result.current.nextPage());
+    await waitFor(() => expect(result.current.rows).toHaveLength(5));
+
+    let finishAssigning;
+    assignCourseBulk.mockReturnValue(
+      new Promise((resolve) => {
+        finishAssigning = resolve;
+      }),
+    );
+    act(() => result.current.togglePage(true));
+    let assigning;
+    act(() => {
+      assigning = result.current.assign();
+    });
+
+    // The first course has 20 people left; the second one has its own 30.
+    // Its first read has not answered when the assignment does.
+    let reads = 0;
+    searchAudience.mockImplementation(({ courseId, offset }) => {
+      if (courseId !== "2") {
+        return Promise.resolve(page(offset === 0 ? [{ userId: 1 }] : [], 20));
+      }
+      reads += 1;
+      return reads === 1
+        ? new Promise(() => {})
+        : Promise.resolve(page([{ userId: 901 }], 30));
+    });
+    act(() => result.current.setCourseId("2"));
+    act(() => result.current.submitSearch());
+    await act(async () => {
+      finishAssigning({});
+      await assigning;
+    });
+
+    await waitFor(() => expect(result.current.rows).toEqual([{ userId: 901 }]));
+    expect(result.current.total).toBe(30);
+    expect(result.current.offset).toBe(0);
+    expect(result.current.resultsCourseId).toBe("2");
+  });
+
+  it("goes back to the first page when select-all assigned everybody", async () => {
+    serveShrinkingList(25);
+    listAudienceIds.mockResolvedValue({
+      data: { userIds: Array.from({ length: 25 }, (_, i) => i + 1) },
+    });
+    const { result } = await searchedForLiveCourse(25);
+    act(() => result.current.nextPage());
+    await waitFor(() => expect(result.current.rows).toHaveLength(5));
+    await act(async () => {
+      await result.current.selectAllMatching();
+    });
+    await act(async () => {
+      await result.current.assign();
+    });
+
+    await waitFor(() => expect(result.current.total).toBe(0));
+    expect(result.current.offset).toBe(0);
+    expect(result.current.rows).toEqual([]);
+  });
+
   it("keeps the selection when assigning fails", async () => {
     assignCourseBulk.mockRejectedValue(new Error("nothing published yet"));
     const { result } = await searchedForCourse(LIVE_COURSE);
