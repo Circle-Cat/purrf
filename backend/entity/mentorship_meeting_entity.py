@@ -101,9 +101,9 @@ class MentorshipMeetingEntity(Base):
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Set when an admin changes any attendance result above through the
     # meeting log editor once the meeting has started, or once the attendance
-    # sweep has recorded a result. From then on the row's outcome is the
+    # sweep has marked it completed. From then on the row's outcome is the
     # admin's, and the sweep no longer selects it. An earlier change leaves
-    # this NULL.
+    # this NULL, and so does moving the meeting to a new slot.
     attendance_set_by_admin_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True)
     )
