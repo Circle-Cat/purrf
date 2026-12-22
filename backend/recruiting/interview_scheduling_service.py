@@ -39,6 +39,8 @@ _MEETING_GONE_MESSAGE = (
     "schedule a new one."
 )
 
+_PAST_START_MESSAGE = "Choose a start time in the future."
+
 
 def _meeting_title(candidate_first_name: str, stage: ApplicationStage) -> str:
     """The Calendar event summary attendees see, e.g. "Ana/Circle Cat, Behavioral".
@@ -156,8 +158,8 @@ class InterviewSchedulingService:
                 stage isn't schedulable, its current round already has a
                 meeting booked, nobody is assigned to it or ``dto`` names
                 someone else, the assignee no longer holds
-                ``RECRUITING_INTERVIEW_EVALUATE``, or the candidate has no
-                contact email on file.
+                ``RECRUITING_INTERVIEW_EVALUATE``, the candidate has no
+                contact email on file, or the start time has passed.
         """
         application, _job = await self.application_access.load_owned_application(
             session, current_user, application_id, for_update=True
@@ -210,6 +212,8 @@ class InterviewSchedulingService:
         start_utc, end_utc = wall_clock_to_utc(
             dto.date, dto.start_time, dto.duration_minutes, dto.timezone
         )
+        if start_utc <= datetime.now(timezone.utc):
+            raise ValueError(_PAST_START_MESSAGE)
         attendee_ids = [application.user_id, dto.assignee_id, current_user.user_id]
         try:
             meeting = await self.meeting_scheduling_service.schedule(
@@ -293,9 +297,9 @@ class InterviewSchedulingService:
         The interviewer stays the assignee. To change who interviews, cancel
         the meeting, reassign, and book again.
 
-        No past/future branch: the invariant "the assignment and the
-        calendar never diverge" is worth more than avoiding an odd
-        notification for a meeting whose time has already passed.
+        A meeting that has already started can still be edited: it can move
+        to a future time, or keep its start and change its length. What is
+        refused is moving a meeting to a different start in the past.
 
         ``scheduled_by`` is never touched here (see
         ``ApplicationInterviewRepository.update_schedule``): the recruiter on
@@ -316,9 +320,9 @@ class InterviewSchedulingService:
             ValueError: If the application is missing/not owned, no meeting
                 is currently booked for its current stage+round, ``dto``
                 names someone other than the assignee, the assignee no
-                longer holds ``RECRUITING_INTERVIEW_EVALUATE``, or the
-                Calendar event no longer exists (recoverable: cancel here,
-                then re-schedule).
+                longer holds ``RECRUITING_INTERVIEW_EVALUATE``, the new
+                start time has passed, or the Calendar event no longer
+                exists (recoverable: cancel here, then re-schedule).
         """
         application, _job = await self.application_access.load_owned_application(
             session, current_user, application_id, for_update=True
@@ -350,6 +354,8 @@ class InterviewSchedulingService:
         start_utc, end_utc = wall_clock_to_utc(
             dto.date, dto.start_time, dto.duration_minutes, dto.timezone
         )
+        if start_utc != from_start_at and start_utc <= datetime.now(timezone.utc):
+            raise ValueError(_PAST_START_MESSAGE)
         attendee_ids = [application.user_id, dto.assignee_id, interview.scheduled_by]
         try:
             meeting = await self.meeting_scheduling_service.update(
