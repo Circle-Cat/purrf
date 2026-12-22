@@ -1178,7 +1178,8 @@ class MeetAttendanceService:
         """
         Builds a set of normalized name variants for fuzzy display-name matching.
 
-        Includes first name, last name, preferred name, and the full "first last" combination.
+        Includes first name, last name and preferred name, and the last name
+        after either the first or the preferred name.
 
         Args:
             user: User ORM object, or None.
@@ -1194,4 +1195,6 @@ class MeetAttendanceService:
             user.preferred_name,
             f"{user.first_name} {user.last_name}",
         }
+        if user.preferred_name:
+            names.add(f"{user.preferred_name.strip()} {user.last_name}")
         return {n.strip().lower() for n in names if n}
