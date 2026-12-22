@@ -44,6 +44,7 @@ from email.message import Message
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import getaddresses, make_msgid, parseaddr
+from html import escape
 from http import HTTPStatus
 
 from google.auth.exceptions import RefreshError
@@ -863,20 +864,57 @@ class GmailClient:
         return (failed or "").strip()
 
     def _extract_bodies(self, payload):
-        """Walk a message payload, returning (html, plain) — either may be None."""
-        html_body = None
-        plain_body = None
-        stack = [payload]
-        while stack:
-            part = stack.pop()
-            mime_type = part.get("mimeType", "")
-            data = part.get("body", {}).get("data")
-            if data and mime_type == "text/html" and html_body is None:
-                html_body = self._decode(data)
-            elif data and mime_type == "text/plain" and plain_body is None:
-                plain_body = self._decode(data)
-            stack.extend(part.get("parts", []) or [])
-        return html_body, plain_body
+        """Return the message body as (html, plain); either may be None.
+
+        A named text file or an attached message is only used when the message
+        has no body of its own.
+        """
+        bodies = self._read_part(payload, include_attached=False)
+        if not any(bodies):
+            bodies = self._read_part(payload, include_attached=True)
+        return bodies
+
+    def _read_part(self, part, include_attached):
+        """Read one part and everything under it as (html, plain).
+
+        The children of ``multipart/alternative`` are versions of the same
+        content, so one is picked. The children of any other part follow one
+        another: a mail with a picture in the middle has its text in two
+        parts, and both belong to the body.
+        """
+        mime_type = part.get("mimeType", "")
+        attached = part.get("filename") or mime_type == "message/rfc822"
+        if attached and not include_attached:
+            return None, None
+        data = part.get("body", {}).get("data")
+        if data and mime_type == "text/html":
+            return self._decode(data), None
+        if data and mime_type == "text/plain":
+            return None, self._decode(data)
+
+        bodies = [
+            self._read_part(child, include_attached)
+            for child in part.get("parts", []) or []
+        ]
+        bodies = [body for body in bodies if any(body)]
+        has_html = any(html for html, _ in bodies)
+        has_plain = any(plain for _, plain in bodies)
+        if mime_type == "multipart/alternative":
+            # The last version is the sender's preferred one.
+            html_body = next((html for html, _ in reversed(bodies) if html), None)
+            plain_body = next((plain for _, plain in bodies if plain), None)
+            return html_body, plain_body
+        # Readers are shown one of the two, so each has to be complete.
+        html_body = "\n".join(
+            html or self._plain_to_html(plain) for html, plain in bodies
+        )
+        plain_body = "\n".join(plain or html_to_text(html) for html, plain in bodies)
+        return html_body if has_html else None, plain_body if has_plain else None
+
+    @staticmethod
+    def _plain_to_html(text):
+        """Show plain text inside an HTML body, keeping its line breaks."""
+        return f"<div>{'<br>'.join(escape(text).splitlines())}</div>"
 
     @staticmethod
     def _decode(data):

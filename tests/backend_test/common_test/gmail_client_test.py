@@ -684,6 +684,106 @@ class TestGmailClient(TestCase):
         self.assertEqual(message["plain"], "a reply")
         self.assertIsNone(message["html"])
 
+    _IMAGE = {
+        "mimeType": "image/jpeg",
+        "filename": "photo.jpg",
+        "body": {"attachmentId": "att-1", "size": 10},
+    }
+
+    @staticmethod
+    def _text(content, mime_type="text/plain", **extra):
+        return {"mimeType": mime_type, "body": {"data": _b64(content)}, **extra}
+
+    @staticmethod
+    def _multipart(subtype, *parts):
+        return {"mimeType": f"multipart/{subtype}", "body": {}, "parts": list(parts)}
+
+    def _bodies(self, payload):
+        self._stub_message({"id": "g3", "threadId": "THREAD", "payload": payload})
+        message = self.client.get_message("g3")
+        return message["html"], message["plain"]
+
+    def test_plain_text_on_both_sides_of_an_image_is_kept(self):
+        payload = self._multipart(
+            "mixed",
+            self._text("Free on Thursday."),
+            self._IMAGE,
+            self._text("Sent from my phone"),
+        )
+        self.assertEqual(
+            self._bodies(payload), (None, "Free on Thursday.\nSent from my phone")
+        )
+
+    def test_html_on_both_sides_of_an_image_is_kept(self):
+        payload = self._multipart(
+            "alternative",
+            self._text("Before After"),
+            self._multipart(
+                "mixed",
+                self._text("<p>Before</p>", "text/html"),
+                self._IMAGE,
+                self._text("<p>After</p>", "text/html"),
+            ),
+        )
+        self.assertEqual(
+            self._bodies(payload), ("<p>Before</p>\n<p>After</p>", "Before After")
+        )
+
+    def test_plain_text_after_html_reaches_both_bodies(self):
+        payload = self._multipart(
+            "mixed",
+            self._multipart(
+                "alternative",
+                self._text("Hello"),
+                self._text("<p>Hello</p>", "text/html"),
+            ),
+            self._IMAGE,
+            self._text("a < b\nbye"),
+        )
+        self.assertEqual(
+            self._bodies(payload),
+            ("<p>Hello</p>\n<div>a &lt; b<br>bye</div>", "Hello\na < b\nbye"),
+        )
+
+    def test_html_after_plain_text_reaches_both_bodies(self):
+        payload = self._multipart(
+            "mixed",
+            self._text("Hello"),
+            self._text("<p>Bye</p>", "text/html"),
+        )
+        self.assertEqual(
+            self._bodies(payload), ("<div>Hello</div>\n<p>Bye</p>", "Hello\nBye")
+        )
+
+    def test_alternatives_are_not_repeated(self):
+        payload = self._multipart(
+            "related",
+            self._multipart(
+                "alternative",
+                self._text("Hello"),
+                self._text("<p>Hello</p>", "text/html"),
+            ),
+            self._IMAGE,
+        )
+        self.assertEqual(self._bodies(payload), ("<p>Hello</p>", "Hello"))
+
+    def test_attached_text_and_messages_stay_out_of_the_body(self):
+        payload = self._multipart(
+            "mixed",
+            self._text("See attached"),
+            self._text("file content", filename="notes.txt"),
+            self._text("<p>page</p>", "text/html", filename="page.html"),
+            {"mimeType": "message/rfc822", "parts": [self._text("original mail")]},
+        )
+        self.assertEqual(self._bodies(payload), (None, "See attached"))
+
+    def test_an_attached_message_is_shown_when_there_is_no_other_body(self):
+        payload = self._multipart(
+            "mixed",
+            {"mimeType": "message/rfc822", "parts": [self._text("original mail")]},
+        )
+        self.assertEqual(self._bodies(payload), (None, "original mail"))
+
     def _parsed_with_headers(self, mime_type, headers):
         self._stub_message({
             "id": "g9",
