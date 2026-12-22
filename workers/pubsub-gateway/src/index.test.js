@@ -302,6 +302,33 @@ describe("pubsub gateway", () => {
     expect(jwksCalls.length).toBe(1);
   });
 
+  it.each([
+    ["a JSON error", '{"error":{"code":500}}', 500],
+    ["an HTML error page", "<html></html>", 503],
+  ])(
+    "asks for the JWKS again after %s, and reuses the good answer",
+    async (_, body, status) => {
+      const fetchMock = stubFetch(new Response(null, { status: 200 }));
+      fetchMock.mockImplementationOnce(
+        async () => new Response(body, { status }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      const token = await makeToken();
+
+      const statuses = [];
+      for (let push = 0; push < 3; push += 1) {
+        const response = await worker.fetch(request(token), environment());
+        statuses.push(response.status);
+      }
+
+      expect(statuses).toEqual([403, 200, 200]);
+      const jwksCalls = fetchMock.mock.calls.filter(
+        ([input]) => input === "https://jwks.test/certs",
+      );
+      expect(jwksCalls.length).toBe(2);
+    },
+  );
+
   it("rejects a token whose signature does not match the JWKS", async () => {
     const token = await makeToken();
     const tampered = `${token.slice(0, -4)}AAAA`;

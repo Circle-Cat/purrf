@@ -45,10 +45,12 @@ function decodeSegment(segment) {
 
 /**
  * Fetches the signing keys, reusing the Cache API so a burst of pushes does
- * not become a burst of requests to Google.
+ * not become a burst of requests to Google. Only a successful answer is kept:
+ * a failed one would reject every caller until it expired.
  *
  * @param {string} jwksUrl Where the issuer publishes its public keys.
- * @returns {Promise<object[]>} The JWKS `keys` array.
+ * @returns {Promise<object[]>} The JWKS `keys` array, empty when the issuer
+ *   answered with an error.
  */
 async function loadKeys(jwksUrl) {
   const cache = caches.default;
@@ -57,6 +59,12 @@ async function loadKeys(jwksUrl) {
 
   if (!response) {
     response = await fetch(jwksUrl);
+    if (!response.ok) {
+      console.error(
+        `pubsub-gateway: fetching the signing keys answered ${response.status}`,
+      );
+      return [];
+    }
     const cacheable = new Response(response.clone().body, response);
     cacheable.headers.set("cache-control", `max-age=${JWKS_CACHE_TTL_SECONDS}`);
     await cache.put(cacheKey, cacheable.clone());
