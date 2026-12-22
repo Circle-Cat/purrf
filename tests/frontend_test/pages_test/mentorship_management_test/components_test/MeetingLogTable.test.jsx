@@ -89,6 +89,44 @@ describe("MeetingLogTable", () => {
       screen.getByRole("checkbox", { name: "Select meeting 1 for deletion" }),
     ).toBeInTheDocument();
   });
+
+  it("offers Completed only for a meeting that has started", async () => {
+    const user = userEvent.setup();
+    const inDays = (days) =>
+      new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+    render(
+      <Harness
+        meetings={[
+          meeting({
+            isCompleted: false,
+            startDatetime: inDays(3),
+            endDatetime: inDays(3.05),
+          }),
+          meeting({
+            meetingId: "gm-80-2",
+            isCompleted: false,
+            startDatetime: inDays(-3),
+            endDatetime: inDays(-2.95),
+          }),
+        ]}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    const selects = screen.getAllByRole("combobox", {
+      name: "Complete Status",
+    });
+
+    await user.click(selects[0]);
+    expect(
+      await screen.findByRole("option", { name: "Completed" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{Escape}");
+
+    await user.click(selects[1]);
+    expect(
+      await screen.findByRole("option", { name: "Completed" }),
+    ).not.toHaveAttribute("aria-disabled", "true");
+  });
 });
 
 describe("useMeetingLogEditor", () => {
