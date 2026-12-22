@@ -1160,6 +1160,56 @@ class TestUsersRepository(BaseRepositoryTestLib):
         """The copy greets without a name rather than failing the send."""
         self.assertIsNone(await self.repo.get_by_application_id(self.session, 999_999))
 
+    async def test_list_users_search_matches_a_whole_name(self):
+        token = uuid.uuid4().hex[:10]
+        target = self._make_user(
+            first_name=f"Fern{token}", last_name="Kiln", email=f"f-{token}@example.com"
+        )
+        await self.insert_entities([target])
+
+        rows, total = await self.repo.list_users(
+            self.session, search=f"fern{token}  KILN"
+        )
+
+        self.assertEqual(total, 1)
+        self.assertEqual(rows[0][0].user_id, target.user_id)
+
+    async def test_list_users_search_matches_the_preferred_name_with_the_last_name(
+        self,
+    ):
+        token = uuid.uuid4().hex[:10]
+        target = self._make_user(
+            first_name="Fernanda",
+            last_name=f"Kiln{token}",
+            preferred_name="Fen",
+            email=f"fen-{token}@example.com",
+        )
+        await self.insert_entities([target])
+
+        rows, total = await self.repo.list_users(
+            self.session, search=f"fen kiln{token}"
+        )
+
+        self.assertEqual(total, 1)
+        self.assertEqual(rows[0][0].user_id, target.user_id)
+
+    async def test_list_users_search_wildcards_match_only_themselves(self):
+        token = uuid.uuid4().hex[:10]
+        await self.insert_entities([
+            self._make_user(last_name=f"Kiln{token}", email=f"k-{token}@example.com")
+        ])
+
+        for term in (f"Kil_{token}", f"Ki%{token}"):
+            with self.subTest(term=term):
+                _, total = await self.repo.list_users(self.session, search=term)
+                self.assertEqual(total, 0)
+
+    async def test_a_user_id_too_large_for_the_column_matches_nobody(self):
+        rows, total = await self.repo.list_users(self.session, user_id=2**31)
+
+        self.assertEqual((rows, total), ([], 0))
+        self.assertIsNone(await self.repo.get_user_by_user_id(self.session, 2**31))
+
 
 if __name__ == "__main__":
     unittest.main()
