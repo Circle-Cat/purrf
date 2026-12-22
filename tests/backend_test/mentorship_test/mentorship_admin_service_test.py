@@ -1626,6 +1626,61 @@ class TestMentorshipAdminService(unittest.IsolatedAsyncioTestCase):
         self.mock_meeting_repo.delete_meetings.assert_not_awaited()
         self.mock_session.commit.assert_not_awaited()
 
+    async def test_apply_batch_refuses_to_complete_a_meeting_not_started(self):
+        """A completed upcoming meeting would be skipped when the pair ends,
+        leaving its invite live. Refused before the batch's delete reaches the
+        calendar, which could not be undone."""
+        later = datetime.now(timezone.utc) + timedelta(days=3)
+        times = {
+            "start_datetime": later.isoformat(),
+            "end_datetime": (later + timedelta(hours=1)).isoformat(),
+        }
+        upcoming = _make_meeting(meeting_id="up-1", **times)
+        deleted = _make_meeting(meeting_id="up-2", **times)
+        self.mock_pairs_repo.get_pair_by_id.return_value = _make_pair()
+        self.mock_meeting_repo.get_meetings_by_pair.return_value = [upcoming, deleted]
+
+        with self.assertRaisesRegex(ValueError, "has not started"):
+            await self.service.apply_v2_meeting_batch(
+                self.mock_session,
+                1,
+                V2MeetingBatchUpdateDto(
+                    updates=[
+                        V2MeetingUpdateItemDto(meeting_id="up-1", is_completed=True)
+                    ],
+                    deletes=["up-2"],
+                ),
+            )
+
+        self.assertFalse(upcoming.is_completed)
+        self.mock_meeting_service.cancel_calendar_events.assert_not_awaited()
+        self.mock_meeting_repo.delete_meetings.assert_not_awaited()
+        self.mock_session.commit.assert_not_awaited()
+
+    async def test_apply_batch_can_reopen_a_completed_meeting_not_started(self):
+        """A row already completed ahead of its start can be set back."""
+        later = datetime.now(timezone.utc) + timedelta(days=3)
+        meeting = _make_meeting(
+            meeting_id="up-1",
+            start_datetime=later.isoformat(),
+            end_datetime=(later + timedelta(hours=1)).isoformat(),
+            is_completed=True,
+        )
+        self.mock_pairs_repo.get_pair_by_id.return_value = _make_pair()
+        self.mock_meeting_repo.get_meetings_by_pair.return_value = [meeting]
+        self.mock_meeting_repo.recalculate_completed_count.return_value = 0
+
+        await self.service.apply_v2_meeting_batch(
+            self.mock_session,
+            1,
+            V2MeetingBatchUpdateDto(
+                updates=[V2MeetingUpdateItemDto(meeting_id="up-1", is_completed=False)]
+            ),
+        )
+
+        self.assertFalse(meeting.is_completed)
+        self.mock_session.commit.assert_awaited_once()
+
     async def test_apply_batch_updates_a_manual_row_on_a_mixed_pair(self):
         """A pair holding both kinds of row: the manual one is edited like the
         Google one, so saving a batch that ticks it no longer fails."""

@@ -38,7 +38,10 @@ from backend.dto.round_feedback_dto import (
     ParticipantFeedbackDto,
     RoundFeedbackDto,
 )
-from backend.dto.v2_meeting_batch_update_dto import V2MeetingBatchUpdateDto
+from backend.dto.v2_meeting_batch_update_dto import (
+    V2MeetingBatchUpdateDto,
+    V2MeetingUpdateItemDto,
+)
 from backend.admin.block_service import pending_block_summary
 from backend.common.exceptions import ConflictError, NotFoundError
 from backend.common.mentorship_enums import (
@@ -1175,6 +1178,38 @@ class MentorshipAdminService:
                 f"note cannot mark the same role both absent and late: {note}"
             )
 
+    def _validate_started_if_completing(
+        self,
+        meeting: MentorshipMeetingEntity,
+        item: V2MeetingUpdateItemDto,
+        now: datetime,
+    ) -> None:
+        """
+        Prevent a meeting that has not started from being marked completed.
+
+        Cancelling a pair's upcoming meetings skips completed ones, so such a
+        meeting would keep its calendar invite after the pair ends.
+
+        Args:
+            meeting (MentorshipMeetingEntity): The meeting row as stored,
+                before ``item`` is applied to it.
+            item (V2MeetingUpdateItemDto): The requested change.
+            now (datetime): The current time, timezone-aware.
+
+        Raises:
+            ValueError: If the change completes a meeting whose start time is
+                still ahead.
+        """
+        if (
+            item.is_completed
+            and not meeting.is_completed
+            and meeting.start_datetime is not None
+            and meeting.start_datetime > now
+        ):
+            raise ValueError(
+                "A meeting that has not started cannot be marked completed."
+            )
+
     def _validate_no_absent_if_completed(
         self, meeting: MentorshipMeetingEntity
     ) -> None:
@@ -1278,7 +1313,8 @@ class MentorshipAdminService:
         Raises:
             ValueError: updates and deletes are both empty; the same
                 meeting_id appears in both; a meeting_id doesn't exist among
-                this pair's rows; or the pair itself doesn't exist.
+                this pair's rows; the pair itself doesn't exist; or an update
+                completes a meeting that has not started.
             ConflictError: With code ``round_not_in_progress`` when the
                 pair's round is not in progress: a past round's log is
                 read-only, whatever its rows' source. MANUAL rows of a round
@@ -1323,10 +1359,13 @@ class MentorshipAdminService:
                 f"meeting_id(s) not found for this pair: {sorted(missing)}"
             )
 
+        now = datetime.now(timezone.utc)
+        for item in batch.updates:
+            self._validate_started_if_completing(by_id[item.meeting_id], item, now)
+
         if delete_ids:
             # An upcoming meeting still has a live invite; a started one is
             # history, and cancelling it would mail everyone a cancellation.
-            now = datetime.now(timezone.utc)
             upcoming_ids = sorted(
                 mid
                 for mid in delete_ids

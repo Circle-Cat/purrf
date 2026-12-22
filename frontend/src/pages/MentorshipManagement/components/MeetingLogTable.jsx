@@ -132,11 +132,14 @@ function MeetingNoteCell({
 
 /**
  * Dropdown selector for a meeting's completion state.
- * Disables "Completed" while an absent tag is selected in the meeting's note.
+ * Disables "Completed" while an absent tag is selected in the meeting's note,
+ * and for a meeting that has not started.
  *
- * @param {{isCompleted: boolean, note: string[], onChange: (isCompleted: boolean) => void}} props
+ * @param {{isCompleted: boolean, note: string[], startDatetime: string, onChange: (isCompleted: boolean) => void}} props
  */
-function CompleteStatusSelect({ isCompleted, note, onChange }) {
+function CompleteStatusSelect({ isCompleted, note, startDatetime, onChange }) {
+  const notStarted =
+    getMeetingStatus(false, startDatetime) === MeetingStatus.SCHEDULED;
   return (
     <Select
       value={isCompleted ? "completed" : "incomplete"}
@@ -146,7 +149,10 @@ function CompleteStatusSelect({ isCompleted, note, onChange }) {
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value="completed" disabled={hasAbsentTag(note)}>
+        <SelectItem
+          value="completed"
+          disabled={notStarted || hasAbsentTag(note)}
+        >
           Completed
         </SelectItem>
         <SelectItem value="incomplete">Incomplete</SelectItem>
@@ -344,6 +350,7 @@ const MeetingLogTable = ({ meetings, mentorName, menteeName, editor }) => {
                     <CompleteStatusSelect
                       isCompleted={effectiveFields.isCompleted}
                       note={effectiveFields.note}
+                      startDatetime={meeting.startDatetime}
                       onChange={(v) =>
                         editor.patchField(meeting.meetingId, { isCompleted: v })
                       }
