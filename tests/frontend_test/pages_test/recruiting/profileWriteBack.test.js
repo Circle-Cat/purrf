@@ -158,8 +158,6 @@ describe("buildWriteBackPayload only writes blocks the posting showed", () => {
       linkedinLink: null,
       communicationMethod: "email",
     },
-    education: [],
-    workHistory: [],
   };
   const PERSONAL = {
     firstName: "Cand",
@@ -188,7 +186,7 @@ describe("buildWriteBackPayload only writes blocks the posting showed", () => {
   };
 
   it("writes a block the posting showed", () => {
-    const payload = buildWriteBackPayload(STORED, rows, PERSONAL, {
+    const payload = buildWriteBackPayload(STORED.user, rows, PERSONAL, {
       education: true,
       workExperience: true,
     });
@@ -197,7 +195,7 @@ describe("buildWriteBackPayload only writes blocks the posting showed", () => {
   });
 
   it("leaves a hidden block alone even with rows to write", () => {
-    const payload = buildWriteBackPayload(STORED, rows, PERSONAL, {
+    const payload = buildWriteBackPayload(STORED.user, rows, PERSONAL, {
       education: false,
       workExperience: true,
     });
@@ -205,25 +203,37 @@ describe("buildWriteBackPayload only writes blocks the posting showed", () => {
     expect(payload.workHistory).toHaveLength(1);
   });
 
-  it("writes nothing at all when every block is hidden", () => {
+  it("writes only the personal fields when every block is hidden", () => {
     expect(
-      buildWriteBackPayload(STORED, rows, PERSONAL, {
-        education: false,
-        workExperience: false,
-      }),
-    ).toBeNull();
+      Object.keys(
+        buildWriteBackPayload(STORED.user, rows, PERSONAL, {
+          education: false,
+          workExperience: false,
+        }),
+      ),
+    ).toEqual(["user"]);
+  });
+
+  it("keeps what the form does not collect, and a link it never held", () => {
+    const stored = {
+      ...STORED.user,
+      preferredName: "Candy",
+      communicationMethod: "google_chat",
+      linkedinLink: "https://linkedin.com/in/cand",
+    };
+    expect(buildWriteBackPayload(stored, rows, PERSONAL).user).toEqual(stored);
   });
 
   it("clears a shown block the candidate emptied", () => {
     // Emptiness is not a reason to skip: on a block they were shown, it is a
     // deletion they asked for.
     const payload = buildWriteBackPayload(
-      { ...STORED, education: [{ id: 41, school: "Tsinghua" }] },
+      STORED.user,
       { education: [], workHistory: [] },
       PERSONAL,
       { education: true, workExperience: true },
     );
-    expect(payload).toEqual({ education: [] });
+    expect(payload).toMatchObject({ education: [], workHistory: [] });
   });
 });
 

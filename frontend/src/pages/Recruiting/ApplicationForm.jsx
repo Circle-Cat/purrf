@@ -269,7 +269,9 @@ const ApplicationForm = ({
       })
       .catch(() => {
         // Prefill is a convenience; a failure just leaves the form at its
-        // normal empty initial state.
+        // normal empty initial state. Saving that over the profile would
+        // delete what it holds, so that is no longer the default.
+        if (!cancelled) setSaveToProfile(false);
       })
       .then(() => draftLoad)
       .then((draft) => {
@@ -287,22 +289,17 @@ const ApplicationForm = ({
   }, []);
 
   /**
-   * Best-effort write-back of this form's personal fields and complete
-   * profile rows. Fetches the stored profile, merges the personal fields over
-   * the stored user, and overwrites each education/experience list with the
-   * form's reviewed rows (see `buildWriteBackPayload`), then PATCHes only the
-   * keys that actually changed. Skips the network entirely when the form has
-   * neither complete rows nor any personal input. Failures (fetch or patch)
-   * only toast a warning, never throw.
+   * Best-effort write-back: overwrites the profile with what the form holds,
+   * for every block the posting showed (see `buildWriteBackPayload`). Fetches
+   * the stored profile first for the user fields this form does not collect.
+   * Failures (fetch or patch) only toast a warning, never throw.
    */
   const writeBackProfile = async () => {
     try {
       const newRows = buildNewWriteBackRows(profileValue);
-      const res = await getMyProfile({
-        fields: [ProfileFields.WORK_HISTORY, ProfileFields.EDUCATION],
-      });
+      const res = await getMyProfile();
       const payload = buildWriteBackPayload(
-        res?.data?.profile,
+        res?.data?.profile?.user,
         newRows,
         profileValue.personal,
         {
@@ -310,7 +307,6 @@ const ApplicationForm = ({
           workExperience: collects("workExperience"),
         },
       );
-      if (!payload) return;
       await updateMyProfile(payload);
     } catch {
       toast.warning(

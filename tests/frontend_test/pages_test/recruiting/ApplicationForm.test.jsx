@@ -548,8 +548,7 @@ describe("ApplicationForm", () => {
     await waitFor(() => expect(button).not.toBeDisabled());
   });
 
-  // The rows come from the profile, so a difference can only be something the
-  // candidate did here. The save-to-profile box is ticked by default.
+  // The save-to-profile box is ticked by default.
   describe("saving changes back to the profile", () => {
     /** A profile holding one education row and one job, in backend shape. */
     const STORED = {
@@ -582,14 +581,81 @@ describe("ApplicationForm", () => {
 
     const submitForm = async (user) => clickSend(user);
 
-    it("writes nothing when the candidate changed nothing", async () => {
+    it("saves a job that only stopped being current", async () => {
       const user = userEvent.setup();
-      await render_();
+      const job = (id, company) => ({
+        id,
+        title: "Engineer",
+        companyOrOrganization: company,
+        isCurrentJob: true,
+        startDate: "2020-01-01",
+        endDate: null,
+      });
+      await render_({
+        ...STORED,
+        education: [],
+        workHistory: [job("w1", "Google"), job("w2", "Acme")],
+      });
+
+      await user.click(
+        screen.getByRole("button", { name: "Submit application" }),
+      );
+      expect(
+        screen.getAllByText("Only one job can be marked as current"),
+      ).toHaveLength(2);
+      expect(api.submitApplication).not.toHaveBeenCalled();
+
+      await user.click(screen.getAllByLabelText(/I am currently working/i)[1]);
+      const [endMonth, endYear] = screen.getAllByRole("combobox").slice(-2);
+      fireEvent.change(endMonth, { target: { value: "March" } });
+      fireEvent.change(endYear, { target: { value: "2024" } });
+      await submitForm(user);
+
+      await waitFor(() =>
+        expect(profileApi.updateMyProfile).toHaveBeenCalledTimes(1),
+      );
+      const { workHistory } = profileApi.updateMyProfile.mock.calls[0][0];
+      expect(
+        workHistory.map(({ id, isCurrentJob, endDate }) => ({
+          id,
+          isCurrentJob,
+          endDate,
+        })),
+      ).toEqual([
+        { id: "w1", isCurrentJob: true, endDate: null },
+        { id: "w2", isCurrentJob: false, endDate: "2024-03-01" },
+      ]);
+    });
+
+    it("clears a LinkedIn link the candidate removed", async () => {
+      const user = userEvent.setup();
+      await render_({
+        ...STORED,
+        user: { ...STORED.user, linkedinLink: "https://linkedin.com/in/cand" },
+      });
+      fireEvent.change(screen.getByLabelText(/^LinkedIn/), {
+        target: { value: "" },
+      });
 
       await submitForm(user);
 
-      await waitFor(() => expect(api.submitApplication).toHaveBeenCalled());
-      expect(profileApi.updateMyProfile).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(profileApi.updateMyProfile).toHaveBeenCalledTimes(1),
+      );
+      expect(
+        profileApi.updateMyProfile.mock.calls[0][0].user.linkedinLink,
+      ).toBeNull();
+    });
+
+    it("does not offer to save by default when the profile could not be read", async () => {
+      profileApi.getMyProfile.mockRejectedValue(new Error("boom"));
+      render(<ApplicationForm job={JOB} onSubmitted={vi.fn()} />);
+
+      expect(
+        await screen.findByRole("checkbox", {
+          name: "Also save these changes to my profile",
+        }),
+      ).not.toBeChecked();
     });
 
     it("replaces the edited block", async () => {
@@ -604,7 +670,7 @@ describe("ApplicationForm", () => {
       await waitFor(() =>
         expect(profileApi.updateMyProfile).toHaveBeenCalledTimes(1),
       );
-      expect(profileApi.updateMyProfile).toHaveBeenCalledWith({
+      expect(profileApi.updateMyProfile.mock.calls[0][0]).toMatchObject({
         education: [
           {
             // The profile's own row id, so this updates that row rather than
@@ -632,7 +698,7 @@ describe("ApplicationForm", () => {
       await waitFor(() =>
         expect(profileApi.updateMyProfile).toHaveBeenCalledTimes(1),
       );
-      expect(profileApi.updateMyProfile).toHaveBeenCalledWith({
+      expect(profileApi.updateMyProfile.mock.calls[0][0]).toMatchObject({
         education: [],
       });
     });
