@@ -26,8 +26,8 @@ export const useLeaveApprovals = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [decidingId, setDecidingId] = useState(null);
-  // The server's own wording: an approval refused because the leave has
-  // started or its hours have changed says so, and the manager acts on that.
+  // The server's own wording: an approval refused because the leave year is
+  // over or its hours have changed says so, and the manager acts on that.
   const [decideError, setDecideError] = useState(null);
 
   // `quietly` re-reads without the loading state, for the read that follows a
@@ -71,7 +71,7 @@ export const useLeaveApprovals = () => {
             "That decision didn't go through. Nothing was recorded — try again.",
         );
         // Re-read on failure too. A refusal usually means the request moved
-        // under us (withdrawn, already started), and a network error may have
+        // under us (withdrawn, hours changed), and a network error may have
         // reached the server; the stale row would keep offering the same click.
         await fetchQueue({ quietly: true });
       } finally {
