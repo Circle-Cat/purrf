@@ -1300,7 +1300,8 @@ class MentorshipAdminService:
         client's snapshot), recalculates completed_count, and returns the
         pair's latest meeting log. A row whose attendance result changes is
         stamped with ``attendance_set_by_admin_at`` so the Meet attendance
-        sweep stops re-deriving it.
+        sweep stops re-deriving it. Before the meeting starts the stamp is
+        cleared instead, so the sweep still evaluates it.
 
         Args:
             session (AsyncSession): Active database async session.
@@ -1391,7 +1392,13 @@ class MentorshipAdminService:
             if item.is_completed is not None or item.note is not None:
                 self._validate_no_absent_if_completed(meeting)
             if self._attendance_outcome(meeting) != before:
-                meeting.attendance_set_by_admin_at = edited_at
+                # An edit made before the start is no verdict on attendance:
+                # the sweep still has to judge the meeting once it is held.
+                not_started = (
+                    meeting.start_datetime is not None
+                    and meeting.start_datetime > edited_at
+                )
+                meeting.attendance_set_by_admin_at = None if not_started else edited_at
 
         # Assigned directly rather than left for the ORM to refresh -- same
         # rationale as MeetingService.upsert_meetings: the UPDATE issued here

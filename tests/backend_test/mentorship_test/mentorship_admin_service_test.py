@@ -1681,6 +1681,39 @@ class TestMentorshipAdminService(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(meeting.is_completed)
         self.mock_session.commit.assert_awaited_once()
 
+    async def test_apply_batch_before_the_start_leaves_attendance_to_the_sweep(self):
+        """The sweep skips a stamped row for good, so an edit made before the
+        meeting starts must not leave a stamp, nor keep an earlier one."""
+        later = datetime.now(timezone.utc) + timedelta(days=3)
+        times = {
+            "start_datetime": later.isoformat(),
+            "end_datetime": (later + timedelta(hours=1)).isoformat(),
+        }
+        reopened = _make_meeting(meeting_id="up-1", is_completed=True, **times)
+        reopened.attendance_set_by_admin_at = datetime.now(timezone.utc)
+        tagged = _make_meeting(meeting_id="up-2", **times)
+        self.mock_pairs_repo.get_pair_by_id.return_value = _make_pair()
+        self.mock_meeting_repo.get_meetings_by_pair.return_value = [reopened, tagged]
+        self.mock_meeting_repo.recalculate_completed_count.return_value = 0
+
+        await self.service.apply_v2_meeting_batch(
+            self.mock_session,
+            1,
+            V2MeetingBatchUpdateDto(
+                updates=[
+                    V2MeetingUpdateItemDto(meeting_id="up-1", is_completed=False),
+                    V2MeetingUpdateItemDto(
+                        meeting_id="up-2", note=[MeetingNoteTag.UNKNOWN_ABSENT]
+                    ),
+                ]
+            ),
+        )
+
+        self.assertFalse(reopened.is_completed)
+        self.assertTrue(tagged.has_unknown_absent)
+        self.assertIsNone(reopened.attendance_set_by_admin_at)
+        self.assertIsNone(tagged.attendance_set_by_admin_at)
+
     async def test_apply_batch_updates_a_manual_row_on_a_mixed_pair(self):
         """A pair holding both kinds of row: the manual one is edited like the
         Google one, so saving a batch that ticks it no longer fails."""
