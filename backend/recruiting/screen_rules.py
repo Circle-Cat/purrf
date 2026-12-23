@@ -69,8 +69,6 @@ def _answer_matches(condition: dict, answers: dict) -> bool:
         condition (dict): The rule's ``condition`` dict (camelCase keys,
             e.g. ``questionId``).
         answers (dict): The submission's question_id -> answer value map.
-        is_internal (bool): Whether the applicant signs in with an internal
-            account.
 
     Returns:
         bool: Whether the condition matches.
