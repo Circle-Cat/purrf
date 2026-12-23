@@ -333,7 +333,12 @@ const ApplicationForm = ({
     const found = validateApplication(
       job.formSchema?.questions ?? [],
       answers,
-      { profileConfig: job.profileConfig, profile: profileValue, resume },
+      {
+        profileConfig: job.profileConfig,
+        profile: profileValue,
+        resume,
+        isInternal: job.viewerIsInternal === true,
+      },
     );
     setErrors(found);
     const keys = Object.keys(found);
@@ -361,7 +366,12 @@ const ApplicationForm = ({
       const current = validateApplication(
         job.formSchema?.questions ?? [],
         answers,
-        { profileConfig: job.profileConfig, profile: profileValue, resume },
+        {
+          profileConfig: job.profileConfig,
+          profile: profileValue,
+          resume,
+          isInternal: job.viewerIsInternal === true,
+        },
       );
       const next = {};
       keys.forEach((key) => {
@@ -491,6 +501,7 @@ const ApplicationForm = ({
         onResumeStored={setResume}
         existingResume={existingResume}
         draftResumeOnFile={draftResumeOnFile}
+        isInternal={job.viewerIsInternal === true}
         afterProfile={
           <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3">
             <Checkbox

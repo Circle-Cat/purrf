@@ -17,10 +17,13 @@ import { pruneAnswers } from "@/pages/Recruiting/postings/questionVisibility";
  *
  * @param {Record<string, unknown>} answers
  * @param {object[]} questions
+ * @param {boolean} isInternal Whether the applicant held an internal account.
  * @returns {[string, unknown][]} Entries in `answers` insertion order.
  */
-const unmatchedEntries = (answers, questions) => {
-  const rendered = new Set(Object.keys(pruneAnswers(questions, answers)));
+const unmatchedEntries = (answers, questions, isInternal) => {
+  const rendered = new Set(
+    Object.keys(pruneAnswers(questions, answers, isInternal)),
+  );
   return Object.entries(answers).filter(([key]) => !rendered.has(key));
 };
 
@@ -45,7 +48,7 @@ const unmatchedEntries = (answers, questions) => {
  * renders: hiding a candidate's own recorded answers would break the same
  * guarantee the group exists to keep.
  *
- * @param {{submission: {answers?: object, formSchema?: {questions: object[]}}|undefined,
+ * @param {{submission: {answers?: object, applicantInternal?: boolean, formSchema?: {questions: object[]}}|undefined,
  *          liveQuestions?: object[],
  *          idPrefix?: string,
  *          viewerIsApplicant?: boolean}} props
@@ -60,7 +63,8 @@ const AnswersSection = ({
   const snapshotQuestions = submission?.formSchema?.questions;
   const questions = snapshotQuestions ?? liveQuestions;
   const fromLive = snapshotQuestions == null;
-  const unmatched = unmatchedEntries(answers, questions);
+  const isInternal = submission?.applicantInternal === true;
+  const unmatched = unmatchedEntries(answers, questions, isInternal);
 
   if (questions.length === 0 && unmatched.length === 0) return null;
 
@@ -78,6 +82,7 @@ const AnswersSection = ({
         questions={questions}
         answers={answers}
         idPrefix={idPrefix}
+        isInternal={isInternal}
       />
       {unmatched.length > 0 && (
         <div className="space-y-2 pt-2">

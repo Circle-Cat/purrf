@@ -176,6 +176,21 @@ describe("questions", () => {
 });
 
 describe("screen rules", () => {
+  it("accepts a bare internal account rule", () => {
+    const draft = valid({
+      screenRules: {
+        rules: [
+          {
+            id: "r1",
+            action: "auto_hire",
+            condition: { source: "internal_account" },
+          },
+        ],
+      },
+    });
+    expect(validatePosting(draft)).toEqual({});
+  });
+
   const answerRule = (condition) => ({
     id: "r1",
     action: "reject",
@@ -264,51 +279,6 @@ describe("screen rules", () => {
     expect(validatePosting(draft)[ruleKey("r1", "value")]).toBe(
       '"Nope" is not an option of "Need sponsorship?"',
     );
-  });
-
-  const domainRule = (condition) =>
-    answerRule({ operator: "email_domain_in", questionId: "q2", ...condition });
-  const textQuestion = (overrides = {}) => ({
-    id: "q2",
-    type: "short_text",
-    label: "Internal email",
-    ...overrides,
-  });
-
-  it("rejects an email domain answer rule with no domains", () => {
-    const draft = valid({
-      formSchema: { questions: [textQuestion()] },
-      screenRules: { rules: [domainRule({ value: [] })] },
-    });
-    expect(validatePosting(draft)[ruleKey("r1", "value")]).toBe(
-      "Enter at least one domain",
-    );
-  });
-
-  it("rejects an email domain answer rule whose question became a choice", () => {
-    const draft = valid({
-      formSchema: {
-        questions: [
-          textQuestion({ type: "single_choice", options: ["Yes", "No"] }),
-        ],
-      },
-      screenRules: { rules: [domainRule({ value: ["circlecat.org"] })] },
-    });
-    expect(validatePosting(draft)[ruleKey("r1", "questionId")]).toBe(
-      '"Internal email" is no longer a text question',
-    );
-  });
-
-  it("accepts an email domain answer rule on a text question", () => {
-    const draft = valid({
-      formSchema: {
-        questions: [textQuestion({ type: "long_text", maxLength: 100 })],
-      },
-      screenRules: {
-        rules: [domainRule({ value: ["circlecat.org", "u.circlecat.org"] })],
-      },
-    });
-    expect(validatePosting(draft)).toEqual({});
   });
 
   it("accepts a rule that names a real option", () => {
