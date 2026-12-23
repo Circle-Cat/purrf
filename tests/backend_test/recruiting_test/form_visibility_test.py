@@ -169,5 +169,63 @@ class PruneAnswersTest(unittest.TestCase):
         )
 
 
+class AudienceSchemaTest(unittest.TestCase):
+    SCHEMA = {
+        "nextSeq": 6,
+        "questions": [
+            {"id": "q1", "type": "short_text", "label": "Everyone"},
+            {
+                "id": "q2",
+                "type": "short_text",
+                "label": "Staff",
+                "audience": "internal",
+            },
+            {
+                "id": "q3",
+                "type": "single_choice",
+                "label": "Visitor",
+                "audience": "external",
+                "options": ["Yes", "No"],
+            },
+            {
+                "id": "q4",
+                "type": "short_text",
+                "label": "Visitor follow-up",
+                "showWhen": {"questionId": "q3", "equals": "Yes"},
+            },
+            {
+                "id": "q5",
+                "type": "short_text",
+                "label": "Unknown audience",
+                "audience": "staff",
+            },
+        ],
+    }
+
+    def _ids(self, schema):
+        return [q["id"] for q in schema["questions"]]
+
+    def test_external_viewer_loses_internal_only_questions(self):
+        schema = form_visibility.audience_schema(self.SCHEMA, is_internal=False)
+        self.assertEqual(self._ids(schema), ["q1", "q3", "q4", "q5"])
+
+    def test_internal_viewer_loses_external_questions_and_their_follow_ups(self):
+        schema = form_visibility.audience_schema(self.SCHEMA, is_internal=True)
+        self.assertEqual(self._ids(schema), ["q1", "q2", "q5"])
+
+    def test_other_schema_keys_survive_and_the_input_is_not_mutated(self):
+        schema = form_visibility.audience_schema(self.SCHEMA, is_internal=True)
+        self.assertEqual(schema["nextSeq"], 6)
+        self.assertEqual(len(self.SCHEMA["questions"]), 5)
+
+    def test_a_follow_up_whose_gate_is_answer_hidden_is_kept(self):
+        """Only audience decides here; showWhen still runs on the client."""
+        schema = form_visibility.audience_schema(self.SCHEMA, is_internal=False)
+        self.assertIn("q4", self._ids(schema))
+
+    def test_no_form_stays_no_form(self):
+        self.assertIsNone(form_visibility.audience_schema(None, is_internal=True))
+
+
 if __name__ == "__main__":
     unittest.main()

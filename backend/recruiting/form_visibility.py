@@ -117,6 +117,44 @@ def visible_questions(
     return [q for q in questions if visible(q)]
 
 
+def audience_schema(form_schema: dict | None, *, is_internal: bool) -> dict | None:
+    """The form schema as this viewer's account type may ever see it.
+
+    Drops each question whose ``audience`` excludes the viewer, and every
+    question gated (directly or through a chain) on one of them, since no
+    answer can ever show it. ``showWhen`` between the questions that remain
+    is left for the client to resolve. Other schema keys are kept as is.
+
+    Args:
+        form_schema (dict | None): The job's live form schema.
+        is_internal (bool): Whether the viewer is an internal account.
+
+    Returns:
+        dict | None: A new schema dict, or ``form_schema`` itself when empty.
+    """
+    if not form_schema:
+        return form_schema
+    questions = form_schema.get("questions") or []
+    by_id = {q.get("id"): q for q in questions}
+    reachable: dict = {}
+
+    def keep(question: dict) -> bool:
+        if not _audience_allows(question, is_internal):
+            return False
+        show_when = question.get("showWhen")
+        if not _is_evaluable(show_when):
+            return True
+        question_id = question.get("id")
+        if question_id in reachable:
+            return reachable[question_id]
+        reachable[question_id] = False
+        gate = by_id.get(show_when.get("questionId"))
+        reachable[question_id] = gate is not None and keep(gate)
+        return reachable[question_id]
+
+    return {**form_schema, "questions": [q for q in questions if keep(q)]}
+
+
 def prune_answers(
     form_schema: dict | None, answers: dict, *, is_internal: bool
 ) -> dict:

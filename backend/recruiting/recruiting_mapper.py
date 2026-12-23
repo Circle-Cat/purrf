@@ -5,6 +5,7 @@ from backend.entity.approval_request_entity import ApprovalRequestEntity
 from backend.entity.users_entity import UsersEntity
 from backend.common.name_utils import candidate_name, display_name_or_id
 from backend.common.recruiting_enums import PUBLICLY_VISIBLE_JOB_STATUSES
+from backend.recruiting import form_visibility
 from backend.dto.board_dto import BoardApplicantHitDto, BoardCardDto
 from backend.dto.interview_dto import InterviewDto
 from backend.dto.job_dto import JobDto, PublicJobDto, PublicJobSummaryDto
@@ -139,7 +140,8 @@ class RecruitingMapper:
         Only exposes the fields an applicant's form needs: maps the *live*
         (published) ``form_schema``/``profile_config`` — never the
         ``pending_*`` variants — and omits ``screen_rules``,
-        ``pipeline_config``, and ``last_reject_comment`` entirely.
+        ``pipeline_config``, and ``last_reject_comment`` entirely. Questions
+        whose ``audience`` excludes the viewer are left out of the schema.
 
         Takes any posting, not only a live one: a candidate who already
         applied may read the posting back after it closes (see
@@ -160,7 +162,9 @@ class RecruitingMapper:
             description=job.description,
             kind=job.kind,
             mentorship_role=job.mentorship_role,
-            form_schema=job.form_schema,
+            form_schema=form_visibility.audience_schema(
+                job.form_schema, is_internal=viewer_is_internal
+            ),
             profile_config=job.profile_config,
             accepting_applications=job.status in PUBLICLY_VISIBLE_JOB_STATUSES,
             viewer_is_internal=viewer_is_internal,
