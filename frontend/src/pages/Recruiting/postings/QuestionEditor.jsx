@@ -2,6 +2,13 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import OptionsEditor from "@/pages/Recruiting/postings/OptionsEditor";
 import { revealedBy as revealedByOption } from "@/pages/Recruiting/postings/questionTypes";
@@ -10,6 +17,11 @@ import { errorBorder } from "@/components/common/fieldErrors";
 import { questionKey } from "@/pages/Recruiting/postings/postingValidation";
 
 const CHOICE_TYPES = new Set(["single_choice", "multi_choice"]);
+const AUDIENCES = [
+  { value: "everyone", label: "Everyone" },
+  { value: "internal", label: "Internal only" },
+  { value: "external", label: "External only" },
+];
 
 /**
  * Editor for a single submission-form question: label, required flag,
@@ -159,6 +171,27 @@ const QuestionEditor = ({
           value={question.description ?? ""}
           onChange={(e) => patch({ description: e.target.value || undefined })}
         />
+      </div>
+
+      <div className="flex items-center gap-2">
+        <Label>Shown to</Label>
+        <Select
+          value={question.audience ?? "everyone"}
+          onValueChange={(v) =>
+            patch({ audience: v === "everyone" ? undefined : v })
+          }
+        >
+          <SelectTrigger aria-label="Shown to" className="w-48">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {AUDIENCES.map((a) => (
+              <SelectItem key={a.value} value={a.value}>
+                {a.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       <div className="flex items-center gap-2">

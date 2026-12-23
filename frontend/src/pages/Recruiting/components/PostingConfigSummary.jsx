@@ -35,6 +35,9 @@ const describeCondition = (condition, questions) => {
     const label = question?.label || condition.questionId;
     return `answer to "${label}" is "${condition.value}"`;
   }
+  if (condition?.source === "internal_account") {
+    return "applicant is an internal account";
+  }
   return "an unrecognized condition";
 };
 

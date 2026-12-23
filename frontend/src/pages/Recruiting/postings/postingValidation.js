@@ -162,6 +162,8 @@ export const validatePosting = (draft) => {
       return;
     }
 
+    if (condition.source === "internal_account") return;
+
     // "answer condition requires question_id"
     if (isBlank(condition.questionId)) {
       errors[ruleKey(rule.id, "questionId")] = "Pick a question";

@@ -85,6 +85,30 @@ describe("PostingConfigSummary", () => {
     ).toBeInTheDocument();
   });
 
+  it("describes an internal account rule", () => {
+    render(
+      <PostingConfigSummary
+        job={{
+          pipelineConfig: null,
+          screenRules: {
+            rules: [
+              {
+                id: "r1",
+                condition: { source: "internal_account" },
+                action: "auto_hire",
+              },
+            ],
+          },
+          profileConfig: {},
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByText("Auto-hire if applicant is an internal account"),
+    ).toBeInTheDocument();
+  });
+
   it("describes an email-domain screen rule in plain language", () => {
     render(
       <PostingConfigSummary

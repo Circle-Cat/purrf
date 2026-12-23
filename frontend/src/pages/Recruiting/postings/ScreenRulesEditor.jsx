@@ -91,6 +91,9 @@ const ScreenRulesEditor = ({
 
   const emailRules = rules.filter((r) => r.condition.source === "email_domain");
   const answerRules = rules.filter((r) => r.condition.source === "answer");
+  const internalRules = rules.filter(
+    (r) => r.condition.source === "internal_account",
+  );
   const singleChoice = questions.filter((q) => q.type === "single_choice");
 
   const emit = (nextRules) => onChange({ ...value, rules: nextRules });
@@ -123,6 +126,15 @@ const ScreenRulesEditor = ({
     ]);
   const patchAnswer = (rule, fields) =>
     emit(rules.map((r) => (r === rule ? { ...r, ...fields } : r)));
+  const addInternalRule = () =>
+    emit([
+      ...rules,
+      {
+        id: nextRuleId(rules),
+        condition: { source: "internal_account" },
+        action: "auto_hire",
+      },
+    ]);
   const removeRule = (rule) => emit(rules.filter((r) => r !== rule));
 
   return (
@@ -302,6 +314,41 @@ const ScreenRulesEditor = ({
           onClick={addAnswerRule}
         >
           Add answer rule
+        </Button>
+      </div>
+
+      <div className="space-y-2">
+        {internalRules.map((rule) => (
+          <div
+            key={rule.id}
+            className="flex flex-wrap items-center gap-3 rounded-md border border-slate-200 p-3"
+          >
+            <span className="text-sm">Applicant is an internal account</span>
+            <ActionSelect
+              label="Internal account rule action"
+              value={rule.action}
+              onChange={(action) =>
+                emit(rules.map((r) => (r === rule ? { ...r, action } : r)))
+              }
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label="Remove internal account rule"
+              onClick={() => removeRule(rule)}
+            >
+              Remove
+            </Button>
+          </div>
+        ))}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={addInternalRule}
+        >
+          Add internal account rule
         </Button>
       </div>
     </div>

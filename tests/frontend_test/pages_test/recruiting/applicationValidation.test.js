@@ -81,6 +81,24 @@ describe("required", () => {
   });
 });
 
+describe("audience", () => {
+  const questions = [
+    q({ id: "q1", type: "short_text", required: true, audience: "external" }),
+  ];
+
+  it("does not require an external-only question from an internal applicant", () => {
+    expect(validateApplication(questions, {}, { isInternal: true })).toEqual(
+      {},
+    );
+  });
+
+  it("requires it from an external applicant", () => {
+    expect(Object.keys(validateApplication(questions, {}))).toEqual([
+      answerKey("q1"),
+    ]);
+  });
+});
+
 describe("choice questions", () => {
   const single = q({
     type: "single_choice",
