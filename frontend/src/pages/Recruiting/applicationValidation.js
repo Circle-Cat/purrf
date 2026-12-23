@@ -146,9 +146,10 @@ const collectProfileErrors = (given, errors) => {
  *
  * @param {object[]} questions The posting's form schema questions.
  * @param {Record<string, unknown>} answers Everything the form is holding.
- * @param {{profileConfig?: object, profile?: object}} [profile] Section
- *   requirements plus what the candidate has entered, when the caller wants
- *   the profile blocks checked too.
+ * @param {{profileConfig?: object, profile?: object, isInternal?: boolean}} [profile]
+ *   Section requirements plus what the candidate has entered, when the caller
+ *   wants the profile blocks checked too, and whether the candidate is an
+ *   internal account (default false).
  * @returns {Record<string, string>} Message per field key; empty when valid.
  */
 export const validateApplication = (questions, answers, profile = {}) => {
@@ -157,7 +158,11 @@ export const validateApplication = (questions, answers, profile = {}) => {
 
   collectProfileErrors(profile, errors);
 
-  visibleQuestions(questions ?? [], recorded).forEach((question) => {
+  visibleQuestions(
+    questions ?? [],
+    recorded,
+    profile.isInternal === true,
+  ).forEach((question) => {
     const value = recorded[question.id];
     const key = answerKey(question.id);
     const options = question.options ?? [];

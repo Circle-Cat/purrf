@@ -176,6 +176,21 @@ describe("questions", () => {
 });
 
 describe("screen rules", () => {
+  it("accepts a bare internal account rule", () => {
+    const draft = valid({
+      screenRules: {
+        rules: [
+          {
+            id: "r1",
+            action: "auto_hire",
+            condition: { source: "internal_account" },
+          },
+        ],
+      },
+    });
+    expect(validatePosting(draft)).toEqual({});
+  });
+
   const answerRule = (condition) => ({
     id: "r1",
     action: "reject",

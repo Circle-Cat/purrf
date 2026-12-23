@@ -704,6 +704,7 @@ const PostingDetailPage = () => {
               <div className="space-y-2">
                 <h3 className="text-sm font-medium text-slate-700">Current</h3>
                 <PostingApplicantView
+                  audiencePreview
                   title={job.title}
                   description={job.description}
                   questions={job.formSchema?.questions ?? []}
@@ -713,6 +714,7 @@ const PostingDetailPage = () => {
               <div className="space-y-2">
                 <h3 className="text-sm font-medium text-slate-700">Proposed</h3>
                 <PostingApplicantView
+                  audiencePreview
                   title={proposedJob.title}
                   description={proposedJob.description}
                   questions={proposedJob.formSchema?.questions ?? []}
@@ -722,6 +724,7 @@ const PostingDetailPage = () => {
             </div>
           ) : (
             <PostingApplicantView
+              audiencePreview
               description={job.description}
               questions={job.formSchema?.questions ?? []}
               profileConfig={job.profileConfig}

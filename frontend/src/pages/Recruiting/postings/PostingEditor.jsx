@@ -283,6 +283,7 @@ const PostingEditor = () => {
               <p className="text-sm text-slate-400">Nothing to preview yet.</p>
             ) : (
               <PostingApplicantView
+                audiencePreview
                 title={draft.title}
                 kind={draft.kind}
                 description={draft.description}
