@@ -247,4 +247,53 @@ describe("AnswersSection", () => {
       container.querySelector('input[name="other-201-q5"]'),
     ).toBeInTheDocument();
   });
+
+  it("uses the snapshot applicantInternal, not the live user", () => {
+    render(
+      <AnswersSection
+        submission={{
+          applicantInternal: true,
+          answers: { q9: "Staff badge 4471" },
+          formSchema: {
+            questions: [
+              {
+                id: "q9",
+                type: "short_text",
+                label: "Internal badge",
+                audience: "internal",
+              },
+            ],
+          },
+        }}
+      />,
+    );
+    expect(screen.getByText("Internal badge")).toBeInTheDocument();
+    expect(screen.getByText("Staff badge 4471")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Other recorded answers"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("treats a snapshot without applicantInternal as external", () => {
+    render(
+      <AnswersSection
+        submission={{
+          answers: { q9: "Legacy badge 9902" },
+          formSchema: {
+            questions: [
+              {
+                id: "q9",
+                type: "short_text",
+                label: "Internal badge",
+                audience: "internal",
+              },
+            ],
+          },
+        }}
+      />,
+    );
+    expect(screen.queryByText("Internal badge")).not.toBeInTheDocument();
+    expect(screen.getByText("Other recorded answers")).toBeInTheDocument();
+    expect(screen.getByText("Legacy badge 9902")).toBeInTheDocument();
+  });
 });
