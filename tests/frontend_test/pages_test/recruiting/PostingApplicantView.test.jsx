@@ -183,9 +183,15 @@ describe("PostingApplicantView", () => {
       expect(
         screen.getByRole("radiogroup", { name: "Preview as" }),
       ).toBeInTheDocument();
-      expect(screen.getByRole("radio", { name: "External" })).toBeChecked();
+      expect(screen.getByRole("radio", { name: "All" })).toBeChecked();
+      expect(screen.getByText("Portfolio link")).toBeInTheDocument();
+      expect(screen.getByText("Staff badge number")).toBeInTheDocument();
+      expect(screen.getByText("Internal accounts")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("radio", { name: "External" }));
       expect(screen.getByText("Portfolio link")).toBeInTheDocument();
       expect(screen.queryByText("Staff badge number")).not.toBeInTheDocument();
+      expect(screen.queryByText("External accounts")).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("radio", { name: "Internal" }));
       expect(screen.getByText("Staff badge number")).toBeInTheDocument();

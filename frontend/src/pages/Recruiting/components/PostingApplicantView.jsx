@@ -33,7 +33,9 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
  * profile blocks and the posting's questions; omitted, nothing is.
  * `isInternal` selects which audience-restricted questions are shown.
  * `audiencePreview` is for posting owners: it renders a "Preview as" toggle
- * that owns the audience and ignores `isInternal`.
+ * (All, the default, marks each restricted question; External and Internal
+ * show what that applicant sees) that owns the audience and ignores
+ * `isInternal`.
  */
 const PostingApplicantView = ({
   title,
@@ -55,8 +57,11 @@ const PostingApplicantView = ({
   isInternal = false,
   audiencePreview = false,
 }) => {
-  const [previewInternal, setPreviewInternal] = useState(false);
-  const showInternal = audiencePreview ? previewInternal : isInternal;
+  const [previewAudience, setPreviewAudience] = useState("all");
+  const showInternal = audiencePreview
+    ? previewAudience === "internal"
+    : isInternal;
+  const showAllAudiences = audiencePreview && previewAudience === "all";
   const [internalAnswers, setInternalAnswers] = useState({});
   const previewLabelId = useId();
   const answers = controlledAnswers ?? internalAnswers;
@@ -87,9 +92,13 @@ const PostingApplicantView = ({
           <RadioGroup
             className="flex gap-4"
             aria-labelledby={previewLabelId}
-            value={previewInternal ? "internal" : "external"}
-            onValueChange={(v) => setPreviewInternal(v === "internal")}
+            value={previewAudience}
+            onValueChange={setPreviewAudience}
           >
+            <Label className="flex items-center gap-1 text-sm">
+              <RadioGroupItem value="all" aria-label="All" />
+              All
+            </Label>
             <Label className="flex items-center gap-1 text-sm">
               <RadioGroupItem value="external" aria-label="External" />
               External
@@ -119,6 +128,7 @@ const PostingApplicantView = ({
         onAnswerChange={handleAnswerChange}
         errors={errors}
         isInternal={showInternal}
+        showAllAudiences={showAllAudiences}
       />
     </div>
   );

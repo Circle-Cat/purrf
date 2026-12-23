@@ -3,6 +3,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { RecordedValue } from "@/pages/Recruiting/components/RecordedValue";
 import { visibleQuestions } from "@/pages/Recruiting/postings/questionVisibility";
+import { Badge } from "@/components/ui/badge";
 import FieldError from "@/components/common/FieldError";
 import { errorBorder } from "@/components/common/fieldErrors";
 import { answerKey } from "@/pages/Recruiting/applicationValidation";
@@ -252,6 +253,11 @@ const QuestionControl = ({
   );
 };
 
+const AUDIENCE_BADGE = {
+  internal: "Internal accounts",
+  external: "External accounts",
+};
+
 /**
  * Shared renderer for a posting's submission form. Renders the five question
  * types and applies showWhen visibility, resolved transitively through
@@ -266,7 +272,12 @@ const QuestionControl = ({
  * @param {{questions: object[],
  *          answers: Record<string, unknown>,
  *          onAnswerChange?: (id: string, value: string|string[]) => void,
- *          readOnly?: boolean, idPrefix?: string}} props
+ *          readOnly?: boolean, idPrefix?: string,
+ *          isInternal?: boolean, showAllAudiences?: boolean}} props
+ *
+ * `showAllAudiences` is for a posting owner's preview: every question is
+ * shown whatever its `audience` (showWhen still applies), and a restricted
+ * question is marked with who it is for.
  */
 const FormRenderer = ({
   questions = [],
@@ -276,40 +287,54 @@ const FormRenderer = ({
   idPrefix = "",
   errors = {},
   isInternal = false,
-}) => (
-  <div className="space-y-4">
-    {visibleQuestions(questions, answers, isInternal).map((q) => (
-      <div key={q.id} className="space-y-1">
-        {readOnly ? (
-          // A <Label> here would label no control (read-only text answers
-          // are not inputs), and the required marker is a form-filling
-          // affordance a reviewer takes no action on.
-          <p className="text-sm font-medium">{q.label}</p>
-        ) : (
-          <Label
-            {...(["short_text", "long_text", "exact_text"].includes(q.type)
-              ? { htmlFor: `${idPrefix}${q.id}` }
-              : {})}
-          >
-            {q.label}
-            {q.required && <span className="ml-1 text-red-500">*</span>}
-          </Label>
-        )}
-        {q.description && (
-          <p className="text-sm text-slate-500">{q.description}</p>
-        )}
-        <QuestionControl
-          question={q}
-          value={answers[q.id]}
-          onAnswerChange={onAnswerChange}
-          readOnly={readOnly}
-          idPrefix={idPrefix}
-          errors={errors}
-        />
-        <FieldError errors={errors} errorKey={answerKey(q.id)} />
-      </div>
-    ))}
-  </div>
-);
+  showAllAudiences = false,
+}) => {
+  const shown = showAllAudiences
+    ? visibleQuestions(
+        questions.map((q) => ({ ...q, audience: undefined })),
+        answers,
+      ).map((q) => questions.find((original) => original.id === q.id))
+    : visibleQuestions(questions, answers, isInternal);
+  return (
+    <div className="space-y-4">
+      {shown.map((q) => (
+        <div key={q.id} className="space-y-1">
+          {readOnly ? (
+            // A <Label> here would label no control (read-only text answers
+            // are not inputs), and the required marker is a form-filling
+            // affordance a reviewer takes no action on.
+            <p className="text-sm font-medium">{q.label}</p>
+          ) : (
+            <Label
+              {...(["short_text", "long_text", "exact_text"].includes(q.type)
+                ? { htmlFor: `${idPrefix}${q.id}` }
+                : {})}
+            >
+              {q.label}
+              {q.required && <span className="ml-1 text-red-500">*</span>}
+              {showAllAudiences && AUDIENCE_BADGE[q.audience] && (
+                <Badge variant="outline" className="ml-2">
+                  {AUDIENCE_BADGE[q.audience]}
+                </Badge>
+              )}
+            </Label>
+          )}
+          {q.description && (
+            <p className="text-sm text-slate-500">{q.description}</p>
+          )}
+          <QuestionControl
+            question={q}
+            value={answers[q.id]}
+            onAnswerChange={onAnswerChange}
+            readOnly={readOnly}
+            idPrefix={idPrefix}
+            errors={errors}
+          />
+          <FieldError errors={errors} errorKey={answerKey(q.id)} />
+        </div>
+      ))}
+    </div>
+  );
+};
 
 export default FormRenderer;
