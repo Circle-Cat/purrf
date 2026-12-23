@@ -274,7 +274,9 @@ class ApplicationService:
                     # on the page the candidate is looking at.
                     raise ValueError(f"{section} entry {index}: {problem}")
 
-        for question in form_visibility.visible_questions(job.form_schema, dto.answers):
+        for question in form_visibility.visible_questions(
+            job.form_schema, dto.answers, is_internal=False
+        ):
             label = question.get("label") or question.get("id")
             value = dto.answers.get(question["id"])
             if not self._answered(value):
@@ -329,7 +331,9 @@ class ApplicationService:
             dto (ApplicationSubmitDto): The payload,
                 mutated in place.
         """
-        dto.answers = form_visibility.prune_answers(job.form_schema, dto.answers)
+        dto.answers = form_visibility.prune_answers(
+            job.form_schema, dto.answers, is_internal=False
+        )
 
     @staticmethod
     def _strip_uncollected_sections(job, dto) -> None:

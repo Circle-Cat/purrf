@@ -48,7 +48,24 @@ def _is_evaluable(rule) -> bool:
     return isinstance(rule, dict) and "questionId" in rule and "equals" in rule
 
 
-def visible_questions(form_schema: dict | None, answers: dict) -> list[dict]:
+def _audience_allows(question: dict, is_internal: bool) -> bool:
+    """Whether the question's ``audience`` admits this viewer.
+
+    ``"internal"`` is for internal accounts only and ``"external"`` for the
+    rest. Any other value, or none, restricts nothing: an unreadable audience
+    must not be the reason an answer disappears.
+    """
+    audience = question.get("audience")
+    if audience == "internal":
+        return is_internal
+    if audience == "external":
+        return not is_internal
+    return True
+
+
+def visible_questions(
+    form_schema: dict | None, answers: dict, *, is_internal: bool
+) -> list[dict]:
     """The questions the form displays for these answers, in schema order.
 
     Visibility is transitive: a question is shown when its own rule matches
@@ -60,9 +77,13 @@ def visible_questions(form_schema: dict | None, answers: dict) -> list[dict]:
     form differently and drop one more layer -- evaluating the chain through
     to its root is what makes pruning idempotent.
 
+    A question whose ``audience`` excludes the viewer is hidden before its
+    ``showWhen`` is read, and hides whatever is gated on it.
+
     Args:
         form_schema (dict | None): The job's live form schema.
         answers (dict): Answers keyed by question id.
+        is_internal (bool): Whether the applicant is an internal account.
 
     Returns:
         list[dict]: The visible subset of ``form_schema["questions"]``.
@@ -72,6 +93,8 @@ def visible_questions(form_schema: dict | None, answers: dict) -> list[dict]:
     resolved: dict = {}
 
     def visible(question: dict) -> bool:
+        if not _audience_allows(question, is_internal):
+            return False
         show_when = question.get("showWhen")
         if not _is_evaluable(show_when):
             return True
@@ -94,7 +117,9 @@ def visible_questions(form_schema: dict | None, answers: dict) -> list[dict]:
     return [q for q in questions if visible(q)]
 
 
-def prune_answers(form_schema: dict | None, answers: dict) -> dict:
+def prune_answers(
+    form_schema: dict | None, answers: dict, *, is_internal: bool
+) -> dict:
     """Answers narrowed to what the form was showing when they were written.
 
     The client keeps its answer state without cropping it, so a candidate who
@@ -108,13 +133,16 @@ def prune_answers(form_schema: dict | None, answers: dict) -> dict:
     Args:
         form_schema (dict | None): The job's live form schema.
         answers (dict): Answers keyed by question id, as submitted.
+        is_internal (bool): Whether the applicant is an internal account.
 
     Returns:
         dict: The kept answers — one entry per visible question that has a
         recorded value.
     """
     kept = {}
-    for question in visible_questions(form_schema, answers):
+    for question in visible_questions(
+        form_schema, answers, is_internal=is_internal
+    ):
         question_id = question.get("id")
         # A schema question with no id cannot own an answer. Unreachable on
         # this side -- JSONB keys are strings, so ``None`` never matches one --

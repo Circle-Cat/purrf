@@ -8,7 +8,9 @@
     "leaves out, so the two must resolve identically. Defining the behaviour here",
     "once turns a divergence into a red test on both sides instead of two",
     "docstrings vouching for each other.",
-    "Schemas are written camelCase, exactly as they are persisted in JSONB."
+    "Schemas are written camelCase, exactly as they are persisted in JSONB.",
+    "A case may set \"internal\": true to resolve visibility for an internal",
+    "account; absent means false (an external applicant)."
   ],
   "cases": [
     {
@@ -262,6 +264,46 @@
       "answers": { "q1": "x" },
       "visible": [],
       "pruned": {}
+    },
+    {
+      "name": "internal-only question shows to an internal viewer",
+      "questions": [{ "id": "q1" }, { "id": "q2", "audience": "internal" }],
+      "internal": true,
+      "answers": { "q1": "a", "q2": "b" },
+      "visible": ["q1", "q2"],
+      "pruned": { "q1": "a", "q2": "b" }
+    },
+    {
+      "name": "internal-only question hides from an external viewer",
+      "questions": [{ "id": "q1" }, { "id": "q2", "audience": "internal" }],
+      "answers": { "q1": "a", "q2": "b" },
+      "visible": ["q1"],
+      "pruned": { "q1": "a" }
+    },
+    {
+      "name": "external-only question hides from an internal viewer",
+      "questions": [{ "id": "q1", "audience": "external" }, { "id": "q2" }],
+      "internal": true,
+      "answers": { "q1": "a", "q2": "b" },
+      "visible": ["q2"],
+      "pruned": { "q2": "b" }
+    },
+    {
+      "name": "follow-up under an internal-only question hides for external",
+      "questions": [
+        { "id": "q1", "audience": "internal", "type": "single_choice" },
+        { "id": "q2", "showWhen": { "questionId": "q1", "equals": "Yes" } }
+      ],
+      "answers": { "q1": "Yes", "q2": "x" },
+      "visible": [],
+      "pruned": {}
+    },
+    {
+      "name": "an unknown audience value does not restrict",
+      "questions": [{ "id": "q1", "audience": "staff" }],
+      "answers": { "q1": "a" },
+      "visible": ["q1"],
+      "pruned": { "q1": "a" }
     }
   ]
 }
