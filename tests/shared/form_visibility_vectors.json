@@ -304,6 +304,24 @@
       "answers": { "q1": "a" },
       "visible": ["q1"],
       "pruned": { "q1": "a" }
+    },
+    {
+      "name": "external-only question shows to an external viewer",
+      "questions": [{ "id": "q1", "audience": "external" }, { "id": "q2" }],
+      "answers": { "q1": "a", "q2": "b" },
+      "visible": ["q1", "q2"],
+      "pruned": { "q1": "a", "q2": "b" }
+    },
+    {
+      "name": "follow-up under an external-only question hides for internal",
+      "questions": [
+        { "id": "q1", "audience": "external", "type": "single_choice" },
+        { "id": "q2", "showWhen": { "questionId": "q1", "equals": "Yes" } }
+      ],
+      "internal": true,
+      "answers": { "q1": "Yes", "q2": "x" },
+      "visible": [],
+      "pruned": {}
     }
   ]
 }

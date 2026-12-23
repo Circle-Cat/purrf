@@ -28,7 +28,7 @@ class SharedVectorTest(unittest.TestCase):
 
     def test_the_fixture_is_not_silently_empty(self):
         """A path typo would otherwise turn the whole contract into a no-op."""
-        self.assertGreaterEqual(len(_VECTORS["cases"]), 29)
+        self.assertGreaterEqual(len(_VECTORS["cases"]), 31)
 
     def test_every_case_is_named_distinctly(self):
         """Two cases sharing a name once hid that they were the same case."""

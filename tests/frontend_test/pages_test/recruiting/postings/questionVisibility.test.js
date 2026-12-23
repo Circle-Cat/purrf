@@ -28,7 +28,7 @@ const visibleIds = (questions, answers) =>
 describe("shared visibility vectors", () => {
   it("loaded the fixture", () => {
     // A path typo would otherwise turn the whole contract into a no-op.
-    expect(VECTORS.cases.length).toBeGreaterThanOrEqual(29);
+    expect(VECTORS.cases.length).toBeGreaterThanOrEqual(31);
   });
 
   it("names every case distinctly", () => {
