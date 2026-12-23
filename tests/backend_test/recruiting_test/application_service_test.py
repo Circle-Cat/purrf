@@ -1797,9 +1797,7 @@ class TestApplicationService(unittest.IsolatedAsyncioTestCase):
         self._audience_job()
 
         with self.assertRaisesRegex(ValueError, "Ext"):
-            await self.service.submit(
-                self.session, self._ctx(), self._audience_dto({})
-            )
+            await self.service.submit(self.session, self._ctx(), self._audience_dto({}))
 
     async def test_submit_internal_account_rule_auto_hires(self):
         job = self._job(

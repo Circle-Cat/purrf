@@ -83,7 +83,9 @@ class SharedVectorTest(unittest.TestCase):
 
 class VisibleQuestionsTest(unittest.TestCase):
     def test_no_schema_yields_nothing(self):
-        self.assertEqual(form_visibility.visible_questions(None, {"q1": "x"}, is_internal=False), [])
+        self.assertEqual(
+            form_visibility.visible_questions(None, {"q1": "x"}, is_internal=False), []
+        )
 
     def test_a_null_questions_list_yields_nothing(self):
         """Hand-edited JSONB can hold null where the DTO would write a list."""
@@ -97,7 +99,12 @@ class VisibleQuestionsTest(unittest.TestCase):
     def test_keeps_schema_order(self):
         schema = {"questions": [_question("q1"), _question("q2"), _question("q3")]}
         self.assertEqual(
-            [q["id"] for q in form_visibility.visible_questions(schema, {}, is_internal=False)],
+            [
+                q["id"]
+                for q in form_visibility.visible_questions(
+                    schema, {}, is_internal=False
+                )
+            ],
             ["q1", "q2", "q3"],
         )
 
@@ -125,7 +132,9 @@ class VisibleQuestionsTest(unittest.TestCase):
         schema = {
             "questions": [_gated("q2", "q1", "Yes"), _question("q1")],
         }
-        visible = form_visibility.visible_questions(schema, {"q1": "Yes"}, is_internal=False)
+        visible = form_visibility.visible_questions(
+            schema, {"q1": "Yes"}, is_internal=False
+        )
         self.assertEqual([q["id"] for q in visible], ["q2", "q1"])
 
 
@@ -133,10 +142,14 @@ class PruneAnswersTest(unittest.TestCase):
     def test_a_question_without_an_id_contributes_no_key(self):
         """Keying off a missing id would write a literal "null" JSONB key."""
         schema = {"questions": [{"type": "short_text", "label": "orphan"}]}
-        self.assertEqual(form_visibility.prune_answers(schema, {"q1": "x"}, is_internal=False), {})
+        self.assertEqual(
+            form_visibility.prune_answers(schema, {"q1": "x"}, is_internal=False), {}
+        )
 
     def test_a_job_with_no_form_keeps_nothing(self):
-        self.assertEqual(form_visibility.prune_answers(None, {"q1": "x"}, is_internal=False), {})
+        self.assertEqual(
+            form_visibility.prune_answers(None, {"q1": "x"}, is_internal=False), {}
+        )
 
     def test_repeated_pruning_preserves_a_deep_satisfied_chain(self):
         """The answers stay put however many times the candidate re-saves."""
@@ -150,9 +163,7 @@ class PruneAnswersTest(unittest.TestCase):
         }
         answers = {"q1": "Yes", "q2": "Yes", "q3": "Yes", "q4": "an essay"}
         for _ in range(3):
-            answers = form_visibility.prune_answers(
-                schema, answers, is_internal=False
-            )
+            answers = form_visibility.prune_answers(schema, answers, is_internal=False)
         self.assertEqual(
             answers, {"q1": "Yes", "q2": "Yes", "q3": "Yes", "q4": "an essay"}
         )

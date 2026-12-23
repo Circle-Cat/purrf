@@ -140,9 +140,7 @@ def prune_answers(
         recorded value.
     """
     kept = {}
-    for question in visible_questions(
-        form_schema, answers, is_internal=is_internal
-    ):
+    for question in visible_questions(form_schema, answers, is_internal=is_internal):
         question_id = question.get("id")
         # A schema question with no id cannot own an answer. Unreachable on
         # this side -- JSONB keys are strings, so ``None`` never matches one --

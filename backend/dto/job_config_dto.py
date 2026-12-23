@@ -364,8 +364,7 @@ class ScreenRuleConditionDto(BaseRequestDto):
                 or self.question_id is not None
             ):
                 raise ValueError(
-                    "internal_account condition takes no operator, value or "
-                    "question_id"
+                    "internal_account condition takes no operator, value or question_id"
                 )
             return self
         if self.operator is None or self.value is None:
