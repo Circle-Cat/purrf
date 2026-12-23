@@ -62,6 +62,13 @@ class TestRecruitingMapper(unittest.TestCase):
                 )
                 self.assertEqual(dto.accepting_applications, status in live)
 
+    def test_to_public_job_dto_carries_viewer_is_internal(self):
+        job = self._make_job_entity()
+        self.assertFalse(self.mapper.to_public_job_dto(job).viewer_is_internal)
+        dto = self.mapper.to_public_job_dto(job, viewer_is_internal=True)
+        self.assertTrue(dto.viewer_is_internal)
+        self.assertIs(dto.model_dump(by_alias=True)["viewerIsInternal"], True)
+
     def test_to_public_job_dto_does_not_expose_the_raw_status(self):
         """`accepting_applications` is the whole answer: the status string
         names internal review states (pending_close, pending_reopen) that are

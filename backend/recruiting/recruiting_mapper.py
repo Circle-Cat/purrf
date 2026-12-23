@@ -131,7 +131,9 @@ class RecruitingMapper:
             submit_blockers=submit_blockers or [],
         )
 
-    def to_public_job_dto(self, job: JobEntity) -> PublicJobDto:
+    def to_public_job_dto(
+        self, job: JobEntity, viewer_is_internal: bool = False
+    ) -> PublicJobDto:
         """Map a JobEntity to the candidate-safe PublicJobDto.
 
         Only exposes the fields an applicant's form needs: maps the *live*
@@ -147,6 +149,7 @@ class RecruitingMapper:
 
         Args:
             job (JobEntity): The posting entity to convert.
+            viewer_is_internal (bool): Whether the viewing account is internal.
 
         Returns:
             PublicJobDto: The candidate-facing projection.
@@ -160,6 +163,7 @@ class RecruitingMapper:
             form_schema=job.form_schema,
             profile_config=job.profile_config,
             accepting_applications=job.status in PUBLICLY_VISIBLE_JOB_STATUSES,
+            viewer_is_internal=viewer_is_internal,
         )
 
     def to_public_job_summary_dto(self, job: JobEntity) -> PublicJobSummaryDto:

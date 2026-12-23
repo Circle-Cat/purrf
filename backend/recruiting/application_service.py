@@ -769,7 +769,10 @@ class ApplicationService:
                 job = None
         if job is None:
             raise ValueError(f"Published job {job_id} not found")
-        return self.recruiting_mapper.to_public_job_dto(job)
+        viewer_is_internal = await self.users_repository.is_internal(
+            session, current_user.user_id
+        )
+        return self.recruiting_mapper.to_public_job_dto(job, viewer_is_internal)
 
     async def get_mine(
         self, session: AsyncSession, current_user: UserContextDto, job_id: int

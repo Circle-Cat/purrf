@@ -83,6 +83,7 @@ class TestApplicationService(unittest.IsolatedAsyncioTestCase):
         self.users_repo.get_user_by_user_id = AsyncMock(
             return_value=self._user(is_blocked=False)
         )
+        self.users_repo.is_internal = AsyncMock(return_value=False)
         # autospec (not a bare MagicMock) so a caller/repo signature drift
         # fails the test instead of silently accepting any arity.
         self.assignment_repo = create_autospec(
@@ -1238,6 +1239,17 @@ class TestApplicationService(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual(dto.id, 1)
                 self.assertTrue(dto.accepting_applications)
+
+    async def test_get_job_for_applicant_reports_internal_viewer(self):
+        self.users_repo.is_internal = AsyncMock(return_value=True)
+        dto = await self.service.get_job_for_applicant(self.session, self._ctx(), 1)
+        self.assertIs(dto.viewer_is_internal, True)
+        self.users_repo.is_internal.assert_awaited_once()
+
+    async def test_get_job_for_applicant_reports_external_viewer(self):
+        self.users_repo.is_internal = AsyncMock(return_value=False)
+        dto = await self.service.get_job_for_applicant(self.session, self._ctx(), 1)
+        self.assertIs(dto.viewer_is_internal, False)
 
     async def test_get_job_for_applicant_serves_the_live_version_not_the_staged_edit(
         self,
