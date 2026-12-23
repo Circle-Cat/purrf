@@ -253,7 +253,7 @@ export default function MentorshipInfoBanner({
 
         {state.showProfileLine && (
           <div className="flex flex-col gap-1 px-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-            <p className="m-0 flex items-start gap-2 text-xs text-slate-600">
+            <p className="m-0 flex items-start gap-2 text-xs text-amber-700">
               <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
               <span>{COPY.profileLine}</span>
             </p>
