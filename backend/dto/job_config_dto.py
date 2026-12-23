@@ -84,6 +84,9 @@ class QuestionDto(BaseRequestDto):
     description: str | None = None
     required: bool = False
     show_when: ShowWhenDto | None = None
+    # Universal like ``description``: who the question is shown to. Absent
+    # means everyone.
+    audience: Literal["internal", "external"] | None = None
     options: list[str] | None = None
     max_selections: int | None = None
     # Characters, not words: a word count splits on whitespace and so means
@@ -331,14 +334,15 @@ class PipelineConfigDto(BaseRequestDto):
 class ScreenRuleConditionDto(BaseRequestDto):
     """The matching condition of a machine-screening rule."""
 
-    source: Literal["email_domain", "answer"]
-    operator: Literal["equals", "in", "not_in"]
-    value: str | list[str]
+    source: Literal["email_domain", "answer", "internal_account"]
+    operator: Literal["equals", "in", "not_in"] | None = None
+    value: str | list[str] | None = None
     question_id: str | None = None
 
     @model_validator(mode="after")
     def validate_source_shape(self) -> "ScreenRuleConditionDto":
-        """email_domain forbids question_id; answer requires question_id.
+        """internal_account takes no operands; email_domain forbids question_id;
+        answer requires question_id.
 
         email_domain also requires a non-empty value: an empty value paired
         with ``not_in`` would match every domain (``domain not in []`` is
@@ -353,6 +357,18 @@ class ScreenRuleConditionDto(BaseRequestDto):
             ValueError: On an illegal source/operator/question_id combination,
                 or an empty email_domain value.
         """
+        if self.source == "internal_account":
+            if (
+                self.operator is not None
+                or self.value is not None
+                or self.question_id is not None
+            ):
+                raise ValueError(
+                    "internal_account condition takes no operator, value or question_id"
+                )
+            return self
+        if self.operator is None or self.value is None:
+            raise ValueError(f"{self.source} condition requires operator and value")
         if self.source == "email_domain":
             if self.question_id is not None:
                 raise ValueError("email_domain condition must not set question_id")
