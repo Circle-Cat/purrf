@@ -1,6 +1,8 @@
 import { useState } from "react";
 import FormRenderer from "@/pages/Recruiting/postings/FormRenderer";
 import RecruitingProfileForm from "@/pages/Recruiting/components/RecruitingProfileForm";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 
 /**
  * Read-only, applicant-facing rendering of one version of a posting: title,
@@ -22,11 +24,16 @@ import RecruitingProfileForm from "@/pages/Recruiting/components/RecruitingProfi
  *          onResumeStored?: (resume: {sha256: string, objectKey: string}) => void,
  *          existingResume?: {applicationId: number} | null,
  *          draftResumeOnFile?: boolean,
- *          afterProfile?: import("react").ReactNode}} props
+ *          afterProfile?: import("react").ReactNode,
+ *          isInternal?: boolean,
+ *          audiencePreview?: boolean}} props
  *
  * `draftResumeOnFile` says the résumé shown as attached came from a saved
  * draft (see `RecruitingProfileForm`). `afterProfile` is rendered between the
  * profile blocks and the posting's questions; omitted, nothing is.
+ * `isInternal` selects which audience-restricted questions are shown.
+ * `audiencePreview` is for posting owners: it renders a "Preview as" toggle
+ * that owns the audience and ignores `isInternal`.
  */
 const PostingApplicantView = ({
   title,
@@ -46,7 +53,10 @@ const PostingApplicantView = ({
   draftResumeOnFile = false,
   afterProfile = null,
   isInternal = false,
+  audiencePreview = false,
 }) => {
+  const [previewInternal, setPreviewInternal] = useState(false);
+  const showInternal = audiencePreview ? previewInternal : isInternal;
   const [internalAnswers, setInternalAnswers] = useState({});
   const answers = controlledAnswers ?? internalAnswers;
   /** Merge one answer into the controlling parent's state or internal state. */
@@ -68,6 +78,28 @@ const PostingApplicantView = ({
           {description}
         </p>
       )}
+      {audiencePreview && (
+        <div className="flex items-center gap-4">
+          <span id="audience-preview-label" className="text-sm text-slate-700">
+            Preview as
+          </span>
+          <RadioGroup
+            className="flex gap-4"
+            aria-labelledby="audience-preview-label"
+            value={previewInternal ? "internal" : "external"}
+            onValueChange={(v) => setPreviewInternal(v === "internal")}
+          >
+            <Label className="flex items-center gap-1 text-sm">
+              <RadioGroupItem value="external" aria-label="External" />
+              External
+            </Label>
+            <Label className="flex items-center gap-1 text-sm">
+              <RadioGroupItem value="internal" aria-label="Internal" />
+              Internal
+            </Label>
+          </RadioGroup>
+        </div>
+      )}
       <RecruitingProfileForm
         profileConfig={profileConfig}
         value={profileValue}
@@ -85,7 +117,7 @@ const PostingApplicantView = ({
         answers={answers}
         onAnswerChange={handleAnswerChange}
         errors={errors}
-        isInternal={isInternal}
+        isInternal={showInternal}
       />
     </div>
   );

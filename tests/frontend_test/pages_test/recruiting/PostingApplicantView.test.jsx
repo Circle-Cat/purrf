@@ -160,4 +160,43 @@ describe("PostingApplicantView", () => {
       }),
     );
   });
+  describe("audience preview", () => {
+    const audienceQuestions = [
+      {
+        id: "a1",
+        type: "short_text",
+        label: "Staff badge number",
+        audience: "internal",
+      },
+      {
+        id: "a2",
+        type: "short_text",
+        label: "Portfolio link",
+        audience: "external",
+      },
+    ];
+
+    it("audience preview toggle switches the visible questions", () => {
+      render(
+        <PostingApplicantView questions={audienceQuestions} audiencePreview />,
+      );
+      expect(
+        screen.getByRole("radiogroup", { name: "Preview as" }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: "External" })).toBeChecked();
+      expect(screen.getByText("Portfolio link")).toBeInTheDocument();
+      expect(screen.queryByText("Staff badge number")).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("radio", { name: "Internal" }));
+      expect(screen.getByText("Staff badge number")).toBeInTheDocument();
+      expect(screen.queryByText("Portfolio link")).not.toBeInTheDocument();
+    });
+
+    it("no toggle without audiencePreview", () => {
+      render(<PostingApplicantView questions={audienceQuestions} />);
+      expect(screen.queryByText("Preview as")).not.toBeInTheDocument();
+      expect(screen.queryByRole("radio", { name: "Internal" })).toBeNull();
+      expect(screen.getByText("Portfolio link")).toBeInTheDocument();
+    });
+  });
 });
