@@ -57,6 +57,6 @@ export const MENTORSHIP_BANNER_COPY = {
   resultNotReady: (roundName) =>
     `Your match result for ${roundName} isn't ready yet. Contact the mentorship team if you have questions.`,
   profileLine:
-    "Before each round, check that your profile is up to date. We use your education and work history to find your match.",
+    "Before each round, make sure your profile is up to date. We use your education and work history to find matches. When there is a large imbalance between mentors and mentees, users with more complete profiles are prioritized on the larger side.",
   updateProfile: "Update profile →",
 };
