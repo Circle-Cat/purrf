@@ -62,6 +62,38 @@ class TestRecruitingMapper(unittest.TestCase):
                 )
                 self.assertEqual(dto.accepting_applications, status in live)
 
+    def test_to_public_job_dto_carries_viewer_is_internal(self):
+        job = self._make_job_entity()
+        self.assertFalse(self.mapper.to_public_job_dto(job).viewer_is_internal)
+        dto = self.mapper.to_public_job_dto(job, viewer_is_internal=True)
+        self.assertTrue(dto.viewer_is_internal)
+        self.assertIs(dto.model_dump(by_alias=True)["viewerIsInternal"], True)
+
+    def test_to_public_job_dto_sends_only_the_viewers_questions(self):
+        job = self._make_job_entity(
+            form_schema={
+                "questions": [
+                    {
+                        "id": "q1",
+                        "type": "short_text",
+                        "label": "Staff badge",
+                        "audience": "internal",
+                    },
+                    {
+                        "id": "q2",
+                        "type": "short_text",
+                        "label": "Portfolio",
+                        "audience": "external",
+                    },
+                ]
+            }
+        )
+        external = self.mapper.to_public_job_dto(job)
+        internal = self.mapper.to_public_job_dto(job, viewer_is_internal=True)
+        self.assertEqual([q["id"] for q in external.form_schema["questions"]], ["q2"])
+        self.assertEqual([q["id"] for q in internal.form_schema["questions"]], ["q1"])
+        self.assertEqual(len(job.form_schema["questions"]), 2)
+
     def test_to_public_job_dto_does_not_expose_the_raw_status(self):
         """`accepting_applications` is the whole answer: the status string
         names internal review states (pending_close, pending_reopen) that are

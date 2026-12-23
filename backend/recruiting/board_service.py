@@ -119,6 +119,8 @@ def _screen_rule_label(rule: dict, question_labels: dict) -> str:
         str: The synthesized label.
     """
     condition = rule.get("condition") or {}
+    if condition.get("source") == "internal_account":
+        return "applicant is an internal account"
     operator = (condition.get("operator") or "").replace("_", " ")
     value = condition.get("value")
     values = ", ".join(value) if isinstance(value, list) else str(value or "")

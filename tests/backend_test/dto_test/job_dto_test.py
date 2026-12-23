@@ -86,6 +86,23 @@ class TestJobCreateDtoCrossValidation(unittest.TestCase):
         )
         self.assertEqual(dto.screen_rules.rules[0].action, "reject")
 
+    def test_internal_account_rule_needs_no_question(self):
+        dto = JobCreateDto(
+            title="T",
+            formSchema={"questions": []},
+            screenRules={
+                "rules": [
+                    {
+                        "id": "r1",
+                        "condition": {"source": "internal_account"},
+                        "action": "auto_hire",
+                    },
+                ]
+            },
+        )
+        condition = dto.screen_rules.rules[0].condition
+        self.assertEqual(condition.source, "internal_account")
+
     def test_camel_case_aliases_accepted(self):
         dto = JobCreateDto(
             title="T",

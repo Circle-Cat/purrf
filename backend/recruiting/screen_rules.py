@@ -88,13 +88,17 @@ def _answer_matches(condition: dict, answers: dict) -> bool:
     return False
 
 
-def _rule_matches(rule: dict, domains: set[str], answers: dict) -> bool:
+def _rule_matches(
+    rule: dict, domains: set[str], answers: dict, is_internal: bool
+) -> bool:
     """True when a single rule's condition is satisfied.
 
     Args:
         rule (dict): One entry of ``screen_rules["rules"]``.
         domains (set[str]): The candidate's lowercased email domains.
         answers (dict): The submission's question_id -> answer value map.
+        is_internal (bool): Whether the applicant signs in with an internal
+            account.
 
     Returns:
         bool: Whether the rule's condition matches.
@@ -105,10 +109,18 @@ def _rule_matches(rule: dict, domains: set[str], answers: dict) -> bool:
         return _email_domain_matches(condition, domains)
     if source == "answer":
         return _answer_matches(condition, answers)
+    if source == "internal_account":
+        return is_internal
     return False
 
 
-def evaluate(screen_rules: dict | None, emails: list[str], answers: dict) -> dict:
+def evaluate(
+    screen_rules: dict | None,
+    emails: list[str],
+    answers: dict,
+    *,
+    is_internal: bool,
+) -> dict:
     """Evaluate a job's screen_rules against one submission.
 
     Args:
@@ -120,6 +132,8 @@ def evaluate(screen_rules: dict | None, emails: list[str], answers: dict) -> dic
             addresses — email_domain rules match against any of them, not
             just the contact address.
         answers (dict): The submission's question_id -> answer value map.
+        is_internal (bool): Whether the applicant signs in with an internal
+            account — internal_account rules match on this.
 
     Returns:
         dict: ``{"action": "reject" | "auto_hire" | None, "rule_id": str |
@@ -137,7 +151,7 @@ def evaluate(screen_rules: dict | None, emails: list[str], answers: dict) -> dic
         if (
             action in _ACTION_PRIORITY
             and action not in matched
-            and _rule_matches(rule, domains, answers)
+            and _rule_matches(rule, domains, answers, is_internal)
         ):
             matched[action] = rule.get("id")
     for action in _ACTION_PRIORITY:
