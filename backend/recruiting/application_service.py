@@ -514,6 +514,7 @@ class ApplicationService:
                 job.screen_rules,
                 applicant_emails,
                 dto.answers,
+                is_internal=False,
             )
         )
         screen_action = screen_result["action"]
