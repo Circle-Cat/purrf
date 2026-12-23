@@ -254,8 +254,8 @@ const QuestionControl = ({
 };
 
 const AUDIENCE_BADGE = {
-  internal: "Internal accounts",
-  external: "External accounts",
+  internal: "Internal only",
+  external: "External only",
 };
 
 /**

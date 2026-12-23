@@ -19,8 +19,8 @@ import { questionKey } from "@/pages/Recruiting/postings/postingValidation";
 const CHOICE_TYPES = new Set(["single_choice", "multi_choice"]);
 const AUDIENCES = [
   { value: "everyone", label: "Everyone" },
-  { value: "internal", label: "Internal accounts" },
-  { value: "external", label: "External accounts" },
+  { value: "internal", label: "Internal only" },
+  { value: "external", label: "External only" },
 ];
 
 /**

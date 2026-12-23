@@ -726,9 +726,9 @@ describe("audience", () => {
     );
     expect(screen.getByText("Staff badge")).toBeInTheDocument();
     expect(screen.getByText("Portfolio")).toBeInTheDocument();
-    expect(screen.getByText("Internal accounts")).toBeInTheDocument();
-    expect(screen.getByText("External accounts")).toBeInTheDocument();
-    expect(screen.getAllByText(/accounts$/)).toHaveLength(2);
+    expect(screen.getByText("Internal only")).toBeInTheDocument();
+    expect(screen.getByText("External only")).toBeInTheDocument();
+    expect(screen.getAllByText(/^(Internal|External) only$/)).toHaveLength(2);
   });
 
   it("still applies showWhen when showing every audience", () => {
@@ -759,6 +759,6 @@ describe("audience", () => {
 
   it("shows no marker without showAllAudiences", () => {
     render(<FormRenderer questions={AUDIENCE_QS} answers={{}} isInternal />);
-    expect(screen.queryByText("Internal accounts")).not.toBeInTheDocument();
+    expect(screen.queryByText("Internal only")).not.toBeInTheDocument();
   });
 });

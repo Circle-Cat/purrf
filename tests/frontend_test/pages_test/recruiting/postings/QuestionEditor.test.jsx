@@ -426,10 +426,10 @@ describe("QuestionEditor", () => {
     const onChange = vi.fn();
     render(<ControlledEditor initialQuestion={base} onChange={onChange} />);
     await user.click(screen.getByRole("combobox", { name: "Shown to" }));
-    await user.click(screen.getByRole("option", { name: "Internal accounts" }));
+    await user.click(screen.getByRole("option", { name: "Internal only" }));
     expect(onChange.mock.calls.at(-1)[0].audience).toBe("internal");
     await user.click(screen.getByRole("combobox", { name: "Shown to" }));
-    await user.click(screen.getByRole("option", { name: "External accounts" }));
+    await user.click(screen.getByRole("option", { name: "External only" }));
     expect(onChange.mock.calls.at(-1)[0].audience).toBe("external");
     await user.click(screen.getByRole("combobox", { name: "Shown to" }));
     await user.click(screen.getByRole("option", { name: "Everyone" }));
