@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import FormRenderer from "@/pages/Recruiting/postings/FormRenderer";
 import RecruitingProfileForm from "@/pages/Recruiting/components/RecruitingProfileForm";
 import { Label } from "@/components/ui/label";
@@ -58,6 +58,7 @@ const PostingApplicantView = ({
   const [previewInternal, setPreviewInternal] = useState(false);
   const showInternal = audiencePreview ? previewInternal : isInternal;
   const [internalAnswers, setInternalAnswers] = useState({});
+  const previewLabelId = useId();
   const answers = controlledAnswers ?? internalAnswers;
   /** Merge one answer into the controlling parent's state or internal state. */
   const handleAnswerChange = (id, value) => {
@@ -80,12 +81,12 @@ const PostingApplicantView = ({
       )}
       {audiencePreview && (
         <div className="flex items-center gap-4">
-          <span id="audience-preview-label" className="text-sm text-slate-700">
+          <span id={previewLabelId} className="text-sm text-slate-700">
             Preview as
           </span>
           <RadioGroup
             className="flex gap-4"
-            aria-labelledby="audience-preview-label"
+            aria-labelledby={previewLabelId}
             value={previewInternal ? "internal" : "external"}
             onValueChange={(v) => setPreviewInternal(v === "internal")}
           >
