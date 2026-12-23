@@ -45,6 +45,7 @@ const PostingApplicantView = ({
   onResumeUploadingChange,
   draftResumeOnFile = false,
   afterProfile = null,
+  isInternal = false,
 }) => {
   const [internalAnswers, setInternalAnswers] = useState({});
   const answers = controlledAnswers ?? internalAnswers;
@@ -84,6 +85,7 @@ const PostingApplicantView = ({
         answers={answers}
         onAnswerChange={handleAnswerChange}
         errors={errors}
+        isInternal={isInternal}
       />
     </div>
   );

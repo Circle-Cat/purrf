@@ -275,9 +275,10 @@ const FormRenderer = ({
   readOnly = false,
   idPrefix = "",
   errors = {},
+  isInternal = false,
 }) => (
   <div className="space-y-4">
-    {visibleQuestions(questions, answers).map((q) => (
+    {visibleQuestions(questions, answers, isInternal).map((q) => (
       <div key={q.id} className="space-y-1">
         {readOnly ? (
           // A <Label> here would label no control (read-only text answers

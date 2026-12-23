@@ -685,3 +685,26 @@ describe("read-only mode", () => {
     expect(screen.queryByText(/^Selected /)).not.toBeInTheDocument();
   });
 });
+
+describe("audience", () => {
+  const AUDIENCE_QS = [
+    {
+      id: "q1",
+      type: "short_text",
+      label: "Staff badge",
+      audience: "internal",
+    },
+    { id: "q2", type: "short_text", label: "Everyone Q" },
+  ];
+
+  it("hides an internal-only question from an external viewer", () => {
+    render(<FormRenderer questions={AUDIENCE_QS} answers={{}} />);
+    expect(screen.queryByText("Staff badge")).not.toBeInTheDocument();
+    expect(screen.getByText("Everyone Q")).toBeInTheDocument();
+  });
+
+  it("shows it to an internal viewer", () => {
+    render(<FormRenderer questions={AUDIENCE_QS} answers={{}} isInternal />);
+    expect(screen.getByText("Staff badge")).toBeInTheDocument();
+  });
+});
