@@ -420,4 +420,19 @@ describe("QuestionEditor", () => {
       screen.getByRole("button", { name: "Remove question" }),
     ).not.toBeDisabled();
   });
+
+  it("sets and clears the audience", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<ControlledEditor initialQuestion={base} onChange={onChange} />);
+    await user.click(screen.getByRole("combobox", { name: "Shown to" }));
+    await user.click(screen.getByRole("option", { name: "Internal accounts" }));
+    expect(onChange.mock.calls.at(-1)[0].audience).toBe("internal");
+    await user.click(screen.getByRole("combobox", { name: "Shown to" }));
+    await user.click(screen.getByRole("option", { name: "External accounts" }));
+    expect(onChange.mock.calls.at(-1)[0].audience).toBe("external");
+    await user.click(screen.getByRole("combobox", { name: "Shown to" }));
+    await user.click(screen.getByRole("option", { name: "Everyone" }));
+    expect(onChange.mock.calls.at(-1)[0].audience).toBeUndefined();
+  });
 });

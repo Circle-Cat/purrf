@@ -371,4 +371,46 @@ describe("ScreenRulesEditor", () => {
       action: "reject",
     });
   });
+
+  it("adds an internal account rule that auto hires by default", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<ControlledScreenRules initialRules={[]} onChange={onChange} />);
+    await user.click(
+      screen.getByRole("button", { name: "Add internal account rule" }),
+    );
+    expect(onChange.mock.calls.at(-1)[0].rules).toEqual([
+      {
+        id: "r1",
+        condition: { source: "internal_account" },
+        action: "auto_hire",
+      },
+    ]);
+    await user.click(
+      screen.getByRole("combobox", { name: "Internal account rule action" }),
+    );
+    await user.click(screen.getByRole("option", { name: "reject" }));
+    expect(onChange.mock.calls.at(-1)[0].rules[0].action).toBe("reject");
+  });
+
+  it("removes an internal account rule", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <ControlledScreenRules
+        initialRules={[
+          {
+            id: "r1",
+            condition: { source: "internal_account" },
+            action: "auto_hire",
+          },
+        ]}
+        onChange={onChange}
+      />,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Remove internal account rule" }),
+    );
+    expect(onChange.mock.calls.at(-1)[0].rules).toEqual([]);
+  });
 });
