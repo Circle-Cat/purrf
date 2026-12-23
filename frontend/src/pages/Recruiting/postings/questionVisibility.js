@@ -21,6 +21,17 @@ const isEvaluable = (rule) =>
   Object.hasOwn(rule, "equals");
 
 /**
+ * True when the question's `audience` admits this viewer: "internal" is for
+ * internal accounts only and "external" for the rest. Any other value, or
+ * none, restricts nothing.
+ */
+const audienceAllows = (question, isInternal) => {
+  if (question.audience === "internal") return isInternal;
+  if (question.audience === "external") return !isInternal;
+  return true;
+};
+
+/**
  * The questions a form displays for the given answers, in schema order.
  *
  * Visibility is transitive: a question is shown when its own rule matches
@@ -32,6 +43,9 @@ const isEvaluable = (rule) =>
  * and the identical form would then resolve differently — evaluating the
  * chain through to its root is what keeps the set stable across saves.
  *
+ * A question whose `audience` excludes the viewer is hidden before its
+ * `showWhen` is read, and hides whatever is gated on it.
+ *
  * Exported so a read-only consumer can compute the same visible set and tell
  * which recorded answers this renderer will *not* display. Mirrored in
  * `backend/recruiting/form_visibility.py`, which deletes the answers to
@@ -40,13 +54,15 @@ const isEvaluable = (rule) =>
  *
  * @param {object[]} questions
  * @param {Record<string, string|string[]>} answers
+ * @param {boolean} [isInternal] whether the applicant is an internal account
  * @returns {object[]}
  */
-export const visibleQuestions = (questions, answers) => {
+export const visibleQuestions = (questions, answers, isInternal = false) => {
   const list = questions ?? [];
   const byId = new Map(list.map((q) => [q.id, q]));
   const resolved = new Map();
   const visible = (question) => {
+    if (!audienceAllows(question, isInternal)) return false;
     if (!isEvaluable(question.showWhen)) return true;
     if (resolved.has(question.id)) return resolved.get(question.id);
     // Seed `false` before recursing so a cycle terminates. The schema
@@ -83,11 +99,12 @@ export const visibleQuestions = (questions, answers) => {
  *
  * @param {object[]} questions
  * @param {Record<string, unknown>} answers
+ * @param {boolean} [isInternal] whether the applicant is an internal account
  * @returns {Record<string, unknown>}
  */
-export const pruneAnswers = (questions, answers) => {
+export const pruneAnswers = (questions, answers, isInternal = false) => {
   const kept = {};
-  visibleQuestions(questions, answers).forEach((question) => {
+  visibleQuestions(questions, answers, isInternal).forEach((question) => {
     // A schema question with no id cannot own an answer; keying off it would
     // invent an "undefined" entry.
     if (question.id == null) return;

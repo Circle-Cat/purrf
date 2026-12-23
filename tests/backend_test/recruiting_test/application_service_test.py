@@ -83,6 +83,7 @@ class TestApplicationService(unittest.IsolatedAsyncioTestCase):
         self.users_repo.get_user_by_user_id = AsyncMock(
             return_value=self._user(is_blocked=False)
         )
+        self.users_repo.is_internal = AsyncMock(return_value=False)
         # autospec (not a bare MagicMock) so a caller/repo signature drift
         # fails the test instead of silently accepting any arity.
         self.assignment_repo = create_autospec(
@@ -220,10 +221,11 @@ class TestApplicationService(unittest.IsolatedAsyncioTestCase):
         job.screen_rules = kw.get("screen_rules")
         return job
 
-    def _user(self, is_blocked=False, email="a@b.com"):
+    def _user(self, is_blocked=False, email="a@b.com", is_internal=False):
         u = UsersEntity(first_name="A", last_name="B")
         u.user_id = 2
         u.is_blocked = is_blocked
+        u.is_internal = is_internal
         return u
 
     def _ctx(self, user_id=2):
@@ -1238,6 +1240,17 @@ class TestApplicationService(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(dto.id, 1)
                 self.assertTrue(dto.accepting_applications)
 
+    async def test_get_job_for_applicant_reports_internal_viewer(self):
+        self.users_repo.is_internal = AsyncMock(return_value=True)
+        dto = await self.service.get_job_for_applicant(self.session, self._ctx(), 1)
+        self.assertIs(dto.viewer_is_internal, True)
+        self.users_repo.is_internal.assert_awaited_once()
+
+    async def test_get_job_for_applicant_reports_external_viewer(self):
+        self.users_repo.is_internal = AsyncMock(return_value=False)
+        dto = await self.service.get_job_for_applicant(self.session, self._ctx(), 1)
+        self.assertIs(dto.viewer_is_internal, False)
+
     async def test_get_job_for_applicant_serves_the_live_version_not_the_staged_edit(
         self,
     ):
@@ -1722,6 +1735,101 @@ class TestApplicationService(unittest.IsolatedAsyncioTestCase):
             actor_id=None,
             event_type="recruiting.auto_rejected",
             details={"reason": "screen_rule", "ruleId": "r1"},
+        )
+
+    def _audience_job(self, **kw):
+        job = self._job(**kw)
+        job.form_schema = {
+            "questions": [
+                {
+                    "id": "ext",
+                    "type": "short_text",
+                    "label": "Ext",
+                    "required": True,
+                    "audience": "external",
+                },
+                {
+                    "id": "int",
+                    "type": "short_text",
+                    "label": "Int",
+                    "audience": "internal",
+                },
+            ]
+        }
+        self.job_repo.get_by_job_id = AsyncMock(return_value=job)
+        return job
+
+    def _audience_dto(self, answers):
+        return ApplicationSubmitDto.model_validate({
+            "jobId": 1,
+            "personal": REQUIRED_PERSONAL,
+            "answers": answers,
+        })
+
+    async def test_submit_internal_skips_external_required_question(self):
+        self._audience_job()
+        self.users_repo.get_user_by_user_id = AsyncMock(
+            return_value=self._user(is_internal=True)
+        )
+
+        await self.service.submit(
+            self.session, self._ctx(), self._audience_dto({"int": "x"})
+        )
+
+        snapshot = self.sub_repo.create.call_args.args[1].submission
+        self.assertEqual(snapshot["answers"], {"int": "x"})
+        self.assertIs(snapshot["applicantInternal"], True)
+
+    async def test_submit_external_drops_internal_only_answer(self):
+        self._audience_job()
+
+        await self.service.submit(
+            self.session,
+            self._ctx(),
+            self._audience_dto({"ext": "a", "int": "x"}),
+        )
+
+        snapshot = self.sub_repo.create.call_args.args[1].submission
+        self.assertEqual(snapshot["answers"], {"ext": "a"})
+        self.assertIs(snapshot["applicantInternal"], False)
+
+    async def test_submit_external_still_requires_external_question(self):
+        self._audience_job()
+
+        with self.assertRaisesRegex(ValueError, "Ext"):
+            await self.service.submit(self.session, self._ctx(), self._audience_dto({}))
+
+    async def test_submit_internal_account_rule_auto_hires(self):
+        job = self._job(
+            screen_rules={
+                "rules": [
+                    {
+                        "id": "r1",
+                        "condition": {"source": "internal_account"},
+                        "action": "auto_hire",
+                    }
+                ]
+            }
+        )
+        self.job_repo.get_by_job_id = AsyncMock(return_value=job)
+        self.users_repo.get_user_by_user_id = AsyncMock(
+            return_value=self._user(is_internal=True)
+        )
+        dto = ApplicationSubmitDto.model_validate({
+            "jobId": 1,
+            "personal": REQUIRED_PERSONAL,
+        })
+
+        result = await self.service.submit(self.session, self._ctx(), dto)
+
+        self.assertEqual(result.stage, ApplicationStage.HIRED)
+        self.record_event.assert_awaited_once_with(
+            self.session,
+            subject_type="application",
+            subject_id=100,
+            actor_id=2,
+            event_type="recruiting.application_submitted",
+            details={"stage": "hired", "screenAutoHireRuleId": "r1"},
         )
 
     async def test_submit_screen_rule_that_matches_nothing_lands_first_stage(self):

@@ -146,6 +146,9 @@ class PublicJobDto(BaseDto):
     review states (``pending_close``, ``pending_reopen``) that say what
     recruiting is doing, while all the candidate can act on is whether this
     posting still takes a submission.
+
+    ``viewer_is_internal`` is the viewer's own account type, not posting
+    config; the form uses it to show only the questions meant for them.
     """
 
     id: int
@@ -156,6 +159,7 @@ class PublicJobDto(BaseDto):
     form_schema: dict | None = None
     profile_config: dict | None = None
     accepting_applications: bool
+    viewer_is_internal: bool = False
 
 
 class PublicJobSummaryDto(BaseDto):

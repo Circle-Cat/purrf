@@ -112,7 +112,7 @@ class ApplicationService:
         return datetime.now(timezone.utc).date()
 
     @staticmethod
-    def _snapshot(dto, job) -> dict:
+    def _snapshot(dto, job, is_internal: bool) -> dict:
         """Build the immutable submission snapshot from a submit DTO.
 
         Stores the job's form schema next to the answers so the answers can
@@ -124,6 +124,7 @@ class ApplicationService:
             dto (ApplicationSubmitDto): The payload.
             job (JobEntity): The posting being applied to, read for its
                 live ``form_schema`` at the moment of this write.
+            is_internal (bool): Whether the applicant's account is internal.
 
         Returns:
             dict: The snapshot persisted as ``ApplicationSubmissionEntity.submission``.
@@ -134,6 +135,7 @@ class ApplicationService:
             "experience": dto.experience,
             "answers": dto.answers,
             "formSchema": job.form_schema or {"questions": []},
+            "applicantInternal": is_internal,
         }
 
     @staticmethod
@@ -215,7 +217,7 @@ class ApplicationService:
                 return f"{label}: type {expected} exactly"
         return None
 
-    def _validate_submission(self, job, dto) -> None:
+    def _validate_submission(self, job, dto, is_internal: bool) -> None:
         """Enforce what the posting asks of a submission.
 
         ``required`` is enforced only on the questions the form was actually
@@ -231,6 +233,8 @@ class ApplicationService:
         Args:
             job (JobEntity): The posting the submission is for.
             dto (ApplicationSubmitDto): The payload.
+            is_internal (bool): Whether the applicant's account is internal,
+                which decides the audience-restricted questions shown.
 
         Raises:
             ValueError: If a required résumé, profile section or answer is
@@ -274,7 +278,9 @@ class ApplicationService:
                     # on the page the candidate is looking at.
                     raise ValueError(f"{section} entry {index}: {problem}")
 
-        for question in form_visibility.visible_questions(job.form_schema, dto.answers):
+        for question in form_visibility.visible_questions(
+            job.form_schema, dto.answers, is_internal=is_internal
+        ):
             label = question.get("label") or question.get("id")
             value = dto.answers.get(question["id"])
             if not self._answered(value):
@@ -316,7 +322,7 @@ class ApplicationService:
         return None
 
     @staticmethod
-    def _prune_hidden_answers(job, dto) -> None:
+    def _prune_hidden_answers(job, dto, is_internal: bool) -> None:
         """Drop answers the form was not showing at write time.
 
         Runs before screening and before the snapshot is built, so a rule and
@@ -328,8 +334,11 @@ class ApplicationService:
             job (JobEntity): The posting the submission is for.
             dto (ApplicationSubmitDto): The payload,
                 mutated in place.
+            is_internal (bool): Whether the applicant's account is internal.
         """
-        dto.answers = form_visibility.prune_answers(job.form_schema, dto.answers)
+        dto.answers = form_visibility.prune_answers(
+            job.form_schema, dto.answers, is_internal=is_internal
+        )
 
     @staticmethod
     def _strip_uncollected_sections(job, dto) -> None:
@@ -480,14 +489,15 @@ class ApplicationService:
         job = await self.job_repository.get_by_job_id(session, dto.job_id)
         if job is None or job.status not in PUBLICLY_VISIBLE_JOB_STATUSES:
             raise ValueError(f"Published job {dto.job_id} not found")
-        self._validate_submission(job, dto)
-        self._prune_hidden_answers(job, dto)
-        self._strip_uncollected_resume(job, dto)
-        self._strip_uncollected_sections(job, dto)
-
         user = await self.users_repository.get_user_by_user_id(
             session, current_user.user_id
         )
+        is_internal = bool(user is not None and getattr(user, "is_internal", False))
+        self._validate_submission(job, dto, is_internal)
+        self._prune_hidden_answers(job, dto, is_internal)
+        self._strip_uncollected_resume(job, dto)
+        self._strip_uncollected_sections(job, dto)
+
         blocked = bool(user is not None and getattr(user, "is_blocked", False))
         applicant_email_rows = (
             await self.user_emails_repository.list_by_user_id(
@@ -510,6 +520,7 @@ class ApplicationService:
                 job.screen_rules,
                 applicant_emails,
                 dto.answers,
+                is_internal=is_internal,
             )
         )
         screen_action = screen_result["action"]
@@ -549,7 +560,7 @@ class ApplicationService:
             ),
         )
         current_sub = await self._write_version(
-            session, application.application_id, dto, job
+            session, application.application_id, dto, job, is_internal
         )
 
         default_assignment = await self._assign_default_if_configured(
@@ -758,7 +769,10 @@ class ApplicationService:
                 job = None
         if job is None:
             raise ValueError(f"Published job {job_id} not found")
-        return self.recruiting_mapper.to_public_job_dto(job)
+        viewer_is_internal = await self.users_repository.is_internal(
+            session, current_user.user_id
+        )
+        return self.recruiting_mapper.to_public_job_dto(job, viewer_is_internal)
 
     async def get_mine(
         self, session: AsyncSession, current_user: UserContextDto, job_id: int
@@ -827,7 +841,7 @@ class ApplicationService:
             ],
         )
 
-    async def _write_version(self, session, application_id, dto, job):
+    async def _write_version(self, session, application_id, dto, job, is_internal):
         """Create the application's one submission, version 1.
 
         Args:
@@ -836,6 +850,7 @@ class ApplicationService:
             dto (ApplicationSubmitDto): The payload.
             job (JobEntity): The posting being applied to, read for its
                 live ``form_schema`` to snapshot.
+            is_internal (bool): Whether the applicant's account is internal.
 
         Returns:
             ApplicationSubmissionEntity: The persisted submission version.
@@ -845,7 +860,7 @@ class ApplicationService:
             ApplicationSubmissionEntity(
                 application_id=application_id,
                 version=1,
-                submission=self._snapshot(dto, job),
+                submission=self._snapshot(dto, job, is_internal),
                 resume_object_key=dto.resume_object_key,
                 resume_sha256=dto.resume_sha256,
             ),

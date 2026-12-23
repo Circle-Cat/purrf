@@ -48,6 +48,31 @@ class TestQuestionDto(unittest.TestCase):
         )
         self.assertEqual(q2.description, "Choose one")
 
+    def test_question_audience_accepted_on_every_type(self):
+        extras = {
+            "short_text": {},
+            "long_text": {"max_length": 10},
+            "single_choice": {"options": ["a", "b"]},
+            "multi_choice": {"options": ["a", "b"]},
+            "exact_text": {"expected_value": "yes"},
+        }
+        for qtype, extra in extras.items():
+            for audience in ("internal", "external"):
+                with self.subTest(type=qtype, audience=audience):
+                    q = QuestionDto(
+                        id="q1",
+                        type=qtype,
+                        label="Q",
+                        audience=audience,
+                        **extra,
+                    )
+                    self.assertEqual(q.audience, audience)
+        self.assertIsNone(QuestionDto(id="q1", type="short_text", label="Q").audience)
+
+    def test_question_audience_rejects_other_values(self):
+        with self.assertRaises(ValidationError):
+            QuestionDto(id="q1", type="short_text", label="Q", audience="staff")
+
     def test_long_text_maxlength_and_maxwords_must_be_positive(self):
         QuestionDto(id="q1", type="long_text", label="Why", max_length=10)
         with self.assertRaises(ValidationError):
@@ -394,6 +419,36 @@ class TestScreenRulesDto(unittest.TestCase):
     def test_email_domain_empty_string_value_rejected(self):
         with self.assertRaises(ValidationError):
             ScreenRuleConditionDto(source="email_domain", operator="equals", value="")
+
+    def test_internal_account_condition_accepted(self):
+        cond = ScreenRuleConditionDto(source="internal_account")
+        self.assertIsNone(cond.operator)
+        self.assertIsNone(cond.value)
+
+    def test_internal_account_condition_rejects_operator_value_or_question(self):
+        for extra in (
+            {"operator": "in"},
+            {"value": ["x"]},
+            {"questionId": "q1"},
+        ):
+            with self.subTest(extra=extra), self.assertRaises(ValidationError):
+                ScreenRuleConditionDto(source="internal_account", **extra)
+
+    def test_email_domain_and_answer_conditions_still_require_operator_and_value(
+        self,
+    ):
+        full = {
+            "email_domain": {"operator": "in", "value": ["g.com"]},
+            "answer": {"operator": "equals", "value": "x", "questionId": "q1"},
+        }
+        for source, fields in full.items():
+            for missing in ("operator", "value"):
+                kwargs = {k: v for k, v in fields.items() if k != missing}
+                with self.subTest(source=source, missing=missing):
+                    with self.assertRaisesRegex(
+                        ValidationError, "requires operator and value"
+                    ):
+                        ScreenRuleConditionDto(source=source, **kwargs)
 
     def test_email_domain_blank_list_entries_rejected(self):
         with self.assertRaises(ValidationError):
