@@ -685,3 +685,80 @@ describe("read-only mode", () => {
     expect(screen.queryByText(/^Selected /)).not.toBeInTheDocument();
   });
 });
+
+describe("audience", () => {
+  const AUDIENCE_QS = [
+    {
+      id: "q1",
+      type: "short_text",
+      label: "Staff badge",
+      audience: "internal",
+    },
+    { id: "q2", type: "short_text", label: "Everyone Q" },
+  ];
+
+  it("hides an internal-only question from an external viewer", () => {
+    render(<FormRenderer questions={AUDIENCE_QS} answers={{}} />);
+    expect(screen.queryByText("Staff badge")).not.toBeInTheDocument();
+    expect(screen.getByText("Everyone Q")).toBeInTheDocument();
+  });
+
+  it("shows it to an internal viewer", () => {
+    render(<FormRenderer questions={AUDIENCE_QS} answers={{}} isInternal />);
+    expect(screen.getByText("Staff badge")).toBeInTheDocument();
+  });
+
+  it("shows every audience with a marker when showAllAudiences is set", () => {
+    render(
+      <FormRenderer
+        questions={[
+          ...AUDIENCE_QS,
+          {
+            id: "q3",
+            type: "short_text",
+            label: "Portfolio",
+            audience: "external",
+          },
+        ]}
+        answers={{}}
+        showAllAudiences
+      />,
+    );
+    expect(screen.getByText("Staff badge")).toBeInTheDocument();
+    expect(screen.getByText("Portfolio")).toBeInTheDocument();
+    expect(screen.getByText("Internal only")).toBeInTheDocument();
+    expect(screen.getByText("External only")).toBeInTheDocument();
+    expect(screen.getAllByText(/^(Internal|External) only$/)).toHaveLength(2);
+  });
+
+  it("still applies showWhen when showing every audience", () => {
+    render(
+      <FormRenderer
+        questions={[
+          {
+            id: "g1",
+            type: "single_choice",
+            label: "Were you a resident?",
+            audience: "internal",
+            options: ["Yes", "No"],
+          },
+          {
+            id: "g2",
+            type: "short_text",
+            label: "Residency cohort",
+            showWhen: { questionId: "g1", equals: "Yes" },
+          },
+        ]}
+        answers={{ g1: "No" }}
+        showAllAudiences
+      />,
+    );
+    expect(screen.getByText("Were you a resident?")).toBeInTheDocument();
+    expect(screen.queryByText("Residency cohort")).not.toBeInTheDocument();
+  });
+
+  it("shows no marker without showAllAudiences", () => {
+    render(<FormRenderer questions={AUDIENCE_QS} answers={{}} isInternal />);
+    expect(screen.queryByText("Internal only")).not.toBeInTheDocument();
+  });
+});

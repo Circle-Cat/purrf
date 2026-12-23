@@ -1604,3 +1604,34 @@ describe("ApplicationForm drafts on a new application", () => {
     expect(profileApi.updateMyProfile).not.toHaveBeenCalled();
   });
 });
+
+describe("ApplicationForm audience questions", () => {
+  const AUDIENCE_JOB = {
+    ...JOB,
+    formSchema: {
+      questions: [
+        {
+          id: "q1",
+          type: "short_text",
+          label: "Staff badge",
+          audience: "internal",
+        },
+      ],
+    },
+  };
+
+  const renderJob = async (job) => {
+    render(<ApplicationForm job={job} onSubmitted={vi.fn()} />);
+    await screen.findByLabelText("Contact email");
+  };
+
+  it("renders internal-only questions when the job says viewerIsInternal", async () => {
+    await renderJob({ ...AUDIENCE_JOB, viewerIsInternal: true });
+    expect(screen.getByText("Staff badge")).toBeInTheDocument();
+  });
+
+  it("hides internal-only questions otherwise", async () => {
+    await renderJob(AUDIENCE_JOB);
+    expect(screen.queryByText("Staff badge")).not.toBeInTheDocument();
+  });
+});
