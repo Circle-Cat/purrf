@@ -176,33 +176,55 @@ describe("PostingApplicantView", () => {
       },
     ];
 
-    it("audience preview toggle switches the visible questions", () => {
+    it("previewAudience all shows every question and marks restricted ones", () => {
       render(
-        <PostingApplicantView questions={audienceQuestions} audiencePreview />,
+        <PostingApplicantView
+          questions={audienceQuestions}
+          previewAudience="all"
+        />,
       );
-      expect(
-        screen.getByRole("radiogroup", { name: "Preview as" }),
-      ).toBeInTheDocument();
-      expect(screen.getByRole("radio", { name: "All" })).toBeChecked();
       expect(screen.getByText("Portfolio link")).toBeInTheDocument();
       expect(screen.getByText("Staff badge number")).toBeInTheDocument();
       expect(screen.getByText("Internal only")).toBeInTheDocument();
+      expect(screen.getByText("External only")).toBeInTheDocument();
+    });
 
-      fireEvent.click(screen.getByRole("radio", { name: "External" }));
+    it("previewAudience external or internal shows what that applicant sees, overriding isInternal", () => {
+      const { rerender } = render(
+        <PostingApplicantView
+          questions={audienceQuestions}
+          previewAudience="external"
+          isInternal
+        />,
+      );
       expect(screen.getByText("Portfolio link")).toBeInTheDocument();
       expect(screen.queryByText("Staff badge number")).not.toBeInTheDocument();
       expect(screen.queryByText("External only")).not.toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole("radio", { name: "Internal" }));
+      rerender(
+        <PostingApplicantView
+          questions={audienceQuestions}
+          previewAudience="internal"
+        />,
+      );
       expect(screen.getByText("Staff badge number")).toBeInTheDocument();
       expect(screen.queryByText("Portfolio link")).not.toBeInTheDocument();
     });
 
-    it("no toggle without audiencePreview", () => {
-      render(<PostingApplicantView questions={audienceQuestions} />);
+    it("renders no Preview as control itself", () => {
+      render(
+        <PostingApplicantView
+          questions={audienceQuestions}
+          previewAudience="all"
+        />,
+      );
       expect(screen.queryByText("Preview as")).not.toBeInTheDocument();
-      expect(screen.queryByRole("radio", { name: "Internal" })).toBeNull();
+    });
+
+    it("without previewAudience follows isInternal", () => {
+      render(<PostingApplicantView questions={audienceQuestions} />);
       expect(screen.getByText("Portfolio link")).toBeInTheDocument();
+      expect(screen.queryByText("Staff badge number")).not.toBeInTheDocument();
     });
   });
 });

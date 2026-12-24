@@ -5,6 +5,7 @@ import { describe, it, expect } from "vitest";
 import {
   pruneAnswers,
   visibleQuestions,
+  hasAudienceRestriction,
 } from "@/pages/Recruiting/postings/questionVisibility";
 
 // Contract shared with form_visibility_test.py. See the fixture's own comment:
@@ -101,5 +102,21 @@ describe("visibleQuestions", () => {
       { id: "q1" },
     ];
     expect(visibleIds(questions, { q1: "Yes" })).toEqual(["q2", "q1"]);
+  });
+});
+
+describe("hasAudienceRestriction", () => {
+  it("is true only when some question is limited to one audience", () => {
+    expect(hasAudienceRestriction()).toBe(false);
+    expect(hasAudienceRestriction(null)).toBe(false);
+    expect(
+      hasAudienceRestriction([{ id: "a" }, { id: "b", audience: "all" }]),
+    ).toBe(false);
+    expect(
+      hasAudienceRestriction([{ id: "a" }, { id: "b", audience: "external" }]),
+    ).toBe(true);
+    expect(hasAudienceRestriction([{ id: "a", audience: "internal" }])).toBe(
+      true,
+    );
   });
 });

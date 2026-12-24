@@ -455,6 +455,69 @@ describe("PostingDetailPage", () => {
     expect(screen.queryByText("Operate:")).not.toBeInTheDocument();
   });
 
+  const jobWithQuestions = (questions, pendingPayload = null) => ({
+    data: {
+      id: 1,
+      title: "Backend Engineer",
+      description: "desc",
+      status: "published",
+      pipelineConfig: null,
+      screenRules: null,
+      profileConfig: null,
+      lastRejectComment: null,
+      reviewerId: null,
+      formSchema: { questions },
+      pendingPayload,
+    },
+  });
+  const whyUs = { id: "q1", type: "short_text", label: "Why us?" };
+
+  it("shows no Preview as when no question is limited to one audience", async () => {
+    api.getJob.mockResolvedValue(jobWithQuestions([whyUs]));
+    renderAt(1);
+    await screen.findByText("Why us?");
+    expect(screen.queryByText("Preview as")).not.toBeInTheDocument();
+  });
+
+  // One control above both columns, so Current and Proposed are never
+  // previewed as different applicants. Only Proposed is restricted here, so
+  // the toggle must also appear for a restriction the staged edit introduces.
+  it("drives Current and Proposed with one Preview as control", async () => {
+    api.getJob.mockResolvedValue(
+      jobWithQuestions([whyUs], {
+        formSchema: {
+          questions: [
+            whyUs,
+            {
+              id: "q2",
+              type: "short_text",
+              label: "Staff badge",
+              audience: "internal",
+            },
+            {
+              id: "q3",
+              type: "short_text",
+              label: "Portfolio",
+              audience: "external",
+            },
+          ],
+        },
+      }),
+    );
+    renderAt(1);
+
+    await screen.findByText("Proposed");
+    expect(screen.getAllByRole("group", { name: "Preview as" })).toHaveLength(
+      1,
+    );
+    expect(screen.getAllByText("Staff badge")).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "External" }));
+    expect(screen.queryByText("Staff badge")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Portfolio")).toHaveLength(1);
+    expect(screen.getAllByText("Why us?")).toHaveLength(2);
+  });
+
   it("warns that a staged edit is not what applicants see", async () => {
     api.getJob.mockResolvedValue({
       data: {
