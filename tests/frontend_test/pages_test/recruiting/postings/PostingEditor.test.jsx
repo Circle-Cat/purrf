@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { toast } from "sonner";
@@ -126,12 +132,70 @@ describe("PostingEditor", () => {
   // form -- so the buttons always sit right under it.
   it("renders Cancel and Save inside the preview column", () => {
     renderAt("/postings/new");
-    const previewColumn = screen.getByText("Preview").parentElement;
+    const previewColumn =
+      screen.getByText("Preview").parentElement.parentElement;
     for (const name of ["Cancel", "Save"]) {
       expect(previewColumn).toContainElement(
         screen.getByRole("button", { name }),
       );
     }
+  });
+
+  it("shows Preview as in the preview header only once a question is restricted", async () => {
+    const loaded = (questions) => ({
+      data: {
+        id: 5,
+        title: "Loaded",
+        description: "",
+        kind: "activity",
+        cooldownDays: null,
+        formSchema: { questions },
+        pipelineConfig: { ownerId: 9, stages: [] },
+      },
+    });
+    api.getJob.mockResolvedValue(
+      loaded([
+        { id: "q1", type: "short_text", label: "Anyone", audience: "all" },
+      ]),
+    );
+    const router = createMemoryRouter(
+      [{ path: "/postings/:id/edit", element: <PostingEditor /> }],
+      { initialEntries: ["/postings/5/edit"] },
+    );
+    const { unmount } = render(<RouterProvider router={router} />);
+    await screen.findByDisplayValue("Loaded");
+    expect(screen.queryByText("Preview as")).not.toBeInTheDocument();
+    unmount();
+
+    api.getJob.mockResolvedValue(
+      loaded([
+        {
+          id: "q1",
+          type: "short_text",
+          label: "Staff badge",
+          audience: "internal",
+        },
+      ]),
+    );
+    const router2 = createMemoryRouter(
+      [{ path: "/postings/:id/edit", element: <PostingEditor /> }],
+      { initialEntries: ["/postings/5/edit"] },
+    );
+    render(<RouterProvider router={router2} />);
+    await screen.findByDisplayValue("Loaded");
+    const header = screen.getByText("Preview").parentElement;
+    expect(header).toContainElement(
+      screen.getByRole("group", { name: "Preview as" }),
+    );
+    const previewColumn = within(header.parentElement);
+    expect(previewColumn.getByText("Internal only")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "External" }));
+    expect(screen.getByRole("button", { name: "External" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(previewColumn.queryByText("Internal only")).not.toBeInTheDocument();
   });
 
   it("does not send a draft that fails validation", async () => {

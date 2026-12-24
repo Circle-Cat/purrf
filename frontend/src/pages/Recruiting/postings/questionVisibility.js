@@ -32,6 +32,16 @@ const audienceAllows = (question, isInternal) => {
 };
 
 /**
+ * Whether any question is restricted to one audience, i.e. whether switching
+ * the preview audience would change what is shown.
+ *
+ * @param {object[]} questions
+ * @returns {boolean}
+ */
+export const hasAudienceRestriction = (questions = []) =>
+  questions.some((q) => q.audience === "internal" || q.audience === "external");
+
+/**
  * The questions a form displays for the given answers, in schema order.
  *
  * Visibility is transitive: a question is shown when its own rule matches

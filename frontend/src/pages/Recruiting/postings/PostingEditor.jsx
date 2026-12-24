@@ -13,6 +13,8 @@ import { ROUTE_PATHS } from "@/constants/RoutePaths";
 import JobBasicsSection from "@/pages/Recruiting/postings/JobBasicsSection";
 import FormBuilder from "@/pages/Recruiting/postings/FormBuilder";
 import PostingApplicantView from "@/pages/Recruiting/components/PostingApplicantView";
+import AudiencePreviewToggle from "@/pages/Recruiting/components/AudiencePreviewToggle";
+import { hasAudienceRestriction } from "@/pages/Recruiting/postings/questionVisibility";
 import PipelineConfigEditor from "@/pages/Recruiting/postings/PipelineConfigEditor";
 import ScreenRulesEditor from "@/pages/Recruiting/postings/ScreenRulesEditor";
 import ProfileConfigEditor from "@/pages/Recruiting/postings/ProfileConfigEditor";
@@ -62,6 +64,7 @@ const PostingEditor = () => {
   const [draft, setDraft] = useState(BLANK);
   const [jobStatus, setJobStatus] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [previewAudience, setPreviewAudience] = useState("all");
   // Empty until the author tries to save. Errors are never added while they
   // type -- only cleared as each one is resolved -- so the page does not turn
   // red under a half-finished question.
@@ -275,7 +278,15 @@ const PostingEditor = () => {
           />
         </div>
         <div className="space-y-2">
-          <p className="text-sm font-medium text-slate-700">Preview</p>
+          <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-medium text-slate-700">Preview</p>
+            {hasAudienceRestriction(draft.formSchema.questions) && (
+              <AudiencePreviewToggle
+                value={previewAudience}
+                onChange={setPreviewAudience}
+              />
+            )}
+          </div>
           <div className="min-h-24 rounded-md border border-slate-200 bg-slate-50 p-4">
             {!draft.title &&
             !draft.description &&
@@ -283,7 +294,11 @@ const PostingEditor = () => {
               <p className="text-sm text-slate-400">Nothing to preview yet.</p>
             ) : (
               <PostingApplicantView
-                audiencePreview
+                previewAudience={
+                  hasAudienceRestriction(draft.formSchema.questions)
+                    ? previewAudience
+                    : "all"
+                }
                 title={draft.title}
                 kind={draft.kind}
                 description={draft.description}

@@ -455,6 +455,69 @@ describe("PostingDetailPage", () => {
     expect(screen.queryByText("Operate:")).not.toBeInTheDocument();
   });
 
+  it("shows no Preview as when no question is limited to one audience", async () => {
+    renderAt(1);
+    await screen.findByRole("tab", { name: "Overview" });
+    expect(screen.queryByText("Preview as")).not.toBeInTheDocument();
+  });
+
+  // One control above both columns, so Current and Proposed are never
+  // previewed as different applicants.
+  it("drives Current and Proposed with one Preview as control", async () => {
+    api.getJob.mockResolvedValue({
+      data: {
+        id: 1,
+        title: "Backend Engineer",
+        description: "desc",
+        status: "published",
+        pipelineConfig: null,
+        screenRules: null,
+        profileConfig: null,
+        lastRejectComment: null,
+        reviewerId: null,
+        formSchema: {
+          questions: [
+            {
+              id: "q1",
+              type: "short_text",
+              label: "Staff badge",
+              audience: "internal",
+            },
+          ],
+        },
+        pendingPayload: {
+          formSchema: {
+            questions: [
+              {
+                id: "q1",
+                type: "short_text",
+                label: "Staff badge",
+                audience: "internal",
+              },
+              {
+                id: "q2",
+                type: "short_text",
+                label: "Portfolio",
+                audience: "external",
+              },
+            ],
+          },
+        },
+      },
+    });
+    renderAt(1);
+
+    await screen.findByText("Proposed");
+    expect(screen.getAllByRole("group", { name: "Preview as" })).toHaveLength(
+      1,
+    );
+    expect(screen.getAllByText("Staff badge")).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "External" }));
+    expect(screen.queryByText("Staff badge")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Portfolio")).toHaveLength(1);
+  });
+
   it("warns that a staged edit is not what applicants see", async () => {
     api.getJob.mockResolvedValue({
       data: {

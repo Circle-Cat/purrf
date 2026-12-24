@@ -37,6 +37,8 @@ import EmptyState from "@/pages/Recruiting/components/EmptyState";
 import PostingStatusBadges from "@/pages/Recruiting/components/PostingStatusBadges";
 import PostingConfigSummary from "@/pages/Recruiting/components/PostingConfigSummary";
 import PostingApplicantView from "@/pages/Recruiting/components/PostingApplicantView";
+import AudiencePreviewToggle from "@/pages/Recruiting/components/AudiencePreviewToggle";
+import { hasAudienceRestriction } from "@/pages/Recruiting/postings/questionVisibility";
 import LoadGate from "@/pages/Recruiting/components/LoadGate";
 import PendingNotice from "@/pages/Recruiting/components/PendingNotice";
 import { GLOSSARY, rejectTermId } from "@/pages/Recruiting/components/glossary";
@@ -130,6 +132,7 @@ const PostingDetailPage = () => {
   const [approversById, setApproversById] = useState({});
   const [ownersById, setOwnersById] = useState({});
   const [jobOwners, setJobOwners] = useState([]);
+  const [previewAudience, setPreviewAudience] = useState("all");
   const [interviewPool, setInterviewPool] = useState([]);
   const [activity, setActivity] = useState([]);
   const [myOpenReview, setMyOpenReview] = useState(null);
@@ -242,6 +245,12 @@ const PostingDetailPage = () => {
   const proposedJob = job.pendingPayload
     ? { ...job, ...job.pendingPayload }
     : null;
+  // One control drives both columns, so Current and Proposed are always
+  // compared as the same applicant would see them.
+  const showAudienceToggle =
+    hasAudienceRestriction(job.formSchema?.questions) ||
+    hasAudienceRestriction(proposedJob?.formSchema?.questions);
+  const shownAudience = showAudienceToggle ? previewAudience : "all";
   // The publish gate is JobService._revalidate_job_config's, evaluated server
   // side and carried here whole, so the reason the button is disabled and the
   // reason the API would refuse cannot drift apart.
@@ -699,12 +708,20 @@ const PostingDetailPage = () => {
           <TabsTrigger value="history">Review history</TabsTrigger>
         </TabsList>
         <TabsContent value="overview">
+          {showAudienceToggle && (
+            <div className="mb-3 flex justify-end">
+              <AudiencePreviewToggle
+                value={previewAudience}
+                onChange={setPreviewAudience}
+              />
+            </div>
+          )}
           {proposedJob ? (
             <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
               <div className="space-y-2">
                 <h3 className="text-sm font-medium text-slate-700">Current</h3>
                 <PostingApplicantView
-                  audiencePreview
+                  previewAudience={shownAudience}
                   title={job.title}
                   description={job.description}
                   questions={job.formSchema?.questions ?? []}
@@ -714,7 +731,7 @@ const PostingDetailPage = () => {
               <div className="space-y-2">
                 <h3 className="text-sm font-medium text-slate-700">Proposed</h3>
                 <PostingApplicantView
-                  audiencePreview
+                  previewAudience={shownAudience}
                   title={proposedJob.title}
                   description={proposedJob.description}
                   questions={proposedJob.formSchema?.questions ?? []}
@@ -724,7 +741,7 @@ const PostingDetailPage = () => {
             </div>
           ) : (
             <PostingApplicantView
-              audiencePreview
+              previewAudience={shownAudience}
               description={job.description}
               questions={job.formSchema?.questions ?? []}
               profileConfig={job.profileConfig}
