@@ -1,10 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Audit from "@/pages/Recruiting/audit/Audit";
 import * as api from "@/api/recruitingApi";
 
 vi.mock("@/api/recruitingApi");
+
+const viewer = vi.hoisted(() => ({ zone: "Asia/Shanghai" }));
+vi.mock("@/hooks/useViewerTimezone", () => ({
+  useViewerTimezone: () => viewer.zone,
+}));
 
 const OVERVIEW = {
   openPositionsCount: 2,
@@ -40,6 +51,7 @@ const OVERVIEW = {
 describe("Audit", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    viewer.zone = "Asia/Shanghai";
     api.getAuditOverview.mockResolvedValue({ data: OVERVIEW });
   });
 
@@ -90,12 +102,13 @@ describe("Audit", () => {
     );
   });
 
-  it("fetches on load with a default 30-day range", async () => {
+  it("fetches all time in the profile time zone on load", async () => {
     render(<Audit />);
     await waitFor(() => expect(api.getAuditOverview).toHaveBeenCalled());
     const call = api.getAuditOverview.mock.calls[0][0];
-    expect(call.startDate).toEqual(expect.any(String));
-    expect(call.endDate).toEqual(expect.any(String));
+    expect(call.startDate).toBeUndefined();
+    expect(call.endDate).toBeUndefined();
+    expect(call.timeZone).toBe("Asia/Shanghai");
     // The first call is an unfiltered discovery fetch (job statuses are
     // only known once its response arrives); the published-only default
     // selection is derived client-side from that response and is verified
@@ -138,37 +151,153 @@ describe("Audit", () => {
     expect(lastCall.jobIds.sort()).toEqual([1, 2, 3, 4]);
   });
 
-  it("renders separate employment and activity job x stage tables with exact counts", async () => {
+  it("waits for the profile time zone before fetching", () => {
+    viewer.zone = null;
     render(<Audit />);
-    // Waiting only for the API call to have fired races the mocked
-    // response's resolution -- the tables themselves don't exist until the
-    // response lands and the component re-renders out of its loading state.
-    // findAllByRole polls until they actually appear.
+    expect(api.getAuditOverview).not.toHaveBeenCalled();
+  });
+
+  it("says what the counts mean and which zone the dates are in", async () => {
+    render(<Audit />);
+    expect(
+      await screen.findByText(
+        /counted by the stage each one is in now\. Dates are in Asia\/Shanghai\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("fetches the chosen range, then all time again from the All time button", async () => {
+    const user = userEvent.setup();
+    render(<Audit />);
+    const allTime = await screen.findByRole("button", { name: "All time" });
+    expect(allTime).toBeDisabled();
+
+    fireEvent.change(screen.getByTestId("start-date-input"), {
+      target: { value: "2026-11-02" },
+    });
+    await waitFor(() => expect(api.getAuditOverview).toHaveBeenCalledTimes(2));
+    expect(api.getAuditOverview.mock.calls[1][0]).toMatchObject({
+      startDate: "2026-11-02",
+      endDate: undefined,
+      timeZone: "Asia/Shanghai",
+    });
+
+    await user.click(allTime);
+    await waitFor(() => expect(api.getAuditOverview).toHaveBeenCalledTimes(3));
+    expect(api.getAuditOverview.mock.calls[2][0]).toMatchObject({
+      startDate: undefined,
+      endDate: undefined,
+    });
+    expect(screen.getByTestId("start-date-input")).toHaveValue("");
+    expect(allTime).toBeDisabled();
+  });
+
+  it("lays out each kind's table as a row per job and a column per stage, with a total", async () => {
+    render(<Audit />);
     const [employmentTable, activityTable] =
       await screen.findAllByRole("table");
+    const texts = (els) => els.map((el) => el.textContent);
+
+    expect(texts(within(employmentTable).getAllByRole("columnheader"))).toEqual(
+      [
+        "Job",
+        "Recruiter screening",
+        "Behavioral",
+        "Tech",
+        "Board review",
+        "Offer",
+        "Hired",
+        "Rejected",
+        "Offer declined",
+        "Blacklisted",
+        "Total",
+      ],
+    );
+    const [, backend, frontend] = within(employmentTable).getAllByRole("row");
+    expect(texts(within(backend).getAllByRole("cell"))).toEqual([
+      "Backend Engineer",
+      "3",
+      "0",
+      "0",
+      "0",
+      "0",
+      "1",
+      "0",
+      "0",
+      "0",
+      "4",
+    ]);
+    expect(texts(within(frontend).getAllByRole("cell"))).toEqual([
+      "Frontend Engineer",
+      "0",
+      "0",
+      "2",
+      "0",
+      "0",
+      "0",
+      "0",
+      "0",
+      "0",
+      "2",
+    ]);
+
+    // Activity postings have no offer step and call `hired` Admitted.
+    expect(texts(within(activityTable).getAllByRole("columnheader"))).toEqual([
+      "Job",
+      "Recruiter screening",
+      "Behavioral",
+      "Tech",
+      "Board review",
+      "Admitted",
+      "Rejected",
+      "Blacklisted",
+      "Total",
+    ]);
+    const [, mentor] = within(activityTable).getAllByRole("row");
+    expect(texts(within(mentor).getAllByRole("cell"))).toEqual([
+      "Mentor",
+      "0",
+      "0",
+      "0",
+      "0",
+      "5",
+      "0",
+      "0",
+      "5",
+    ]);
+  });
+
+  it("drops a posting kind with no selected rows instead of drawing it empty", async () => {
+    const user = userEvent.setup();
+    render(<Audit />);
+    await screen.findByRole("img", {
+      name: /stage breakdown chart — activity/i,
+    });
+
+    await user.click(screen.getByRole("checkbox", { name: "Mentor" }));
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("img", {
+          name: /stage breakdown chart — activity/i,
+        }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.getAllByRole("table")).toHaveLength(1);
+  });
+
+  it("says there are no applications when no selected job has any", async () => {
+    api.getAuditOverview.mockResolvedValue({
+      data: { ...OVERVIEW, stageBreakdown: [] },
+    });
+    render(<Audit />);
 
     expect(
-      within(employmentTable).getByText("Backend Engineer"),
+      await screen.findByText(
+        "No applications from the selected jobs in this range.",
+      ),
     ).toBeInTheDocument();
-    expect(
-      within(employmentTable).getByText("Recruiter screening"),
-    ).toBeInTheDocument();
-    expect(within(employmentTable).getByText("3")).toBeInTheDocument();
-    expect(within(employmentTable).getByText("Hired")).toBeInTheDocument();
-    expect(within(employmentTable).getByText("1")).toBeInTheDocument();
-    expect(
-      within(employmentTable).queryByText("Mentor"),
-    ).not.toBeInTheDocument();
-
-    // The activity section presents `hired` as "Admitted" and never lists
-    // employment postings.
-    expect(within(activityTable).getByText("Mentor")).toBeInTheDocument();
-    expect(within(activityTable).getByText("Admitted")).toBeInTheDocument();
-    expect(within(activityTable).getByText("5")).toBeInTheDocument();
-    expect(within(activityTable).queryByText("Hired")).not.toBeInTheDocument();
-    expect(
-      within(activityTable).queryByText("Backend Engineer"),
-    ).not.toBeInTheDocument();
+    expect(screen.queryAllByRole("table")).toHaveLength(0);
   });
 
   it("renders one stage breakdown chart per posting kind", async () => {
