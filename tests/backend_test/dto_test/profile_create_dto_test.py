@@ -139,6 +139,32 @@ class TestWorkHistoryRequestDto(unittest.TestCase):
 
 
 class TestProfileCreateDto(unittest.TestCase):
+    @staticmethod
+    def _jobs(*current):
+        return {
+            "workHistory": [
+                {
+                    "title": "Engineer",
+                    "companyOrOrganization": f"Company {index}",
+                    "startDate": "2020-01-01",
+                    "isCurrentJob": is_current,
+                    "endDate": None if is_current else "2022-05-01",
+                }
+                for index, is_current in enumerate(current)
+            ]
+        }
+
+    def test_at_most_one_current_job_accepted(self):
+        for current in [(), (False, False), (True, False)]:
+            with self.subTest(current=current):
+                ProfileCreateDto.model_validate(self._jobs(*current))
+
+    def test_two_current_jobs_rejected(self):
+        with self.assertRaisesRegex(
+            ValidationError, "Only one job can be marked as current"
+        ):
+            ProfileCreateDto.model_validate(self._jobs(True, False, True))
+
     def test_camel_case_payload_with_bad_education_rejected(self):
         with self.assertRaises(ValidationError):
             ProfileCreateDto.model_validate({

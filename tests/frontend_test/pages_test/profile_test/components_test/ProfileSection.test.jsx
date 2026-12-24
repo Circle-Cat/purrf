@@ -60,6 +60,41 @@ describe("ProfileSection", () => {
     expect(screen.getByText(/^Experience/)).toBeInTheDocument();
   });
 
+  it("keeps one current job: ticking a second unticks the first", () => {
+    const onChange = vi.fn();
+    render(
+      <ProfileSection
+        value={{
+          ...baseValue(),
+          experience: [
+            { id: 1, title: "Engineer", isCurrentlyWorking: true },
+            {
+              id: 2,
+              title: "Volunteer",
+              isCurrentlyWorking: false,
+              endMonth: "May",
+              endYear: "2024",
+            },
+          ],
+        }}
+        onChange={onChange}
+      />,
+    );
+
+    fireEvent.click(screen.getAllByLabelText(/I am currently working/i)[1]);
+
+    expect(onChange.mock.calls[0][0].experience).toEqual([
+      { id: 1, title: "Engineer", isCurrentlyWorking: false },
+      {
+        id: 2,
+        title: "Volunteer",
+        isCurrentlyWorking: true,
+        endMonth: "",
+        endYear: "",
+      },
+    ]);
+  });
+
   it("appends an empty education row via onChange when Add is clicked", () => {
     const onChange = vi.fn();
     render(

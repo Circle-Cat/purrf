@@ -6,6 +6,7 @@ import {
   validateExperienceRow,
   isCompleteEducationRow,
   isCompleteExperienceRow,
+  findCurrentJobConflicts,
 } from "@/pages/Profile/profileValidation";
 
 // Fixed so a rule about "the future" is decided by the argument and not by
@@ -298,5 +299,24 @@ describe("isCompleteExperienceRow", () => {
     expect(
       isCompleteExperienceRow({ ...COMPLETE_EXPERIENCE, company: "" }, NOW),
     ).toBe(false);
+  });
+});
+
+describe("findCurrentJobConflicts", () => {
+  const job = (id, isCurrentlyWorking) => ({ id, isCurrentlyWorking });
+
+  it("accepts no current job, one, and no rows at all", () => {
+    expect(findCurrentJobConflicts([job(1, false), job(2, false)])).toEqual([]);
+    expect(findCurrentJobConflicts([job(1, true), job(2, false)])).toEqual([]);
+    expect(findCurrentJobConflicts(undefined)).toEqual([]);
+  });
+
+  it("names every row marked current when there are several", () => {
+    expect(
+      findCurrentJobConflicts([job(1, true), job(2, false), job(3, true)]),
+    ).toEqual([
+      { id: 1, message: "Only one job can be marked as current" },
+      { id: 3, message: "Only one job can be marked as current" },
+    ]);
   });
 });

@@ -1040,6 +1040,23 @@ class TestApplicationService(unittest.IsolatedAsyncioTestCase):
 
         self.sub_repo.create.assert_awaited()
 
+    async def test_two_ongoing_roles_are_refused(self):
+        job = self._job(status=JobStatus.PUBLISHED)
+        job.profile_config = {"education": "off", "workExperience": "optional"}
+        self.job_repo.get_by_job_id = AsyncMock(return_value=job)
+        ongoing = {
+            **COMPLETE_EXPERIENCE,
+            "isCurrentlyWorking": True,
+            "endMonth": "",
+            "endYear": "",
+        }
+
+        with self.assertRaises(ValueError) as ctx:
+            await self._submit_answers({}, experience=[ongoing, ongoing])
+
+        self.assertIn("current job", str(ctx.exception))
+        self.sub_repo.create.assert_not_awaited()
+
     async def test_a_finished_role_needs_an_end_date(self):
         job = self._job(status=JobStatus.PUBLISHED)
         job.profile_config = {"education": "off", "workExperience": "optional"}

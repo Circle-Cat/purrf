@@ -387,6 +387,26 @@ describe("profile rows", () => {
       ),
     ).toEqual({});
   });
+
+  it("refuses two current jobs, naming both, unless the section is off", () => {
+    const current = {
+      ...EXPERIENCE_ROW,
+      isCurrentlyWorking: true,
+      endMonth: "",
+      endYear: "",
+    };
+    const profile = {
+      personal: PERSONAL,
+      experience: [current, { ...current, id: "rpf-3" }],
+    };
+    expect(check(profile, { workExperience: "optional" })).toEqual({
+      [rowKey("experience", EXPERIENCE_ROW.id, "isCurrentlyWorking")]:
+        "Only one job can be marked as current",
+      [rowKey("experience", "rpf-3", "isCurrentlyWorking")]:
+        "Only one job can be marked as current",
+    });
+    expect(check(profile, { workExperience: "off" })).toEqual({});
+  });
 });
 
 describe("the order problems are reported in", () => {

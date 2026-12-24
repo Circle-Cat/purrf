@@ -65,22 +65,25 @@ export default function ExperienceFormItem({
       </div>
 
       {/* Currently working checkbox */}
-      <div className="mb-5 flex items-center rounded-lg bg-accent px-4 py-3">
-        <input
-          type="checkbox"
-          id={`current-role-${item.id}`}
-          className="mr-2.5 scale-[1.2] accent-primary"
-          checked={!!item.isCurrentlyWorking}
-          onChange={(e) =>
-            onChange(item.id, "isCurrentlyWorking", e.target.checked)
-          }
-        />
-        <label
-          htmlFor={`current-role-${item.id}`}
-          className="mb-0 cursor-pointer text-[0.9375rem] font-medium text-foreground"
-        >
-          I am currently working in this role
-        </label>
+      <div className="mb-5">
+        <div className="flex items-center rounded-lg bg-accent px-4 py-3">
+          <input
+            type="checkbox"
+            id={`current-role-${item.id}`}
+            className="mr-2.5 scale-[1.2] accent-primary"
+            checked={!!item.isCurrentlyWorking}
+            onChange={(e) =>
+              onChange(item.id, "isCurrentlyWorking", e.target.checked)
+            }
+          />
+          <label
+            htmlFor={`current-role-${item.id}`}
+            className="mb-0 cursor-pointer text-[0.9375rem] font-medium text-foreground"
+          >
+            I am currently working in this role
+          </label>
+        </div>
+        <FieldError errors={errors} errorKey={keyFor("isCurrentlyWorking")} />
       </div>
 
       {/* Start date */}
