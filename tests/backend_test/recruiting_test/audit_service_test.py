@@ -86,7 +86,7 @@ class TestAuditService(unittest.IsolatedAsyncioTestCase):
         )
 
         self.app_repo.count_by_job_and_stage.assert_awaited_once_with(
-            self.session, date(2026, 6, 1), date(2026, 6, 30), [1]
+            self.session, date(2026, 6, 1), date(2026, 6, 30), [1], "UTC"
         )
         self.assertEqual(len(result.stage_breakdown), 1)
         row = result.stage_breakdown[0]
@@ -106,8 +106,28 @@ class TestAuditService(unittest.IsolatedAsyncioTestCase):
         )
 
         self.app_repo.count_by_job_and_stage.assert_awaited_once_with(
-            self.session, date(2026, 6, 1), date(2026, 6, 30), None
+            self.session, date(2026, 6, 1), date(2026, 6, 30), None, "UTC"
         )
+
+    async def test_passes_the_time_zone_and_open_dates_through(self):
+        self.job_repo.list_all = AsyncMock(return_value=[])
+        self.app_repo.count_by_job_and_stage = AsyncMock(return_value=[])
+
+        await self.service.get_overview(self.session, None, None, [3], "Asia/Shanghai")
+
+        self.app_repo.count_by_job_and_stage.assert_awaited_once_with(
+            self.session, None, None, [3], "Asia/Shanghai"
+        )
+
+    async def test_unknown_time_zone_is_refused(self):
+        self.job_repo.list_all = AsyncMock(return_value=[])
+        self.app_repo.count_by_job_and_stage = AsyncMock(return_value=[])
+
+        with self.assertRaises(ValueError):
+            await self.service.get_overview(
+                self.session, None, None, None, "Mars/Olympus"
+            )
+        self.app_repo.count_by_job_and_stage.assert_not_awaited()
 
 
 if __name__ == "__main__":
