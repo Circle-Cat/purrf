@@ -485,6 +485,73 @@ class TestApplicationRepository(BaseRepositoryTestLib):
             [(job_a.job_id, ApplicationStage.RECRUITER_SCREENING, 1)],
         )
 
+    async def test_count_by_job_and_stage_takes_days_in_the_time_zone(self):
+        job = JobEntity(
+            kind=JobKind.ACTIVITY, title="Job A", status=JobStatus.PUBLISHED
+        )
+        user = _make_user("A", "One", "a1@b.com")
+        await self.insert_entities([job, user])
+        await self.session.flush()
+
+        repo = ApplicationRepository()
+        # 20:00 UTC on 06-01 is 04:00 on 06-02 in Shanghai.
+        await repo.create(
+            self.session,
+            ApplicationEntity(
+                job_id=job.job_id,
+                user_id=user.user_id,
+                stage=ApplicationStage.TECH,
+                created_datetime=datetime(2026, 6, 1, 20, 0, tzinfo=timezone.utc),
+            ),
+        )
+
+        in_shanghai = await repo.count_by_job_and_stage(
+            self.session, date(2026, 6, 2), date(2026, 6, 2), None, "Asia/Shanghai"
+        )
+        in_utc = await repo.count_by_job_and_stage(
+            self.session, date(2026, 6, 2), date(2026, 6, 2), None, "UTC"
+        )
+
+        self.assertEqual(in_shanghai, [(job.job_id, ApplicationStage.TECH, 1)])
+        self.assertEqual(in_utc, [])
+
+    async def test_count_by_job_and_stage_without_dates_counts_all_time(self):
+        job = JobEntity(
+            kind=JobKind.ACTIVITY, title="Job A", status=JobStatus.PUBLISHED
+        )
+        user_1 = _make_user("A", "One", "a1@b.com")
+        user_2 = _make_user("B", "Two", "b2@b.com")
+        await self.insert_entities([job, user_1, user_2])
+        await self.session.flush()
+
+        repo = ApplicationRepository()
+        await repo.create(
+            self.session,
+            ApplicationEntity(
+                job_id=job.job_id,
+                user_id=user_1.user_id,
+                stage=ApplicationStage.BEHAVIORAL,
+                created_datetime=datetime(2019, 3, 4, tzinfo=timezone.utc),
+            ),
+        )
+        await repo.create(
+            self.session,
+            ApplicationEntity(
+                job_id=job.job_id,
+                user_id=user_2.user_id,
+                stage=ApplicationStage.BEHAVIORAL,
+                created_datetime=datetime(2026, 6, 10, tzinfo=timezone.utc),
+            ),
+        )
+
+        result = await repo.count_by_job_and_stage(self.session, None, None, None)
+        from_june = await repo.count_by_job_and_stage(
+            self.session, date(2026, 6, 1), None, None
+        )
+
+        self.assertEqual(result, [(job.job_id, ApplicationStage.BEHAVIORAL, 2)])
+        self.assertEqual(from_june, [(job.job_id, ApplicationStage.BEHAVIORAL, 1)])
+
     async def test_count_methods_return_empty_for_no_matches(self):
         repo = ApplicationRepository()
         stage_result = await repo.count_by_job_and_stage(

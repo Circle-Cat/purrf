@@ -39,10 +39,15 @@ class TestAuditController(unittest.IsolatedAsyncioTestCase):
             start_date=date(2026, 6, 1),
             end_date=date(2026, 6, 30),
             job_ids=[1, 2],
+            time_zone="America/New_York",
         )
 
         self.audit_service.get_overview.assert_awaited_once_with(
-            self.session, date(2026, 6, 1), date(2026, 6, 30), [1, 2]
+            self.session,
+            date(2026, 6, 1),
+            date(2026, 6, 30),
+            [1, 2],
+            "America/New_York",
         )
         self.assertEqual(resp["data"], {"openPositionsCount": 0})
 
@@ -52,7 +57,16 @@ class TestAuditController(unittest.IsolatedAsyncioTestCase):
         )
 
         self.audit_service.get_overview.assert_awaited_once_with(
-            self.session, date(2026, 6, 1), date(2026, 6, 30), []
+            self.session, date(2026, 6, 1), date(2026, 6, 30), [], None
+        )
+
+    async def test_get_overview_leaves_dates_and_zone_open_when_omitted(self):
+        await self.controller.get_overview(
+            self.ctx, start_date=None, end_date=None, time_zone=None
+        )
+
+        self.audit_service.get_overview.assert_awaited_once_with(
+            self.session, None, None, [], None
         )
 
     def test_overview_route_is_get_and_permission_gated(self):
