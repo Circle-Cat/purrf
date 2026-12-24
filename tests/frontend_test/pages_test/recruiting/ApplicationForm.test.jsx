@@ -647,7 +647,7 @@ describe("ApplicationForm", () => {
       ).toBeNull();
     });
 
-    it("does not offer to save by default when the profile could not be read", async () => {
+    it("offers to save by default even when the profile could not be read", async () => {
       profileApi.getMyProfile.mockRejectedValue(new Error("boom"));
       render(<ApplicationForm job={JOB} onSubmitted={vi.fn()} />);
 
@@ -655,7 +655,7 @@ describe("ApplicationForm", () => {
         await screen.findByRole("checkbox", {
           name: "Also save these changes to my profile",
         }),
-      ).not.toBeChecked();
+      ).toBeChecked();
     });
 
     it("replaces the edited block", async () => {
