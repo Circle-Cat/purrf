@@ -182,8 +182,8 @@ const StageBreakdownSection = ({ kind, title, rows }) => {
 
 /**
  * Cross-posting recruiting audit page: open-positions KPI, a date-range +
- * job multi-select filter bar, a per-job stage-breakdown chart, a daily
- * application-trend chart, and a supporting job x stage table.
+ * job multi-select filter bar, a per-job stage-breakdown chart, and a
+ * supporting job x stage table.
  *
  * Gated by `RECRUITING_AUDIT_READ` at the route level (see App.jsx) — this
  * component assumes the caller already holds that permission.
@@ -328,8 +328,6 @@ const Audit = () => {
           />
         </>
       )}
-
-      {/* Task 5 (daily trend) renders here. */}
     </div>
   );
 };
