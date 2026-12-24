@@ -102,13 +102,23 @@ describe("Audit", () => {
     );
   });
 
-  it("fetches all time in the profile time zone on load", async () => {
+  it("fetches this month so far in the profile time zone on load, and shows it", async () => {
+    // Today in Shanghai, worked out apart from the page's own helper.
+    const today = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Shanghai",
+    }).format(new Date());
+    const monthStart = `${today.slice(0, 8)}01`;
     render(<Audit />);
     await waitFor(() => expect(api.getAuditOverview).toHaveBeenCalled());
     const call = api.getAuditOverview.mock.calls[0][0];
-    expect(call.startDate).toBeUndefined();
-    expect(call.endDate).toBeUndefined();
+    expect(call.startDate).toBe(monthStart);
+    expect(call.endDate).toBe(today);
     expect(call.timeZone).toBe("Asia/Shanghai");
+    expect(await screen.findByTestId("start-date-input")).toHaveValue(
+      monthStart,
+    );
+    expect(screen.getByTestId("end-date-input")).toHaveValue(today);
+    expect(screen.getByRole("button", { name: "All time" })).toBeEnabled();
     // The first call is an unfiltered discovery fetch (job statuses are
     // only known once its response arrives); the published-only default
     // selection is derived client-side from that response and is verified
@@ -166,11 +176,10 @@ describe("Audit", () => {
     ).toBeInTheDocument();
   });
 
-  it("fetches the chosen range, then all time again from the All time button", async () => {
+  it("fetches the chosen range, then all time from the All time button", async () => {
     const user = userEvent.setup();
     render(<Audit />);
     const allTime = await screen.findByRole("button", { name: "All time" });
-    expect(allTime).toBeDisabled();
 
     fireEvent.change(screen.getByTestId("start-date-input"), {
       target: { value: "2026-11-02" },
@@ -178,7 +187,6 @@ describe("Audit", () => {
     await waitFor(() => expect(api.getAuditOverview).toHaveBeenCalledTimes(2));
     expect(api.getAuditOverview.mock.calls[1][0]).toMatchObject({
       startDate: "2026-11-02",
-      endDate: undefined,
       timeZone: "Asia/Shanghai",
     });
 
@@ -189,6 +197,7 @@ describe("Audit", () => {
       endDate: undefined,
     });
     expect(screen.getByTestId("start-date-input")).toHaveValue("");
+    expect(screen.getByTestId("end-date-input")).toHaveValue("");
     expect(allTime).toBeDisabled();
   });
 

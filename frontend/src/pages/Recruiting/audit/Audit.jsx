@@ -212,9 +212,12 @@ const Audit = () => {
   // Dates are taken in the viewer's profile zone: today's cap on the
   // picker, and the days the server counts submissions on.
   const viewerTimezone = useViewerTimezone();
-  const today = viewerTimezone ? todayYmdInTz(viewerTimezone) : undefined;
+  const today = viewerTimezone ? todayYmdInTz(viewerTimezone) : "";
+  // This month so far, as on the dashboard.
+  const defaultStart = today ? `${today.slice(0, 8)}01` : "";
+  const defaultEnd = today;
 
-  // Empty dates leave that end of the range open; both empty is all time.
+  // An empty date leaves that end of the range open; both empty is all time.
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   // Remounts the picker so "All time" clears its inputs.
@@ -253,8 +256,11 @@ const Audit = () => {
   );
 
   useEffect(() => {
-    if (viewerTimezone) fetchOverview(null, "", "");
-  }, [viewerTimezone, fetchOverview]);
+    if (!viewerTimezone) return;
+    setStartDate(defaultStart);
+    setEndDate(defaultEnd);
+    fetchOverview(null, defaultStart, defaultEnd);
+  }, [viewerTimezone, defaultStart, defaultEnd, fetchOverview]);
 
   const handleDateChange = ({ startDate: s, endDate: e }) => {
     setStartDate(s);
@@ -293,7 +299,7 @@ const Audit = () => {
 
   const retry = () =>
     selectedJobIds === null
-      ? fetchOverview(null, "", "")
+      ? fetchOverview(null, defaultStart, defaultEnd)
       : fetchOverview(selectedJobIds, startDate, endDate);
 
   if (!overview || selectedJobIds === null) {
@@ -333,9 +339,13 @@ const Audit = () => {
 
       <div className="flex flex-wrap items-start gap-6">
         <div className="flex items-center gap-2.5">
+          {/* Seeded from the range held, not this month, so a remount
+              after "All time" comes back empty. */}
           <DateRangePicker
             key={pickerKey}
-            today={today}
+            defaultStartDate={startDate}
+            defaultEndDate={endDate}
+            today={today || undefined}
             onChange={handleDateChange}
           />
           <Button
