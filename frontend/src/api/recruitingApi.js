@@ -314,7 +314,7 @@ export const getOtherApplications = (id) =>
 
 /**
  * Fetch the cross-posting recruiting audit overview: open positions,
- * every job (for the selector), and the stage/daily-trend breakdown for
+ * every job (for the selector), and the stage breakdown for
  * the given date range and job selection.
  *
  * @param {{startDate: string, endDate: string, jobIds?: number[]}} params

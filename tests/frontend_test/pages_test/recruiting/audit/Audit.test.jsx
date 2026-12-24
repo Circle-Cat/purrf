@@ -35,10 +35,6 @@ const OVERVIEW = {
     { jobId: 2, jobTitle: "Frontend Engineer", stage: "tech", count: 2 },
     { jobId: 4, jobTitle: "Mentor", stage: "hired", count: 5 },
   ],
-  dailyTrend: [
-    { jobId: 1, jobTitle: "Backend Engineer", date: "2026-06-01", count: 2 },
-    { jobId: 1, jobTitle: "Backend Engineer", date: "2026-06-02", count: 1 },
-  ],
 };
 
 describe("Audit", () => {
