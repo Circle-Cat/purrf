@@ -42,14 +42,17 @@ class AuditController:
     async def get_overview(
         self,
         current_user: UserContextDto,
-        start_date: date = Query(..., alias="startDate"),
-        end_date: date = Query(..., alias="endDate"),
+        start_date: Annotated[date | None, Query(alias="startDate")] = None,
+        end_date: Annotated[date | None, Query(alias="endDate")] = None,
         job_ids: Annotated[list[int], Query(alias="jobIds")] = [],
+        time_zone: Annotated[str | None, Query(alias="timeZone")] = None,
     ):
         """Return the audit page's open-positions count, job list, and stage
-        breakdown for the given date range and job selection."""
+        breakdown for the given date range and job selection. A date left
+        out leaves that end of the range open; ``timeZone`` is the IANA zone
+        the dates are taken in, UTC when left out."""
         async with self.database.session() as session:
             result = await self.audit_service.get_overview(
-                session, start_date, end_date, job_ids
+                session, start_date, end_date, job_ids, time_zone
             )
         return api_response(message="Audit overview fetched.", data=result)
