@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import axios from "axios";
 import request from "@/utils/request";
 import {
   withdrawReview,
@@ -38,6 +39,7 @@ import {
   submitEvaluation,
   getEvaluationsForApplication,
   getApplicationEmails,
+  getAuditOverview,
   sendApplicationEmail,
   getApplicationEmailTemplates,
   applicationEmailAttachmentUrl,
@@ -379,6 +381,17 @@ describe("recruitingApi", () => {
     await withdrawReview(41);
     expect(request.post).toHaveBeenCalledWith(
       "/recruiting/jobs/41/review/withdraw",
+    );
+  });
+
+  it("getAuditOverview sends job ids as a repeated key and leaves out open dates", async () => {
+    request.get.mockResolvedValue({ data: {} });
+    await getAuditOverview({ jobIds: [7, 12], timeZone: "Asia/Shanghai" });
+
+    const [url, config] = request.get.mock.calls[0];
+    expect(url).toBe("/recruiting/audit/overview");
+    expect(axios.getUri({ url, ...config })).toBe(
+      "/recruiting/audit/overview?jobIds=7&jobIds=12&timeZone=Asia%2FShanghai",
     );
   });
 });
