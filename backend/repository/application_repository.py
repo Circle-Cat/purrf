@@ -278,47 +278,6 @@ class ApplicationRepository:
         result = await session.execute(stmt)
         return [(row.job_id, row.stage, row.count) for row in result.all()]
 
-    async def count_by_job_and_day(
-        self,
-        session: AsyncSession,
-        start_date: date,
-        end_date: date,
-        job_ids: list[int] | None,
-    ) -> list[tuple[int, date, int]]:
-        """Application counts grouped by job and submission day, for the
-        recruiting audit page's daily trend line chart.
-
-        Args:
-            session (AsyncSession): The active DB session.
-            start_date (date): Inclusive lower bound on the calendar date
-                portion of ``created_datetime``.
-            end_date (date): Inclusive upper bound on the calendar date
-                portion of ``created_datetime``.
-            job_ids (list[int] | None): Restrict to these jobs; None or an
-                empty list means every job.
-
-        Returns:
-            list[tuple[int, date, int]]: (job_id, day, count) rows, one
-                per (job, day) combination with at least one matching
-                application.
-        """
-        created_date = cast(
-            func.timezone("UTC", ApplicationEntity.created_datetime), Date
-        )
-        stmt = (
-            select(
-                ApplicationEntity.job_id,
-                created_date.label("day"),
-                func.count().label("count"),
-            )
-            .where(created_date >= start_date, created_date <= end_date)
-            .group_by(ApplicationEntity.job_id, created_date)
-        )
-        if job_ids:
-            stmt = stmt.where(ApplicationEntity.job_id.in_(job_ids))
-        result = await session.execute(stmt)
-        return [(row.job_id, row.day, row.count) for row in result.all()]
-
     async def get_latest_by_job_and_user(
         self, session: AsyncSession, job_id: int, user_id: int
     ) -> ApplicationEntity | None:
