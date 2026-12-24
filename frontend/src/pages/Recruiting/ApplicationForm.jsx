@@ -270,7 +270,7 @@ const ApplicationForm = ({
       .catch(() => {
         // Prefill is a convenience; a failure just leaves the form at its
         // normal empty initial state. Saving that over the profile would
-        // delete what it holds, so that is no longer the default.
+        // delete what it holds, so saving back starts unticked.
         if (!cancelled) setSaveToProfile(false);
       })
       .then(() => draftLoad)

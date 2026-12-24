@@ -3,7 +3,6 @@ import { describe, it, expect } from "vitest";
 import {
   buildNewWriteBackRows,
   buildWriteBackPayload,
-  hasPersonalWriteBackInput,
 } from "@/pages/Recruiting/profileWriteBack";
 
 const COMPLETE_EDUCATION = {
@@ -120,30 +119,6 @@ describe("buildNewWriteBackRows", () => {
   });
 });
 
-describe("hasPersonalWriteBackInput", () => {
-  // Pinned here rather than through the application form: that form now
-  // requires a name and a timezone of every submission, so by the time one
-  // goes out this can no longer be false. The guard stays because
-  // `buildWriteBackPayload` is not the form's alone to reason about.
-  it("is false for an empty personal block", () => {
-    expect(hasPersonalWriteBackInput({})).toBe(false);
-    expect(hasPersonalWriteBackInput(undefined)).toBe(false);
-  });
-
-  it("is false when every field is whitespace", () => {
-    expect(hasPersonalWriteBackInput({ firstName: " ", lastName: "  " })).toBe(
-      false,
-    );
-  });
-
-  it("is true as soon as any one of the four fields is filled", () => {
-    expect(hasPersonalWriteBackInput({ firstName: "Ann" })).toBe(true);
-    expect(hasPersonalWriteBackInput({ lastName: "Liu" })).toBe(true);
-    expect(hasPersonalWriteBackInput({ linkedin: "x" })).toBe(true);
-    expect(hasPersonalWriteBackInput({ timezone: "Asia/Taipei" })).toBe(true);
-  });
-});
-
 describe("buildWriteBackPayload only writes blocks the posting showed", () => {
   // Pinned here rather than through the form: after the read invariant, a
   // hidden block's rows always equal the profile's, so the form cannot
@@ -214,14 +189,24 @@ describe("buildWriteBackPayload only writes blocks the posting showed", () => {
     ).toEqual(["user"]);
   });
 
-  it("keeps what the form does not collect, and a link it never held", () => {
+  it("takes the form's personal fields and keeps what it does not collect", () => {
     const stored = {
       ...STORED.user,
       preferredName: "Candy",
       communicationMethod: "google_chat",
       linkedinLink: "https://linkedin.com/in/cand",
     };
-    expect(buildWriteBackPayload(stored, rows, PERSONAL).user).toEqual(stored);
+    const fromForm = {
+      firstName: "Renamed",
+      lastName: "Person",
+      timezone: "Europe/Berlin",
+    };
+    expect(buildWriteBackPayload(stored, rows, fromForm).user).toEqual({
+      ...stored,
+      firstName: "Renamed",
+      lastName: "Person",
+      timezone: "Europe/Berlin",
+    });
   });
 
   it("clears a shown block the candidate emptied", () => {

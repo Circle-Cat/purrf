@@ -5,15 +5,13 @@ import {
 } from "@/pages/Profile/profileValidation";
 
 /**
- * Map `ApplicationForm`'s `profileValue` into candidate NEW rows for
- * profile write-back, in PATCH-request shape. Only complete rows are
- * included (see `isCompleteEducationRow`/`isCompleteExperienceRow`) -- the
- * backend's profile DTO requires those fields and would reject the whole
- * PATCH otherwise. Row `id`s are dropped: this form's rows carry local
- * `rpf-*` ids that don't exist in the profile DB, so omitting `id` makes
- * each row a fresh create. Personal fields are intentionally excluded --
- * this form never collects the timezone/communicationMethod the backend's
- * `user` object requires.
+ * Map `ApplicationForm`'s education and experience rows into profile
+ * write-back rows, in PATCH-request shape. Only complete rows are included
+ * (see `isCompleteEducationRow`/`isCompleteExperienceRow`) -- the backend's
+ * profile DTO requires those fields and would reject the whole PATCH
+ * otherwise. A row that came from the profile keeps its profile id so the
+ * backend updates it; a row added on the form has none and is created.
+ * Personal fields are built separately (see `buildWriteBackPayload`).
  *
  * @param {{education?: object[], experience?: object[]}} profileValue
  * @returns {{education: object[], workHistory: object[]}}
@@ -51,22 +49,6 @@ export const buildNewWriteBackRows = (profileValue) => {
 
   return { education, workHistory };
 };
-
-/**
- * Whether the application form collected any personal input worth writing
- * back (first/last name, LinkedIn, or timezone). Used to skip the profile
- * fetch entirely when there is nothing personal AND no complete rows.
- *
- * @param {{firstName?: string, lastName?: string, linkedin?: string, timezone?: string}|undefined} personal
- * @returns {boolean}
- */
-export const hasPersonalWriteBackInput = (personal) =>
-  Boolean(
-    personal?.firstName?.trim() ||
-    personal?.lastName?.trim() ||
-    personal?.linkedin?.trim() ||
-    personal?.timezone?.trim(),
-  );
 
 /**
  * Build the six-key `user` request object from the form's personal fields
