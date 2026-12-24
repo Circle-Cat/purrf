@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { toast } from "sonner";
@@ -126,12 +132,89 @@ describe("PostingEditor", () => {
   // form -- so the buttons always sit right under it.
   it("renders Cancel and Save inside the preview column", () => {
     renderAt("/postings/new");
-    const previewColumn = screen.getByText("Preview").parentElement;
+    const previewColumn =
+      screen.getByText("Preview").parentElement.parentElement;
     for (const name of ["Cancel", "Save"]) {
       expect(previewColumn).toContainElement(
         screen.getByRole("button", { name }),
       );
     }
+  });
+
+  const renderEditing = (questions) => {
+    api.getJob.mockResolvedValue({
+      data: {
+        id: 5,
+        title: "Loaded",
+        description: "",
+        kind: "activity",
+        cooldownDays: null,
+        formSchema: { questions },
+        pipelineConfig: { ownerId: 9, stages: [] },
+      },
+    });
+    const router = createMemoryRouter(
+      [{ path: "/postings/:id/edit", element: <PostingEditor /> }],
+      { initialEntries: ["/postings/5/edit"] },
+    );
+    render(<RouterProvider router={router} />);
+    return screen.findByDisplayValue("Loaded");
+  };
+  const previewColumn = () =>
+    within(screen.getByText("Preview").parentElement.parentElement);
+
+  it("shows no Preview as while no question is restricted", async () => {
+    await renderEditing([{ id: "q1", type: "short_text", label: "Anyone" }]);
+    expect(screen.queryByText("Preview as")).not.toBeInTheDocument();
+  });
+
+  it("shows Preview as in the preview header and switches the preview", async () => {
+    await renderEditing([
+      {
+        id: "q1",
+        type: "short_text",
+        label: "Staff badge",
+        audience: "internal",
+      },
+    ]);
+    expect(screen.getByText("Preview").parentElement).toContainElement(
+      screen.getByRole("group", { name: "Preview as" }),
+    );
+    expect(previewColumn().getByText("Internal only")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "External" }));
+    expect(screen.getByRole("button", { name: "External" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(previewColumn().queryByText("Staff badge")).not.toBeInTheDocument();
+  });
+
+  // A pick left over from before the toggle hid would silently hide the
+  // question the author just restricted.
+  it("comes back on All after every restriction was lifted and one is added again", async () => {
+    const user = userEvent.setup();
+    await renderEditing([
+      {
+        id: "q1",
+        type: "short_text",
+        label: "Staff badge",
+        audience: "internal",
+      },
+    ]);
+    await user.click(screen.getByRole("button", { name: "External" }));
+
+    await user.click(screen.getByRole("combobox", { name: "Shown to" }));
+    await user.click(screen.getByRole("option", { name: "Everyone" }));
+    expect(screen.queryByText("Preview as")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("combobox", { name: "Shown to" }));
+    await user.click(screen.getByRole("option", { name: "Internal only" }));
+    expect(screen.getByRole("button", { name: "All" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(previewColumn().getByText("Staff badge")).toBeInTheDocument();
   });
 
   it("does not send a draft that fails validation", async () => {
