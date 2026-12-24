@@ -11,9 +11,6 @@ from backend.dto.job_config_dto import (
     ScreenRulesDto,
 )
 
-# Question types whose answer is free text a candidate typed.
-_TEXT_ANSWER_TYPES = ("short_text", "long_text")
-
 
 class JobCreateDto(BaseRequestDto):
     """Request body for creating/updating a posting (incl. all config)."""
@@ -74,16 +71,13 @@ class JobCreateDto(BaseRequestDto):
 
         Each ``answer`` rule's question_id must reference a question in
         form_schema; when that question is a choice question, the rule's
-        value(s) must be among its options. An ``email_domain_in`` rule must
-        point at a free-text question: on any other its domains could never
-        match.
+        value(s) must be among its options.
 
         Returns:
             JobCreateDto: self, when valid.
 
         Raises:
-            ValueError: On a dangling question_id, an out-of-options value,
-                or an ``email_domain_in`` rule on a non-text question.
+            ValueError: On a dangling question_id or an out-of-options value.
         """
         if not self.screen_rules:
             return self
@@ -99,13 +93,6 @@ class JobCreateDto(BaseRequestDto):
                 raise ValueError(
                     f"screen-rule {rule.id} references unknown question {cond.question_id}"
                 )
-            if cond.operator == "email_domain_in":
-                if q.type not in _TEXT_ANSWER_TYPES:
-                    raise ValueError(
-                        f"screen-rule {rule.id} email_domain_in needs a text "
-                        f"question, but {q.id} is {q.type}"
-                    )
-                continue
             if q.type in ("single_choice", "multi_choice"):
                 values = cond.value if isinstance(cond.value, list) else [cond.value]
                 bad = [v for v in values if v not in (q.options or [])]
@@ -159,6 +146,9 @@ class PublicJobDto(BaseDto):
     review states (``pending_close``, ``pending_reopen``) that say what
     recruiting is doing, while all the candidate can act on is whether this
     posting still takes a submission.
+
+    ``viewer_is_internal`` is the viewer's own account type, not posting
+    config; the form uses it to show only the questions meant for them.
     """
 
     id: int
@@ -169,6 +159,7 @@ class PublicJobDto(BaseDto):
     form_schema: dict | None = None
     profile_config: dict | None = None
     accepting_applications: bool
+    viewer_is_internal: bool = False
 
 
 class PublicJobSummaryDto(BaseDto):

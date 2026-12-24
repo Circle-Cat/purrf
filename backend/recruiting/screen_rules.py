@@ -59,31 +59,6 @@ def _email_domain_matches(condition: dict, domains: set[str]) -> bool:
     return False
 
 
-def _answer_email_domain(answer: str) -> str | None:
-    """The domain of a free-text answer read as an email address.
-
-    The question asks for one address. Whitespace anywhere in the answer is
-    dropped first, so a stray space does not cost a candidate the match. An
-    answer that is still not one address -- no ``@``, nothing before it, or
-    several addresses -- has no domain, so the rule does not match and the
-    application goes to a person. Beyond that the address is not checked to
-    be well formed. Whole-domain comparison, so ``x@evilcirclecat.org`` is
-    not ``circlecat.org``.
-
-    Args:
-        answer (str): The lowercased answer.
-
-    Returns:
-        str | None: The text after the ``@``; None when the answer is not a
-        single address.
-    """
-    address = "".join(answer.split())
-    if address.count("@") != 1 or any(sep in address for sep in ",;"):
-        return None
-    local, _, domain = address.partition("@")
-    return domain if local else None
-
-
 def _answer_matches(condition: dict, answers: dict) -> bool:
     """True when the candidate's answer satisfies an answer condition.
 
@@ -104,8 +79,6 @@ def _answer_matches(condition: dict, answers: dict) -> bool:
     answer = str(answers[question_id]).lower()
     values = _normalized_values(condition.get("value", ""))
     operator = condition.get("operator")
-    if operator == "email_domain_in":
-        return _answer_email_domain(answer) in values
     if operator == "equals":
         return answer == values[0]
     if operator == "in":
@@ -115,13 +88,17 @@ def _answer_matches(condition: dict, answers: dict) -> bool:
     return False
 
 
-def _rule_matches(rule: dict, domains: set[str], answers: dict) -> bool:
+def _rule_matches(
+    rule: dict, domains: set[str], answers: dict, is_internal: bool
+) -> bool:
     """True when a single rule's condition is satisfied.
 
     Args:
         rule (dict): One entry of ``screen_rules["rules"]``.
         domains (set[str]): The candidate's lowercased email domains.
         answers (dict): The submission's question_id -> answer value map.
+        is_internal (bool): Whether the applicant signs in with an internal
+            account.
 
     Returns:
         bool: Whether the rule's condition matches.
@@ -132,10 +109,18 @@ def _rule_matches(rule: dict, domains: set[str], answers: dict) -> bool:
         return _email_domain_matches(condition, domains)
     if source == "answer":
         return _answer_matches(condition, answers)
+    if source == "internal_account":
+        return is_internal
     return False
 
 
-def evaluate(screen_rules: dict | None, emails: list[str], answers: dict) -> dict:
+def evaluate(
+    screen_rules: dict | None,
+    emails: list[str],
+    answers: dict,
+    *,
+    is_internal: bool,
+) -> dict:
     """Evaluate a job's screen_rules against one submission.
 
     Args:
@@ -147,6 +132,8 @@ def evaluate(screen_rules: dict | None, emails: list[str], answers: dict) -> dic
             addresses — email_domain rules match against any of them, not
             just the contact address.
         answers (dict): The submission's question_id -> answer value map.
+        is_internal (bool): Whether the applicant signs in with an internal
+            account — internal_account rules match on this.
 
     Returns:
         dict: ``{"action": "reject" | "auto_hire" | None, "rule_id": str |
@@ -164,7 +151,7 @@ def evaluate(screen_rules: dict | None, emails: list[str], answers: dict) -> dic
         if (
             action in _ACTION_PRIORITY
             and action not in matched
-            and _rule_matches(rule, domains, answers)
+            and _rule_matches(rule, domains, answers, is_internal)
         ):
             matched[action] = rule.get("id")
     for action in _ACTION_PRIORITY:

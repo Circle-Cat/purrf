@@ -12,32 +12,34 @@ def _rule(id, source, operator, value, action, question_id=None):
 
 class TestScreenRulesEvaluate(unittest.TestCase):
     def test_none_screen_rules_no_match(self):
-        result = screen_rules.evaluate(None, ["a@google.com"], {})
+        result = screen_rules.evaluate(None, ["a@google.com"], {}, is_internal=False)
         self.assertEqual(result, {"action": None, "rule_id": None})
 
     def test_empty_rules_list_no_match(self):
-        result = screen_rules.evaluate({"rules": []}, ["a@google.com"], {})
+        result = screen_rules.evaluate(
+            {"rules": []}, ["a@google.com"], {}, is_internal=False
+        )
         self.assertEqual(result, {"action": None, "rule_id": None})
 
     def test_email_domain_equals_matches(self):
         rules = {
             "rules": [_rule("r1", "email_domain", "equals", "google.com", "reject")]
         }
-        result = screen_rules.evaluate(rules, ["a@google.com"], {})
+        result = screen_rules.evaluate(rules, ["a@google.com"], {}, is_internal=False)
         self.assertEqual(result, {"action": "reject", "rule_id": "r1"})
 
     def test_email_domain_equals_is_case_insensitive(self):
         rules = {
             "rules": [_rule("r1", "email_domain", "equals", "Google.com", "reject")]
         }
-        result = screen_rules.evaluate(rules, ["a@GOOGLE.COM"], {})
+        result = screen_rules.evaluate(rules, ["a@GOOGLE.COM"], {}, is_internal=False)
         self.assertEqual(result, {"action": "reject", "rule_id": "r1"})
 
     def test_email_domain_equals_no_match(self):
         rules = {
             "rules": [_rule("r1", "email_domain", "equals", "google.com", "reject")]
         }
-        result = screen_rules.evaluate(rules, ["a@yahoo.com"], {})
+        result = screen_rules.evaluate(rules, ["a@yahoo.com"], {}, is_internal=False)
         self.assertEqual(result, {"action": None, "rule_id": None})
 
     def test_email_domain_in_matches(self):
@@ -52,21 +54,23 @@ class TestScreenRulesEvaluate(unittest.TestCase):
                 )
             ]
         }
-        result = screen_rules.evaluate(rules, ["a@circlecat.org"], {})
+        result = screen_rules.evaluate(
+            rules, ["a@circlecat.org"], {}, is_internal=False
+        )
         self.assertEqual(result, {"action": "auto_hire", "rule_id": "r1"})
 
     def test_email_domain_not_in_matches_excluded_domain(self):
         rules = {
             "rules": [_rule("r1", "email_domain", "not_in", ["google.com"], "reject")]
         }
-        result = screen_rules.evaluate(rules, ["a@yahoo.com"], {})
+        result = screen_rules.evaluate(rules, ["a@yahoo.com"], {}, is_internal=False)
         self.assertEqual(result, {"action": "reject", "rule_id": "r1"})
 
     def test_email_domain_not_in_no_match_for_listed_domain(self):
         rules = {
             "rules": [_rule("r1", "email_domain", "not_in", ["google.com"], "reject")]
         }
-        result = screen_rules.evaluate(rules, ["a@google.com"], {})
+        result = screen_rules.evaluate(rules, ["a@google.com"], {}, is_internal=False)
         self.assertEqual(result, {"action": None, "rule_id": None})
 
     def test_email_domain_equals_matches_any_of_multiple_emails(self):
@@ -75,14 +79,18 @@ class TestScreenRulesEvaluate(unittest.TestCase):
                 _rule("r1", "email_domain", "equals", "circlecat.org", "auto_hire")
             ]
         }
-        result = screen_rules.evaluate(rules, ["a@yahoo.com", "a@circlecat.org"], {})
+        result = screen_rules.evaluate(
+            rules, ["a@yahoo.com", "a@circlecat.org"], {}, is_internal=False
+        )
         self.assertEqual(result, {"action": "auto_hire", "rule_id": "r1"})
 
     def test_email_domain_in_matches_any_of_multiple_emails(self):
         rules = {
             "rules": [_rule("r1", "email_domain", "in", ["circlecat.org"], "auto_hire")]
         }
-        result = screen_rules.evaluate(rules, ["a@yahoo.com", "a@circlecat.org"], {})
+        result = screen_rules.evaluate(
+            rules, ["a@yahoo.com", "a@circlecat.org"], {}, is_internal=False
+        )
         self.assertEqual(result, {"action": "auto_hire", "rule_id": "r1"})
 
     def test_email_domain_not_in_no_match_when_any_email_holds_listed_domain(self):
@@ -93,7 +101,9 @@ class TestScreenRulesEvaluate(unittest.TestCase):
                 _rule("r1", "email_domain", "not_in", ["circlecat.org"], "reject")
             ]
         }
-        result = screen_rules.evaluate(rules, ["a@yahoo.com", "a@circlecat.org"], {})
+        result = screen_rules.evaluate(
+            rules, ["a@yahoo.com", "a@circlecat.org"], {}, is_internal=False
+        )
         self.assertEqual(result, {"action": None, "rule_id": None})
 
     def test_email_domain_no_emails_never_matches_equals_or_in(self):
@@ -103,7 +113,7 @@ class TestScreenRulesEvaluate(unittest.TestCase):
                 _rule("r2", "email_domain", "in", ["circlecat.org"], "reject"),
             ]
         }
-        result = screen_rules.evaluate(rules, [], {})
+        result = screen_rules.evaluate(rules, [], {}, is_internal=False)
         self.assertEqual(result, {"action": None, "rule_id": None})
 
     def test_email_domain_no_emails_matches_not_in(self):
@@ -114,14 +124,16 @@ class TestScreenRulesEvaluate(unittest.TestCase):
                 _rule("r1", "email_domain", "not_in", ["circlecat.org"], "reject")
             ]
         }
-        result = screen_rules.evaluate(rules, [], {})
+        result = screen_rules.evaluate(rules, [], {}, is_internal=False)
         self.assertEqual(result, {"action": "reject", "rule_id": "r1"})
 
     def test_answer_equals_matches(self):
         rules = {
             "rules": [_rule("r1", "answer", "equals", "no", "reject", question_id="q1")]
         }
-        result = screen_rules.evaluate(rules, ["a@b.com"], {"q1": "no"})
+        result = screen_rules.evaluate(
+            rules, ["a@b.com"], {"q1": "no"}, is_internal=False
+        )
         self.assertEqual(result, {"action": "reject", "rule_id": "r1"})
 
     def test_answer_in_matches(self):
@@ -130,7 +142,9 @@ class TestScreenRulesEvaluate(unittest.TestCase):
                 _rule("r1", "answer", "in", ["no", "maybe"], "reject", question_id="q1")
             ]
         }
-        result = screen_rules.evaluate(rules, ["a@b.com"], {"q1": "maybe"})
+        result = screen_rules.evaluate(
+            rules, ["a@b.com"], {"q1": "maybe"}, is_internal=False
+        )
         self.assertEqual(result, {"action": "reject", "rule_id": "r1"})
 
     def test_answer_not_in_matches(self):
@@ -139,84 +153,16 @@ class TestScreenRulesEvaluate(unittest.TestCase):
                 _rule("r1", "answer", "not_in", ["yes"], "reject", question_id="q1")
             ]
         }
-        result = screen_rules.evaluate(rules, ["a@b.com"], {"q1": "no"})
+        result = screen_rules.evaluate(
+            rules, ["a@b.com"], {"q1": "no"}, is_internal=False
+        )
         self.assertEqual(result, {"action": "reject", "rule_id": "r1"})
-
-    def _answer_domain_rules(self):
-        return {
-            "rules": [
-                _rule(
-                    "r1",
-                    "answer",
-                    "email_domain_in",
-                    ["circlecat.org", "u.circlecat.org"],
-                    "auto_hire",
-                    question_id="q2",
-                )
-            ]
-        }
-
-    def test_answer_email_domain_in_matches_typed_address(self):
-        # The candidate's own addresses are elsewhere: only the answer counts.
-        result = screen_rules.evaluate(
-            self._answer_domain_rules(),
-            ["jane@gmail.com"],
-            {"q2": "  Jane.Doe@U.CircleCat.org "},
-        )
-        self.assertEqual(result, {"action": "auto_hire", "rule_id": "r1"})
-
-    def test_answer_email_domain_in_drops_whitespace_inside_the_address(self):
-        for answer in (
-            "jane @ circlecat.org",
-            "jane@circle cat.org",
-            "ja\tne@circlecat.org\n",
-        ):
-            with self.subTest(answer=answer):
-                result = screen_rules.evaluate(
-                    self._answer_domain_rules(), [], {"q2": answer}
-                )
-                self.assertEqual(result, {"action": "auto_hire", "rule_id": "r1"})
-
-    def test_answer_email_domain_in_ignores_candidate_emails(self):
-        result = screen_rules.evaluate(
-            self._answer_domain_rules(),
-            ["jane@circlecat.org"],
-            {"q2": "jane@gmail.com"},
-        )
-        self.assertEqual(result, {"action": None, "rule_id": None})
-
-    def test_answer_email_domain_in_compares_the_whole_domain(self):
-        result = screen_rules.evaluate(
-            self._answer_domain_rules(),
-            [],
-            {"q2": "jane@evilcirclecat.org"},
-        )
-        self.assertEqual(result, {"action": None, "rule_id": None})
-
-    def test_answer_email_domain_in_matches_only_a_single_address(self):
-        for answer in (
-            "jane",
-            "circlecat.org",
-            "@circlecat.org",
-            "",
-            # One address only: two never match, whichever comes last.
-            "jane@gmail.com,jane@circlecat.org",
-            "jane@circlecat.org, jane@u.circlecat.org",
-            "jane@gmail.com; jane@circlecat.org",
-            "jane@gmail.com jane@circlecat.org",
-            "jane@circlecat.org@gmail.com",
-        ):
-            with self.subTest(answer=answer):
-                result = screen_rules.evaluate(
-                    self._answer_domain_rules(), [], {"q2": answer}
-                )
-                self.assertEqual(result, {"action": None, "rule_id": None})
 
     def test_unanswered_question_never_matches(self):
         rules = {
             "rules": [_rule("r1", "answer", "equals", "no", "reject", question_id="q1")]
         }
-        result = screen_rules.evaluate(rules, ["a@b.com"], {})
+        result = screen_rules.evaluate(rules, ["a@b.com"], {}, is_internal=False)
         self.assertEqual(result, {"action": None, "rule_id": None})
 
     def test_reject_wins_over_auto_hire_regardless_of_order(self):
@@ -226,7 +172,9 @@ class TestScreenRulesEvaluate(unittest.TestCase):
                 _rule("r2", "answer", "equals", "no", "reject", question_id="q1"),
             ]
         }
-        result = screen_rules.evaluate(rules, ["a@google.com"], {"q1": "no"})
+        result = screen_rules.evaluate(
+            rules, ["a@google.com"], {"q1": "no"}, is_internal=False
+        )
         self.assertEqual(result, {"action": "reject", "rule_id": "r2"})
 
     def test_unknown_action_is_ignored(self):
@@ -238,7 +186,9 @@ class TestScreenRulesEvaluate(unittest.TestCase):
                 _rule("r2", "answer", "equals", "no", "auto_hire", question_id="q1"),
             ]
         }
-        result = screen_rules.evaluate(rules, ["a@google.com"], {"q1": "no"})
+        result = screen_rules.evaluate(
+            rules, ["a@google.com"], {"q1": "no"}, is_internal=False
+        )
         self.assertEqual(result, {"action": "auto_hire", "rule_id": "r2"})
 
     def test_first_match_wins_within_same_action_type(self):
@@ -248,8 +198,48 @@ class TestScreenRulesEvaluate(unittest.TestCase):
                 _rule("r2", "email_domain", "in", ["google.com"], "reject"),
             ]
         }
-        result = screen_rules.evaluate(rules, ["a@google.com"], {})
+        result = screen_rules.evaluate(rules, ["a@google.com"], {}, is_internal=False)
         self.assertEqual(result, {"action": "reject", "rule_id": "r1"})
+
+    def test_internal_account_matches_internal_applicant(self):
+        rules = {
+            "rules": [
+                {
+                    "id": "r1",
+                    "condition": {"source": "internal_account"},
+                    "action": "auto_hire",
+                }
+            ]
+        }
+        result = screen_rules.evaluate(rules, ["a@b.com"], {}, is_internal=True)
+        self.assertEqual(result, {"action": "auto_hire", "rule_id": "r1"})
+
+    def test_internal_account_does_not_match_external_applicant(self):
+        rules = {
+            "rules": [
+                {
+                    "id": "r1",
+                    "condition": {"source": "internal_account"},
+                    "action": "auto_hire",
+                }
+            ]
+        }
+        result = screen_rules.evaluate(rules, ["a@b.com"], {}, is_internal=False)
+        self.assertEqual(result, {"action": None, "rule_id": None})
+
+    def test_reject_rule_still_beats_internal_auto_hire(self):
+        rules = {
+            "rules": [
+                {
+                    "id": "r1",
+                    "condition": {"source": "internal_account"},
+                    "action": "auto_hire",
+                },
+                _rule("r2", "email_domain", "equals", "google.com", "reject"),
+            ]
+        }
+        result = screen_rules.evaluate(rules, ["a@google.com"], {}, is_internal=True)
+        self.assertEqual(result, {"action": "reject", "rule_id": "r2"})
 
 
 if __name__ == "__main__":

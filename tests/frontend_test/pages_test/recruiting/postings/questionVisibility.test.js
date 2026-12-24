@@ -5,6 +5,7 @@ import { describe, it, expect } from "vitest";
 import {
   pruneAnswers,
   visibleQuestions,
+  hasAudienceRestriction,
 } from "@/pages/Recruiting/postings/questionVisibility";
 
 // Contract shared with form_visibility_test.py. See the fixture's own comment:
@@ -28,7 +29,7 @@ const visibleIds = (questions, answers) =>
 describe("shared visibility vectors", () => {
   it("loaded the fixture", () => {
     // A path typo would otherwise turn the whole contract into a no-op.
-    expect(VECTORS.cases.length).toBeGreaterThanOrEqual(24);
+    expect(VECTORS.cases.length).toBeGreaterThanOrEqual(31);
   });
 
   it("names every case distinctly", () => {
@@ -40,28 +41,39 @@ describe("shared visibility vectors", () => {
 
   it.each(VECTORS.cases)(
     "visible set: $name",
-    ({ questions, answers, visible }) => {
-      expect(visibleIds(questions, answers)).toEqual(visible);
+    ({ questions, answers, visible, internal }) => {
+      expect(
+        visibleQuestions(questions, answers, internal ?? false).map(
+          (q) => q.id ?? null,
+        ),
+      ).toEqual(visible);
     },
   );
 
   it.each(VECTORS.cases)(
     "kept answers: $name",
-    ({ questions, answers, pruned }) => {
-      expect(pruneAnswers(questions, answers)).toEqual(pruned);
+    ({ questions, answers, pruned, internal }) => {
+      expect(pruneAnswers(questions, answers, internal ?? false)).toEqual(
+        pruned,
+      );
     },
   );
 
   it.each(VECTORS.cases)(
     "pruning twice changes nothing: $name",
-    ({ questions, answers, pruned }) => {
+    ({ questions, answers, pruned, internal }) => {
       // The renderer resolves visibility against whatever the last write
       // stored, so this side has to be as stable under repetition as the
       // server is. Asserted against the vector rather than against the first
       // pass, so an implementation that prunes nothing cannot satisfy it.
-      expect(pruneAnswers(questions, pruneAnswers(questions, answers))).toEqual(
-        pruned,
-      );
+      const isInternal = internal ?? false;
+      expect(
+        pruneAnswers(
+          questions,
+          pruneAnswers(questions, answers, isInternal),
+          isInternal,
+        ),
+      ).toEqual(pruned);
     },
   );
 });
@@ -90,5 +102,21 @@ describe("visibleQuestions", () => {
       { id: "q1" },
     ];
     expect(visibleIds(questions, { q1: "Yes" })).toEqual(["q2", "q1"]);
+  });
+});
+
+describe("hasAudienceRestriction", () => {
+  it("is true only when some question is limited to one audience", () => {
+    expect(hasAudienceRestriction()).toBe(false);
+    expect(hasAudienceRestriction(null)).toBe(false);
+    expect(
+      hasAudienceRestriction([{ id: "a" }, { id: "b", audience: "all" }]),
+    ).toBe(false);
+    expect(
+      hasAudienceRestriction([{ id: "a" }, { id: "b", audience: "external" }]),
+    ).toBe(true);
+    expect(hasAudienceRestriction([{ id: "a", audience: "internal" }])).toBe(
+      true,
+    );
   });
 });

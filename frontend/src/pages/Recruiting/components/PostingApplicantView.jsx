@@ -22,11 +22,18 @@ import RecruitingProfileForm from "@/pages/Recruiting/components/RecruitingProfi
  *          onResumeStored?: (resume: {sha256: string, objectKey: string}) => void,
  *          existingResume?: {applicationId: number} | null,
  *          draftResumeOnFile?: boolean,
- *          afterProfile?: import("react").ReactNode}} props
+ *          afterProfile?: import("react").ReactNode,
+ *          isInternal?: boolean,
+ *          previewAudience?: "all"|"external"|"internal"}} props
  *
  * `draftResumeOnFile` says the résumé shown as attached came from a saved
  * draft (see `RecruitingProfileForm`). `afterProfile` is rendered between the
  * profile blocks and the posting's questions; omitted, nothing is.
+ * `isInternal` selects which audience-restricted questions are shown.
+ * `previewAudience` is for posting owners and overrides `isInternal`: "all"
+ * shows every question and marks each restricted one; "external" and
+ * "internal" show what that applicant sees. The caller renders the control
+ * (`AudiencePreviewToggle`) in the preview's header.
  */
 const PostingApplicantView = ({
   title,
@@ -45,7 +52,13 @@ const PostingApplicantView = ({
   onResumeUploadingChange,
   draftResumeOnFile = false,
   afterProfile = null,
+  isInternal = false,
+  previewAudience,
 }) => {
+  const showInternal = previewAudience
+    ? previewAudience === "internal"
+    : isInternal;
+  const showAllAudiences = previewAudience === "all";
   const [internalAnswers, setInternalAnswers] = useState({});
   const answers = controlledAnswers ?? internalAnswers;
   /** Merge one answer into the controlling parent's state or internal state. */
@@ -84,6 +97,8 @@ const PostingApplicantView = ({
         answers={answers}
         onAnswerChange={handleAnswerChange}
         errors={errors}
+        isInternal={showInternal}
+        showAllAudiences={showAllAudiences}
       />
     </div>
   );

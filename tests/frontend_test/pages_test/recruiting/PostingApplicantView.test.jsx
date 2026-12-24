@@ -160,4 +160,71 @@ describe("PostingApplicantView", () => {
       }),
     );
   });
+  describe("audience preview", () => {
+    const audienceQuestions = [
+      {
+        id: "a1",
+        type: "short_text",
+        label: "Staff badge number",
+        audience: "internal",
+      },
+      {
+        id: "a2",
+        type: "short_text",
+        label: "Portfolio link",
+        audience: "external",
+      },
+    ];
+
+    it("previewAudience all shows every question and marks restricted ones", () => {
+      render(
+        <PostingApplicantView
+          questions={audienceQuestions}
+          previewAudience="all"
+        />,
+      );
+      expect(screen.getByText("Portfolio link")).toBeInTheDocument();
+      expect(screen.getByText("Staff badge number")).toBeInTheDocument();
+      expect(screen.getByText("Internal only")).toBeInTheDocument();
+      expect(screen.getByText("External only")).toBeInTheDocument();
+    });
+
+    it("previewAudience external or internal shows what that applicant sees, overriding isInternal", () => {
+      const { rerender } = render(
+        <PostingApplicantView
+          questions={audienceQuestions}
+          previewAudience="external"
+          isInternal
+        />,
+      );
+      expect(screen.getByText("Portfolio link")).toBeInTheDocument();
+      expect(screen.queryByText("Staff badge number")).not.toBeInTheDocument();
+      expect(screen.queryByText("External only")).not.toBeInTheDocument();
+
+      rerender(
+        <PostingApplicantView
+          questions={audienceQuestions}
+          previewAudience="internal"
+        />,
+      );
+      expect(screen.getByText("Staff badge number")).toBeInTheDocument();
+      expect(screen.queryByText("Portfolio link")).not.toBeInTheDocument();
+    });
+
+    it("renders no Preview as control itself", () => {
+      render(
+        <PostingApplicantView
+          questions={audienceQuestions}
+          previewAudience="all"
+        />,
+      );
+      expect(screen.queryByText("Preview as")).not.toBeInTheDocument();
+    });
+
+    it("without previewAudience follows isInternal", () => {
+      render(<PostingApplicantView questions={audienceQuestions} />);
+      expect(screen.getByText("Portfolio link")).toBeInTheDocument();
+      expect(screen.queryByText("Staff badge number")).not.toBeInTheDocument();
+    });
+  });
 });

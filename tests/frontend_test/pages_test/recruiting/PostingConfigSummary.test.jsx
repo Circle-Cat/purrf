@@ -85,26 +85,16 @@ describe("PostingConfigSummary", () => {
     ).toBeInTheDocument();
   });
 
-  it("describes an email domain answer rule by the domains of the typed address", () => {
+  it("describes an internal account rule", () => {
     render(
       <PostingConfigSummary
         job={{
           pipelineConfig: null,
-          formSchema: {
-            questions: [
-              { id: "q2", type: "short_text", label: "Internal email" },
-            ],
-          },
           screenRules: {
             rules: [
               {
                 id: "r1",
-                condition: {
-                  source: "answer",
-                  operator: "email_domain_in",
-                  questionId: "q2",
-                  value: ["circlecat.org", "u.circlecat.org"],
-                },
+                condition: { source: "internal_account" },
                 action: "auto_hire",
               },
             ],
@@ -115,9 +105,7 @@ describe("PostingConfigSummary", () => {
     );
 
     expect(
-      screen.getByText(
-        'Auto-hire if answer to "Internal email" is an address at one of circlecat.org, u.circlecat.org',
-      ),
+      screen.getByText("Auto-hire if applicant is an internal account"),
     ).toBeInTheDocument();
   });
 

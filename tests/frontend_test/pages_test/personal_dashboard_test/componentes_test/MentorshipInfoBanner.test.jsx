@@ -107,7 +107,7 @@ const nextBox = () => screen.getByTestId("mentorship-banner-next");
 const queryNextBox = () => screen.queryByTestId("mentorship-banner-next");
 const row = (key) => screen.getByTestId(`mentorship-row-${key}`);
 const profileLine = () =>
-  screen.queryByText(/check that your profile is up to date/);
+  screen.queryByText(/make sure your profile is up to date/);
 
 describe("MentorshipInfoBanner", () => {
   beforeEach(() => {
