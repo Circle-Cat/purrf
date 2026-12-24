@@ -93,8 +93,12 @@ export default function ProfileSection({
     onChange({
       ...value,
       experience: experience.map((row) => {
-        if (row.id !== id) return row;
-        if (field === "isCurrentlyWorking" && v === true) {
+        const becomesCurrent = field === "isCurrentlyWorking" && v === true;
+        if (row.id !== id) {
+          // Only one job can be current, as in the profile's own editor.
+          return becomesCurrent ? { ...row, isCurrentlyWorking: false } : row;
+        }
+        if (becomesCurrent) {
           return {
             ...row,
             isCurrentlyWorking: true,

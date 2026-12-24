@@ -99,6 +99,68 @@ describe("ExperienceEditModal", () => {
     expect(endMonthSelect.value).toBe("");
   });
 
+  describe("when the stored list holds several current jobs", () => {
+    const message = "Only one job can be marked as current";
+    const saveWithCurrentJobs = async (user, count) => {
+      const jobs = Array.from({ length: count }, (_, index) => ({
+        ...mockInitialData[0],
+        id: index + 1,
+        company: `Company ${index + 1}`,
+        isCurrentlyWorking: true,
+        endMonth: "",
+        endYear: "",
+      }));
+      render(
+        <ExperienceEditModal
+          isOpen={true}
+          onClose={mockOnClose}
+          initialData={jobs}
+          onSave={mockOnSave}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Save" }));
+    };
+    const currentBoxes = () =>
+      screen.getAllByLabelText(/I am currently working/i);
+
+    it("refuses to save and says so on each of them", async () => {
+      await saveWithCurrentJobs(userEvent.setup(), 2);
+
+      expect(screen.getAllByText(message)).toHaveLength(2);
+      expect(toast.error).toHaveBeenCalledWith(
+        "Fix 2 highlighted fields before saving.",
+      );
+      expect(mockOnSave).not.toHaveBeenCalled();
+    });
+
+    it("stops saying it once one is unticked", async () => {
+      const user = userEvent.setup();
+      await saveWithCurrentJobs(user, 2);
+
+      await user.click(currentBoxes()[1]);
+
+      expect(screen.queryByText(message)).not.toBeInTheDocument();
+    });
+
+    it("stops saying it once one is deleted", async () => {
+      const user = userEvent.setup();
+      await saveWithCurrentJobs(user, 2);
+
+      await user.click(screen.getAllByRole("button", { name: "-" })[0]);
+
+      expect(screen.queryByText(message)).not.toBeInTheDocument();
+    });
+
+    it("keeps saying it while two of three are left", async () => {
+      const user = userEvent.setup();
+      await saveWithCurrentJobs(user, 3);
+
+      await user.click(currentBoxes()[0]);
+
+      expect(screen.getAllByText(message)).toHaveLength(2);
+    });
+  });
+
   it("should show a validation error when end date is earlier than start date", async () => {
     const user = userEvent.setup();
     const data = [

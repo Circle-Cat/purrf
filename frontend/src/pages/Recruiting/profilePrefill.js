@@ -21,8 +21,7 @@ const EMPTY_PERSONAL = {
  * Map a fetched profile (`getMyProfile`'s response shape, backend field
  * names) into `ApplicationForm`'s `profileValue` shape, for prefilling a
  * brand-new application. This is the reverse of `profileWriteBack.js`'s
- * `fetchedEducationToRequest`/`fetchedWorkToRequest` (which map the same
- * fetched shape into a profile PATCH request instead).
+ * `buildNewWriteBackRows`.
  *
  * Unlike `parsedResumeToProfile` (whose caller assigns row ids via
  * `RecruitingProfileForm`'s `withId` after merging), this function assigns
