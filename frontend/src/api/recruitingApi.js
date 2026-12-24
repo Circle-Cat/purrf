@@ -317,13 +317,23 @@ export const getOtherApplications = (id) =>
  * every job (for the selector), and the stage breakdown for
  * the given date range and job selection.
  *
- * @param {{startDate: string, endDate: string, jobIds?: number[]}} params
- *   `startDate`/`endDate` are "yyyy-MM-dd"; `jobIds` omitted/empty means
- *   every job.
+ * @param {{startDate?: string, endDate?: string, jobIds?: number[],
+ *   timeZone?: string}} params `startDate`/`endDate` are "yyyy-MM-dd", a
+ *   date left out leaving that end of the range open; `jobIds`
+ *   omitted/empty means every job; `timeZone` is the IANA zone the dates
+ *   are taken in (UTC when left out).
  */
-export const getAuditOverview = ({ startDate, endDate, jobIds = [] }) =>
+export const getAuditOverview = ({
+  startDate,
+  endDate,
+  jobIds = [],
+  timeZone,
+}) =>
   request.get(API_ENDPOINTS.RECRUITING_AUDIT_OVERVIEW, {
-    params: { startDate, endDate, jobIds },
+    params: { startDate, endDate, jobIds, timeZone },
+    // Repeat the key (jobIds=1&jobIds=2), the form FastAPI reads as a list,
+    // not axios's default jobIds[]=1.
+    paramsSerializer: { indexes: null },
   });
 
 /** List the current user's notifications (newest first) + unreadCount. */
