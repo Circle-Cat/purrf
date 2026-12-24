@@ -46,9 +46,8 @@ class AuditController:
         end_date: date = Query(..., alias="endDate"),
         job_ids: Annotated[list[int], Query(alias="jobIds")] = [],
     ):
-        """Return the audit page's open-positions count, job list, stage
-        breakdown, and daily trend for the given date range and job
-        selection."""
+        """Return the audit page's open-positions count, job list, and stage
+        breakdown for the given date range and job selection."""
         async with self.database.session() as session:
             result = await self.audit_service.get_overview(
                 session, start_date, end_date, job_ids

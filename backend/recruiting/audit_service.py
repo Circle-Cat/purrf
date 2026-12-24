@@ -3,7 +3,6 @@ from datetime import date
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.dto.recruiting_audit_dto import (
-    RecruitingAuditDailyCountDto,
     RecruitingAuditJobDto,
     RecruitingAuditOverviewDto,
     RecruitingAuditStageCountDto,
@@ -39,11 +38,11 @@ class AuditService:
         Args:
             session (AsyncSession): Active database async session.
             start_date (date): Inclusive lower bound on submission date for
-                ``stage_breakdown``/``daily_trend``.
+                ``stage_breakdown``.
             end_date (date): Inclusive upper bound on submission date for
-                ``stage_breakdown``/``daily_trend``.
-            job_ids (list[int] | None): Restrict ``stage_breakdown``/
-                ``daily_trend`` to these jobs; None or an empty list means
+                ``stage_breakdown``.
+            job_ids (list[int] | None): Restrict ``stage_breakdown`` to
+                these jobs; None or an empty list means
                 every job. Does not affect ``jobs``/``open_positions_count``,
                 which are always computed over every job.
 
@@ -58,9 +57,6 @@ class AuditService:
 
         filter_ids = job_ids or None
         stage_rows = await self.application_repository.count_by_job_and_stage(
-            session, start_date, end_date, filter_ids
-        )
-        daily_rows = await self.application_repository.count_by_job_and_day(
             session, start_date, end_date, filter_ids
         )
 
@@ -80,14 +76,5 @@ class AuditService:
                     count=count,
                 )
                 for job_id, stage, count in stage_rows
-            ],
-            daily_trend=[
-                RecruitingAuditDailyCountDto(
-                    job_id=job_id,
-                    job_title=job_titles.get(job_id, ""),
-                    date=day,
-                    count=count,
-                )
-                for job_id, day, count in daily_rows
             ],
         )

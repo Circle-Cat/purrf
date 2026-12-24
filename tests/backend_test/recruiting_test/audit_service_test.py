@@ -29,7 +29,6 @@ class TestAuditService(unittest.IsolatedAsyncioTestCase):
             ]
         )
         self.app_repo.count_by_job_and_stage = AsyncMock(return_value=[])
-        self.app_repo.count_by_job_and_day = AsyncMock(return_value=[])
 
         result = await self.service.get_overview(
             self.session, date(2026, 6, 1), date(2026, 6, 30), None
@@ -49,7 +48,6 @@ class TestAuditService(unittest.IsolatedAsyncioTestCase):
             ]
         )
         self.app_repo.count_by_job_and_stage = AsyncMock(return_value=[])
-        self.app_repo.count_by_job_and_day = AsyncMock(return_value=[])
 
         result = await self.service.get_overview(
             self.session, date(2026, 6, 1), date(2026, 6, 30), None
@@ -65,7 +63,6 @@ class TestAuditService(unittest.IsolatedAsyncioTestCase):
             ]
         )
         self.app_repo.count_by_job_and_stage = AsyncMock(return_value=[])
-        self.app_repo.count_by_job_and_day = AsyncMock(return_value=[])
 
         result = await self.service.get_overview(
             self.session, date(2026, 6, 1), date(2026, 6, 30), [1]
@@ -83,7 +80,6 @@ class TestAuditService(unittest.IsolatedAsyncioTestCase):
         self.app_repo.count_by_job_and_stage = AsyncMock(
             return_value=[(1, ApplicationStage.RECRUITER_SCREENING, 3)]
         )
-        self.app_repo.count_by_job_and_day = AsyncMock(return_value=[])
 
         result = await self.service.get_overview(
             self.session, date(2026, 6, 1), date(2026, 6, 30), [1]
@@ -99,44 +95,17 @@ class TestAuditService(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row.stage, ApplicationStage.RECRUITER_SCREENING)
         self.assertEqual(row.count, 3)
 
-    async def test_daily_trend_resolves_job_titles_and_passes_filters(self):
-        self.job_repo.list_all = AsyncMock(
-            return_value=[self._job(1, "Job A", JobStatus.PUBLISHED)]
-        )
-        self.app_repo.count_by_job_and_stage = AsyncMock(return_value=[])
-        self.app_repo.count_by_job_and_day = AsyncMock(
-            return_value=[(1, date(2026, 6, 5), 4)]
-        )
-
-        result = await self.service.get_overview(
-            self.session, date(2026, 6, 1), date(2026, 6, 30), None
-        )
-
-        self.app_repo.count_by_job_and_day.assert_awaited_once_with(
-            self.session, date(2026, 6, 1), date(2026, 6, 30), None
-        )
-        self.assertEqual(len(result.daily_trend), 1)
-        row = result.daily_trend[0]
-        self.assertEqual(row.job_id, 1)
-        self.assertEqual(row.job_title, "Job A")
-        self.assertEqual(row.date, date(2026, 6, 5))
-        self.assertEqual(row.count, 4)
-
     async def test_empty_job_ids_list_means_all_jobs(self):
         self.job_repo.list_all = AsyncMock(
             return_value=[self._job(1, "Job A", JobStatus.PUBLISHED)]
         )
         self.app_repo.count_by_job_and_stage = AsyncMock(return_value=[])
-        self.app_repo.count_by_job_and_day = AsyncMock(return_value=[])
 
         await self.service.get_overview(
             self.session, date(2026, 6, 1), date(2026, 6, 30), []
         )
 
         self.app_repo.count_by_job_and_stage.assert_awaited_once_with(
-            self.session, date(2026, 6, 1), date(2026, 6, 30), None
-        )
-        self.app_repo.count_by_job_and_day.assert_awaited_once_with(
             self.session, date(2026, 6, 1), date(2026, 6, 30), None
         )
 
