@@ -15,6 +15,7 @@ import Dashboard from "@/pages/Dashboard";
 import DataSearch from "@/pages/DataSearch";
 import Profile from "@/pages/Profile";
 import AccessDenied from "@/pages/AccessDenied";
+import NotFound from "@/pages/NotFound";
 import PersonalDashboard from "@/pages/PersonalDashboard";
 import MentorshipManagement from "@/pages/MentorshipManagement";
 import RoundFeedbackPage from "@/pages/MentorshipManagement/RoundFeedbackPage";
@@ -391,6 +392,7 @@ function App() {
                           />
                         }
                       />
+                      <Route path="*" element={<NotFound />} />
                     </Routes>
                   </HardWallGate>
                 </main>
