@@ -108,6 +108,7 @@ describe("visibleQuestions", () => {
 describe("hasAudienceRestriction", () => {
   it("is true only when some question is limited to one audience", () => {
     expect(hasAudienceRestriction()).toBe(false);
+    expect(hasAudienceRestriction(null)).toBe(false);
     expect(
       hasAudienceRestriction([{ id: "a" }, { id: "b", audience: "all" }]),
     ).toBe(false);

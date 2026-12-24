@@ -141,8 +141,8 @@ describe("PostingEditor", () => {
     }
   });
 
-  it("shows Preview as in the preview header only once a question is restricted", async () => {
-    const loaded = (questions) => ({
+  const renderEditing = (questions) => {
+    api.getJob.mockResolvedValue({
       data: {
         id: 5,
         title: "Loaded",
@@ -153,49 +153,68 @@ describe("PostingEditor", () => {
         pipelineConfig: { ownerId: 9, stages: [] },
       },
     });
-    api.getJob.mockResolvedValue(
-      loaded([
-        { id: "q1", type: "short_text", label: "Anyone", audience: "all" },
-      ]),
-    );
     const router = createMemoryRouter(
       [{ path: "/postings/:id/edit", element: <PostingEditor /> }],
       { initialEntries: ["/postings/5/edit"] },
     );
-    const { unmount } = render(<RouterProvider router={router} />);
-    await screen.findByDisplayValue("Loaded");
-    expect(screen.queryByText("Preview as")).not.toBeInTheDocument();
-    unmount();
+    render(<RouterProvider router={router} />);
+    return screen.findByDisplayValue("Loaded");
+  };
+  const previewColumn = () =>
+    within(screen.getByText("Preview").parentElement.parentElement);
 
-    api.getJob.mockResolvedValue(
-      loaded([
-        {
-          id: "q1",
-          type: "short_text",
-          label: "Staff badge",
-          audience: "internal",
-        },
-      ]),
-    );
-    const router2 = createMemoryRouter(
-      [{ path: "/postings/:id/edit", element: <PostingEditor /> }],
-      { initialEntries: ["/postings/5/edit"] },
-    );
-    render(<RouterProvider router={router2} />);
-    await screen.findByDisplayValue("Loaded");
-    const header = screen.getByText("Preview").parentElement;
-    expect(header).toContainElement(
+  it("shows no Preview as while no question is restricted", async () => {
+    await renderEditing([{ id: "q1", type: "short_text", label: "Anyone" }]);
+    expect(screen.queryByText("Preview as")).not.toBeInTheDocument();
+  });
+
+  it("shows Preview as in the preview header and switches the preview", async () => {
+    await renderEditing([
+      {
+        id: "q1",
+        type: "short_text",
+        label: "Staff badge",
+        audience: "internal",
+      },
+    ]);
+    expect(screen.getByText("Preview").parentElement).toContainElement(
       screen.getByRole("group", { name: "Preview as" }),
     );
-    const previewColumn = within(header.parentElement);
-    expect(previewColumn.getByText("Internal only")).toBeInTheDocument();
+    expect(previewColumn().getByText("Internal only")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "External" }));
     expect(screen.getByRole("button", { name: "External" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
-    expect(previewColumn.queryByText("Internal only")).not.toBeInTheDocument();
+    expect(previewColumn().queryByText("Staff badge")).not.toBeInTheDocument();
+  });
+
+  // A pick left over from before the toggle hid would silently hide the
+  // question the author just restricted.
+  it("comes back on All after every restriction was lifted and one is added again", async () => {
+    const user = userEvent.setup();
+    await renderEditing([
+      {
+        id: "q1",
+        type: "short_text",
+        label: "Staff badge",
+        audience: "internal",
+      },
+    ]);
+    await user.click(screen.getByRole("button", { name: "External" }));
+
+    await user.click(screen.getByRole("combobox", { name: "Shown to" }));
+    await user.click(screen.getByRole("option", { name: "Everyone" }));
+    expect(screen.queryByText("Preview as")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("combobox", { name: "Shown to" }));
+    await user.click(screen.getByRole("option", { name: "Internal only" }));
+    expect(screen.getByRole("button", { name: "All" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(previewColumn().getByText("Staff badge")).toBeInTheDocument();
   });
 
   it("does not send a draft that fails validation", async () => {

@@ -250,7 +250,9 @@ const PostingDetailPage = () => {
   const showAudienceToggle =
     hasAudienceRestriction(job.formSchema?.questions) ||
     hasAudienceRestriction(proposedJob?.formSchema?.questions);
-  const shownAudience = showAudienceToggle ? previewAudience : "all";
+  if (!showAudienceToggle && previewAudience !== "all") {
+    setPreviewAudience("all");
+  }
   // The publish gate is JobService._revalidate_job_config's, evaluated server
   // side and carried here whole, so the reason the button is disabled and the
   // reason the API would refuse cannot drift apart.
@@ -721,7 +723,7 @@ const PostingDetailPage = () => {
               <div className="space-y-2">
                 <h3 className="text-sm font-medium text-slate-700">Current</h3>
                 <PostingApplicantView
-                  previewAudience={shownAudience}
+                  previewAudience={previewAudience}
                   title={job.title}
                   description={job.description}
                   questions={job.formSchema?.questions ?? []}
@@ -731,7 +733,7 @@ const PostingDetailPage = () => {
               <div className="space-y-2">
                 <h3 className="text-sm font-medium text-slate-700">Proposed</h3>
                 <PostingApplicantView
-                  previewAudience={shownAudience}
+                  previewAudience={previewAudience}
                   title={proposedJob.title}
                   description={proposedJob.description}
                   questions={proposedJob.formSchema?.questions ?? []}
@@ -741,7 +743,7 @@ const PostingDetailPage = () => {
             </div>
           ) : (
             <PostingApplicantView
-              previewAudience={shownAudience}
+              previewAudience={previewAudience}
               description={job.description}
               questions={job.formSchema?.questions ?? []}
               profileConfig={job.profileConfig}

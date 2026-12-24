@@ -38,8 +38,10 @@ const audienceAllows = (question, isInternal) => {
  * @param {object[]} questions
  * @returns {boolean}
  */
-export const hasAudienceRestriction = (questions = []) =>
-  questions.some((q) => q.audience === "internal" || q.audience === "external");
+export const hasAudienceRestriction = (questions) =>
+  (questions ?? []).some(
+    (q) => q.audience === "internal" || q.audience === "external",
+  );
 
 /**
  * The questions a form displays for the given answers, in schema order.

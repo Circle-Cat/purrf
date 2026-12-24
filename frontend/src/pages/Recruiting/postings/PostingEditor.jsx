@@ -228,6 +228,13 @@ const PostingEditor = () => {
     );
   }
 
+  const audienceRestricted = hasAudienceRestriction(draft.formSchema.questions);
+  // Back to "all" while the toggle is hidden, so it never reappears with a
+  // stale pick that hides the question just restricted.
+  if (!audienceRestricted && previewAudience !== "all") {
+    setPreviewAudience("all");
+  }
+
   return (
     <div className="space-y-6 p-6">
       <div className="flex items-center justify-between">
@@ -280,7 +287,7 @@ const PostingEditor = () => {
         <div className="space-y-2">
           <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-medium text-slate-700">Preview</p>
-            {hasAudienceRestriction(draft.formSchema.questions) && (
+            {audienceRestricted && (
               <AudiencePreviewToggle
                 value={previewAudience}
                 onChange={setPreviewAudience}
@@ -294,11 +301,7 @@ const PostingEditor = () => {
               <p className="text-sm text-slate-400">Nothing to preview yet.</p>
             ) : (
               <PostingApplicantView
-                previewAudience={
-                  hasAudienceRestriction(draft.formSchema.questions)
-                    ? previewAudience
-                    : "all"
-                }
+                previewAudience={previewAudience}
                 title={draft.title}
                 kind={draft.kind}
                 description={draft.description}
