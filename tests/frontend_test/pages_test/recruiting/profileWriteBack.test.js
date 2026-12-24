@@ -3,7 +3,6 @@ import { describe, it, expect } from "vitest";
 import {
   buildNewWriteBackRows,
   buildWriteBackPayload,
-  hasPersonalWriteBackInput,
 } from "@/pages/Recruiting/profileWriteBack";
 
 const COMPLETE_EDUCATION = {
@@ -120,30 +119,6 @@ describe("buildNewWriteBackRows", () => {
   });
 });
 
-describe("hasPersonalWriteBackInput", () => {
-  // Pinned here rather than through the application form: that form now
-  // requires a name and a timezone of every submission, so by the time one
-  // goes out this can no longer be false. The guard stays because
-  // `buildWriteBackPayload` is not the form's alone to reason about.
-  it("is false for an empty personal block", () => {
-    expect(hasPersonalWriteBackInput({})).toBe(false);
-    expect(hasPersonalWriteBackInput(undefined)).toBe(false);
-  });
-
-  it("is false when every field is whitespace", () => {
-    expect(hasPersonalWriteBackInput({ firstName: " ", lastName: "  " })).toBe(
-      false,
-    );
-  });
-
-  it("is true as soon as any one of the four fields is filled", () => {
-    expect(hasPersonalWriteBackInput({ firstName: "Ann" })).toBe(true);
-    expect(hasPersonalWriteBackInput({ lastName: "Liu" })).toBe(true);
-    expect(hasPersonalWriteBackInput({ linkedin: "x" })).toBe(true);
-    expect(hasPersonalWriteBackInput({ timezone: "Asia/Taipei" })).toBe(true);
-  });
-});
-
 describe("buildWriteBackPayload only writes blocks the posting showed", () => {
   // Pinned here rather than through the form: after the read invariant, a
   // hidden block's rows always equal the profile's, so the form cannot
@@ -158,8 +133,6 @@ describe("buildWriteBackPayload only writes blocks the posting showed", () => {
       linkedinLink: null,
       communicationMethod: "email",
     },
-    education: [],
-    workHistory: [],
   };
   const PERSONAL = {
     firstName: "Cand",
@@ -188,7 +161,7 @@ describe("buildWriteBackPayload only writes blocks the posting showed", () => {
   };
 
   it("writes a block the posting showed", () => {
-    const payload = buildWriteBackPayload(STORED, rows, PERSONAL, {
+    const payload = buildWriteBackPayload(STORED.user, rows, PERSONAL, {
       education: true,
       workExperience: true,
     });
@@ -197,7 +170,7 @@ describe("buildWriteBackPayload only writes blocks the posting showed", () => {
   });
 
   it("leaves a hidden block alone even with rows to write", () => {
-    const payload = buildWriteBackPayload(STORED, rows, PERSONAL, {
+    const payload = buildWriteBackPayload(STORED.user, rows, PERSONAL, {
       education: false,
       workExperience: true,
     });
@@ -205,25 +178,47 @@ describe("buildWriteBackPayload only writes blocks the posting showed", () => {
     expect(payload.workHistory).toHaveLength(1);
   });
 
-  it("writes nothing at all when every block is hidden", () => {
+  it("writes only the personal fields when every block is hidden", () => {
     expect(
-      buildWriteBackPayload(STORED, rows, PERSONAL, {
-        education: false,
-        workExperience: false,
-      }),
-    ).toBeNull();
+      Object.keys(
+        buildWriteBackPayload(STORED.user, rows, PERSONAL, {
+          education: false,
+          workExperience: false,
+        }),
+      ),
+    ).toEqual(["user"]);
+  });
+
+  it("takes the form's personal fields and keeps what it does not collect", () => {
+    const stored = {
+      ...STORED.user,
+      preferredName: "Candy",
+      communicationMethod: "google_chat",
+      linkedinLink: "https://linkedin.com/in/cand",
+    };
+    const fromForm = {
+      firstName: "Renamed",
+      lastName: "Person",
+      timezone: "Europe/Berlin",
+    };
+    expect(buildWriteBackPayload(stored, rows, fromForm).user).toEqual({
+      ...stored,
+      firstName: "Renamed",
+      lastName: "Person",
+      timezone: "Europe/Berlin",
+    });
   });
 
   it("clears a shown block the candidate emptied", () => {
     // Emptiness is not a reason to skip: on a block they were shown, it is a
     // deletion they asked for.
     const payload = buildWriteBackPayload(
-      { ...STORED, education: [{ id: 41, school: "Tsinghua" }] },
+      STORED.user,
       { education: [], workHistory: [] },
       PERSONAL,
       { education: true, workExperience: true },
     );
-    expect(payload).toEqual({ education: [] });
+    expect(payload).toMatchObject({ education: [], workHistory: [] });
   });
 });
 
