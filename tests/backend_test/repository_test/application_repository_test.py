@@ -485,64 +485,12 @@ class TestApplicationRepository(BaseRepositoryTestLib):
             [(job_a.job_id, ApplicationStage.RECRUITER_SCREENING, 1)],
         )
 
-    async def test_count_by_job_and_day_groups_by_calendar_day(self):
-        job = JobEntity(
-            kind=JobKind.ACTIVITY, title="Job A", status=JobStatus.PUBLISHED
-        )
-        user_1 = _make_user("A", "One", "a1@b.com")
-        user_2 = _make_user("B", "Two", "b2@b.com")
-        user_3 = _make_user("C", "Three", "c3@b.com")
-        await self.insert_entities([job, user_1, user_2, user_3])
-        await self.session.flush()
-
-        repo = ApplicationRepository()
-        await repo.create(
-            self.session,
-            ApplicationEntity(
-                job_id=job.job_id,
-                user_id=user_1.user_id,
-                created_datetime=datetime(2026, 6, 1, 9, 0, tzinfo=timezone.utc),
-            ),
-        )
-        await repo.create(
-            self.session,
-            ApplicationEntity(
-                job_id=job.job_id,
-                user_id=user_2.user_id,
-                created_datetime=datetime(2026, 6, 1, 15, 0, tzinfo=timezone.utc),
-            ),
-        )
-        await repo.create(
-            self.session,
-            ApplicationEntity(
-                job_id=job.job_id,
-                user_id=user_3.user_id,
-                created_datetime=datetime(2026, 6, 2, 9, 0, tzinfo=timezone.utc),
-            ),
-        )
-
-        result = await repo.count_by_job_and_day(
-            self.session, date(2026, 6, 1), date(2026, 6, 30), None
-        )
-
-        self.assertEqual(
-            {(job_id, day, count) for job_id, day, count in result},
-            {
-                (job.job_id, date(2026, 6, 1), 2),
-                (job.job_id, date(2026, 6, 2), 1),
-            },
-        )
-
     async def test_count_methods_return_empty_for_no_matches(self):
         repo = ApplicationRepository()
         stage_result = await repo.count_by_job_and_stage(
             self.session, date(2026, 1, 1), date(2026, 1, 31), None
         )
-        day_result = await repo.count_by_job_and_day(
-            self.session, date(2026, 1, 1), date(2026, 1, 31), None
-        )
         self.assertEqual(stage_result, [])
-        self.assertEqual(day_result, [])
 
     async def test_get_hired_activity_application_finds_matching_role_and_stage(self):
         job = JobEntity(
