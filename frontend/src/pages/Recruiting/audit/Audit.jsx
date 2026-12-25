@@ -213,14 +213,15 @@ const Audit = () => {
   // picker, and the days the server counts submissions on.
   const viewerTimezone = useViewerTimezone();
   const today = viewerTimezone ? todayYmdInTz(viewerTimezone) : "";
-  // This month so far, as on the dashboard.
-  const defaultStart = today ? `${today.slice(0, 8)}01` : "";
-  const defaultEnd = today;
 
-  // An empty date leaves that end of the range open; both empty is all time.
+  // The dates asked for. An empty one leaves that end of the range open.
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
-  // Remounts the picker so "All time" clears its inputs.
+  // All time asks for no dates. The ones the picker shows for it, the first
+  // application's day through today, are never sent.
+  const [allTime, setAllTime] = useState(false);
+  // Remounts the picker so "All time" replaces what its inputs hold, even
+  // with empty dates when there are no applications.
   const [pickerKey, setPickerKey] = useState(0);
   const [selectedJobIds, setSelectedJobIds] = useState(null); // null until jobs load
   const [overview, setOverview] = useState(null);
@@ -257,18 +258,24 @@ const Audit = () => {
 
   useEffect(() => {
     if (!viewerTimezone) return;
-    setStartDate(defaultStart);
-    setEndDate(defaultEnd);
-    fetchOverview(null, defaultStart, defaultEnd);
-  }, [viewerTimezone, defaultStart, defaultEnd, fetchOverview]);
+    // This month so far, as on the dashboard. Worked out here and not on
+    // render, so a new day does not reset a page left open.
+    const end = todayYmdInTz(viewerTimezone);
+    const start = `${end.slice(0, 8)}01`;
+    setStartDate(start);
+    setEndDate(end);
+    fetchOverview(null, start, end);
+  }, [viewerTimezone, fetchOverview]);
 
   const handleDateChange = ({ startDate: s, endDate: e }) => {
+    setAllTime(false);
     setStartDate(s);
     setEndDate(e);
     if (selectedJobIds !== null) fetchOverview(selectedJobIds, s, e);
   };
 
   const showAllTime = () => {
+    setAllTime(true);
     setStartDate("");
     setEndDate("");
     setPickerKey((key) => key + 1);
@@ -297,10 +304,7 @@ const Audit = () => {
     return split;
   }, [overview, selectedJobIds]);
 
-  const retry = () =>
-    selectedJobIds === null
-      ? fetchOverview(null, defaultStart, defaultEnd)
-      : fetchOverview(selectedJobIds, startDate, endDate);
+  const retry = () => fetchOverview(selectedJobIds, startDate, endDate);
 
   if (!overview || selectedJobIds === null) {
     return (
@@ -311,6 +315,10 @@ const Audit = () => {
       />
     );
   }
+
+  const earliest = overview.earliestApplicationDate ?? "";
+  const shownStart = allTime ? earliest : startDate;
+  const shownEnd = allTime ? earliest && today : endDate;
 
   const sections = [
     { kind: "employment", title: "Employment" },
@@ -339,12 +347,10 @@ const Audit = () => {
 
       <div className="flex flex-wrap items-start gap-6">
         <div className="flex items-center gap-2.5">
-          {/* Seeded from the range held, not this month, so a remount
-              after "All time" comes back empty. */}
           <DateRangePicker
             key={pickerKey}
-            defaultStartDate={startDate}
-            defaultEndDate={endDate}
+            defaultStartDate={shownStart}
+            defaultEndDate={shownEnd}
             today={today || undefined}
             onChange={handleDateChange}
           />
@@ -352,7 +358,7 @@ const Audit = () => {
             variant="outline"
             size="sm"
             onClick={showAllTime}
-            disabled={!startDate && !endDate}
+            disabled={allTime}
           >
             All time
           </Button>
