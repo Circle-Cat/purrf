@@ -186,6 +186,30 @@ describe("MentorshipParticipantsCard", () => {
     ).toBeInTheDocument();
   });
 
+  it("says the data failed to load, not that the viewer is not taking part, and retries", () => {
+    const onRetry = vi.fn();
+    render(
+      <MentorshipParticipantsCard
+        {...baseProps}
+        participantDetails={{
+          roundInfo: null,
+          partnerMeetingOverview: [],
+          participantRole: null,
+        }}
+        loadFailed
+        onRetry={onRetry}
+      />,
+    );
+
+    expect(
+      screen.getByText("Couldn't load your participation data."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/not taking part/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
   it("points an unregistered viewer at the banner while the selected round takes registrations", () => {
     render(
       <MentorshipParticipantsCard
@@ -622,8 +646,28 @@ describe("MentorshipParticipantsCard", () => {
       fireEvent.click(screen.getByRole("button", { name: "mock-cancel-1" }));
     });
 
-    expect(errorToast).toHaveBeenCalled();
+    expect(errorToast).toHaveBeenCalledWith("Failed to cancel the meeting.");
     expect(refreshMeetings).not.toHaveBeenCalled();
+    errorToast.mockRestore();
+    consoleSpy.mockRestore();
+  });
+
+  it("names the server's reason when a cancellation is refused", async () => {
+    deleteMeeting.mockRejectedValue({
+      response: { data: { message: "This meeting has already been held." } },
+    });
+    const errorToast = vi.spyOn(toast, "error").mockImplementation(() => {});
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    render(<MentorshipParticipantsCard {...baseProps} />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "mock-cancel-1" }));
+    });
+
+    expect(errorToast).toHaveBeenCalledWith(
+      "This meeting has already been held.",
+    );
     errorToast.mockRestore();
     consoleSpy.mockRestore();
   });
@@ -698,8 +742,35 @@ describe("MentorshipParticipantsCard", () => {
       );
     });
 
-    expect(errorToast).toHaveBeenCalled();
+    expect(errorToast).toHaveBeenCalledWith(
+      "Failed to reschedule the meeting.",
+    );
     expect(refreshMeetings).not.toHaveBeenCalled();
+    errorToast.mockRestore();
+    consoleSpy.mockRestore();
+  });
+
+  it("names the server's reason when a reschedule is refused", async () => {
+    rescheduleMeeting.mockRejectedValue({
+      response: {
+        data: { message: "A completed meeting cannot be rescheduled." },
+      },
+    });
+    const errorToast = vi.spyOn(toast, "error").mockImplementation(() => {});
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    render(<MentorshipParticipantsCard {...baseProps} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "mock-reschedule-1" }));
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "mock-reschedule-submit" }),
+      );
+    });
+
+    expect(errorToast).toHaveBeenCalledWith(
+      "A completed meeting cannot be rescheduled.",
+    );
     errorToast.mockRestore();
     consoleSpy.mockRestore();
   });

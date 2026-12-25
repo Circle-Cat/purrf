@@ -80,6 +80,10 @@ export function useAudienceSearch({ courses }) {
 
   const [selected, setSelected] = useState(() => new Set());
   const [assigning, setAssigning] = useState(false);
+  // Bumped by each assignment that lands: the page is read again, and what
+  // was read per person can be dropped, as it no longer lists everything they
+  // hold.
+  const [assignCount, setAssignCount] = useState(0);
 
   const { begin, isCurrent } = useRequestGuard();
 
@@ -158,8 +162,17 @@ export function useAudienceSearch({ courses }) {
         offset,
       });
       if (!isCurrent(sequence)) return;
+      const nextTotal = data?.total ?? 0;
+      // Assigning everybody on the last page leaves it past the end of the
+      // list. Changing the offset reads the page that is now the last one.
+      if (offset > 0 && offset >= nextTotal) {
+        setOffset(
+          nextTotal > 0 ? Math.floor((nextTotal - 1) / LIMIT) * LIMIT : 0,
+        );
+        return;
+      }
       setRows(data?.rows ?? []);
-      setTotal(data?.total ?? 0);
+      setTotal(nextTotal);
     } catch (error) {
       if (!isCurrent(sequence)) return;
       setRows([]);
@@ -170,9 +183,12 @@ export function useAudienceSearch({ courses }) {
     }
   }, [begin, isCurrent, offset, query]);
 
+  // assignCount is here so that the reload after an assignment reads the
+  // search and page on screen by then. The operator can have moved on while
+  // the assignment was being saved.
   useEffect(() => {
     fetchPage();
-  }, [fetchPage]);
+  }, [fetchPage, assignCount]);
 
   const submitSearch = useCallback(() => {
     setSelected(new Set());
@@ -255,20 +271,13 @@ export function useAudienceSearch({ courses }) {
       });
       toast.success(response?.message ?? "Training assigned.");
       setSelected(new Set());
-      await fetchPage();
+      setAssignCount((count) => count + 1);
     } catch (error) {
       toast.error(error.message);
     } finally {
       setAssigning(false);
     }
-  }, [
-    deadline,
-    deadlineTimezone,
-    facetsEdited,
-    fetchPage,
-    selectedCourse,
-    selectedIds,
-  ]);
+  }, [deadline, deadlineTimezone, facetsEdited, selectedCourse, selectedIds]);
 
   return {
     search: draft.search,
@@ -314,5 +323,6 @@ export function useAudienceSearch({ courses }) {
     clearSelection,
     assign,
     assigning,
+    assignCount,
   };
 }

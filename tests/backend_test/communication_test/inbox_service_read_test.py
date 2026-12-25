@@ -391,6 +391,27 @@ class PersonMatchingTest(_Fixture):
 
         self.assertEqual(row.person.name, "Bo Chen")
 
+    # An account made by an email-code sign-in has no name at all.
+    async def test_a_person_with_no_name_is_named_by_user_id(self):
+        self.threads = [_thread(1, ContextType.MENTORSHIP_INBOX)]
+        self.messages = {1: [_in(10, 0, sender="nameless@ext.com")]}
+        self.emails = [_email(43, "nameless@ext.com", is_primary=True)]
+        self.users = [_user(43, None, None)]
+
+        row = (await self._list()).threads[0]
+
+        self.assertEqual(row.person.name, "User 43")
+
+    async def test_a_recruiting_person_with_no_legal_name_is_named_by_user_id(self):
+        self.threads = [_thread(1, ContextType.RECRUITING_INBOX)]
+        self.messages = {1: [_in(10, 0, sender="nolegal@ext.com")]}
+        self.emails = [_email(51, "nolegal@ext.com", is_primary=True)]
+        self.users = [_user(51, None, "", preferred="Kip")]
+
+        row = (await self._list()).threads[0]
+
+        self.assertEqual(row.person.name, "User 51")
+
 
 class SearchTest(_Fixture):
     def setUp(self):
@@ -637,6 +658,17 @@ class DetailTest(_Fixture):
         self.assertEqual(dumped["messages"][0]["attachments"][1]["attachmentId"], 1)
         self.assertIn("openBounce", dumped)
         self.assertIn("replyAlias", dumped)
+
+    async def test_a_reply_by_staff_with_no_name_says_who_by_user_id(self):
+        self.threads = [_thread(1, ContextType.MENTORSHIP_INBOX)]
+        self.messages = {
+            1: [_in(10, 0, sender="asker@ext.com"), _out(11, 5, sent_by=72)]
+        }
+        self.users = [_user(72, "", None)]
+
+        detail = await self.service.get_thread(self.session, _viewer(*_ALL), 1)
+
+        self.assertEqual(detail.messages[1].sent_by_name, "User 72")
 
     async def test_an_unclassified_inbound_with_failed_recipients_is_a_bounce(self):
         self.threads = [_thread(1, ContextType.MENTORSHIP_INBOX)]

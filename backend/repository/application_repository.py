@@ -238,21 +238,24 @@ class ApplicationRepository:
     async def count_by_job_and_stage(
         self,
         session: AsyncSession,
-        start_date: date,
-        end_date: date,
+        start_date: date | None,
+        end_date: date | None,
         job_ids: list[int] | None,
+        time_zone: str = "UTC",
     ) -> list[tuple[int, ApplicationStage, int]]:
         """Application counts grouped by job and current stage, for the
         recruiting audit page's stage-breakdown chart/table.
 
         Args:
             session (AsyncSession): The active DB session.
-            start_date (date): Inclusive lower bound on the calendar date
-                portion of ``created_datetime``.
-            end_date (date): Inclusive upper bound on the calendar date
-                portion of ``created_datetime``.
+            start_date (date | None): Inclusive lower bound on the day
+                ``created_datetime`` falls on in ``time_zone``; None for no
+                lower bound.
+            end_date (date | None): Inclusive upper bound on that day; None
+                for no upper bound.
             job_ids (list[int] | None): Restrict to these jobs; None or an
                 empty list means every job.
+            time_zone (str): IANA zone the days are taken in.
 
         Returns:
             list[tuple[int, ApplicationStage, int]]: (job_id, stage, count)
@@ -262,62 +265,46 @@ class ApplicationRepository:
                 pipeline stages.
         """
         created_date = cast(
-            func.timezone("UTC", ApplicationEntity.created_datetime), Date
+            func.timezone(time_zone, ApplicationEntity.created_datetime), Date
         )
-        stmt = (
-            select(
-                ApplicationEntity.job_id,
-                ApplicationEntity.stage,
-                func.count().label("count"),
-            )
-            .where(created_date >= start_date, created_date <= end_date)
-            .group_by(ApplicationEntity.job_id, ApplicationEntity.stage)
-        )
+        stmt = select(
+            ApplicationEntity.job_id,
+            ApplicationEntity.stage,
+            func.count().label("count"),
+        ).group_by(ApplicationEntity.job_id, ApplicationEntity.stage)
+        if start_date is not None:
+            stmt = stmt.where(created_date >= start_date)
+        if end_date is not None:
+            stmt = stmt.where(created_date <= end_date)
         if job_ids:
             stmt = stmt.where(ApplicationEntity.job_id.in_(job_ids))
         result = await session.execute(stmt)
         return [(row.job_id, row.stage, row.count) for row in result.all()]
 
-    async def count_by_job_and_day(
-        self,
-        session: AsyncSession,
-        start_date: date,
-        end_date: date,
-        job_ids: list[int] | None,
-    ) -> list[tuple[int, date, int]]:
-        """Application counts grouped by job and submission day, for the
-        recruiting audit page's daily trend line chart.
+    async def get_earliest_application_date(
+        self, session: AsyncSession, time_zone: str = "UTC"
+    ) -> date | None:
+        """The day the first application to any job came in, for the
+        recruiting audit page.
 
         Args:
             session (AsyncSession): The active DB session.
-            start_date (date): Inclusive lower bound on the calendar date
-                portion of ``created_datetime``.
-            end_date (date): Inclusive upper bound on the calendar date
-                portion of ``created_datetime``.
-            job_ids (list[int] | None): Restrict to these jobs; None or an
-                empty list means every job.
+            time_zone (str): IANA zone the day is taken in, as in
+                ``count_by_job_and_stage``.
 
         Returns:
-            list[tuple[int, date, int]]: (job_id, day, count) rows, one
-                per (job, day) combination with at least one matching
-                application.
+            date | None: That day, or None when there are no applications.
         """
-        created_date = cast(
-            func.timezone("UTC", ApplicationEntity.created_datetime), Date
-        )
-        stmt = (
+        return await session.scalar(
             select(
-                ApplicationEntity.job_id,
-                created_date.label("day"),
-                func.count().label("count"),
+                cast(
+                    func.timezone(
+                        time_zone, func.min(ApplicationEntity.created_datetime)
+                    ),
+                    Date,
+                )
             )
-            .where(created_date >= start_date, created_date <= end_date)
-            .group_by(ApplicationEntity.job_id, created_date)
         )
-        if job_ids:
-            stmt = stmt.where(ApplicationEntity.job_id.in_(job_ids))
-        result = await session.execute(stmt)
-        return [(row.job_id, row.day, row.count) for row in result.all()]
 
     async def get_latest_by_job_and_user(
         self, session: AsyncSession, job_id: int, user_id: int

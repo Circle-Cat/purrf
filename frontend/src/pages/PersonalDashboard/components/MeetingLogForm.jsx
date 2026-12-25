@@ -231,7 +231,9 @@ export default function MeetingLogForm({
                 <Calendar
                   mode="single"
                   selected={selectedDate}
-                  onSelect={setSelectedDate}
+                  onSelect={(date) => {
+                    if (date) setSelectedDate(date);
+                  }}
                   disabled={{ after: maxSelectableDate }}
                   initialFocus
                 />

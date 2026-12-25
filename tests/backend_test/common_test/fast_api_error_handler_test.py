@@ -3,7 +3,7 @@ from unittest.mock import patch
 from http import HTTPStatus
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator, model_validator
 
 from backend.common.exceptions import (
     ActivityDataUnavailableError,
@@ -92,6 +92,50 @@ class TestFastAPIExceptionHandler(TestCase):
 
         # Should log as warning
         self.mock_logger.warning.assert_called_once()
+
+    def test_a_field_validators_own_message_is_shown_as_is(self):
+        route = "/api/test/field_validator"
+
+        class Item(BaseModel):
+            name: str
+
+            @field_validator("name")
+            @classmethod
+            def not_blank(cls, value):
+                if not value.strip():
+                    raise ValueError("Name cannot be blank.")
+                return value
+
+        @self.app.post(route)
+        def trigger_validation(item: Item):
+            return item
+
+        response = self.client.post(route, json={"name": "  "})
+
+        self.assertEqual(response.status_code, HTTPStatus.BAD_REQUEST)
+        self.assertEqual(response.json().get(ERROR_KEY), "Name cannot be blank.")
+
+    def test_a_model_validators_own_message_is_shown_as_is(self):
+        route = "/api/test/model_validator"
+
+        class Span(BaseModel):
+            start: int
+            end: int
+
+            @model_validator(mode="after")
+            def ordered(self):
+                if self.end < self.start:
+                    raise ValueError("End cannot be before start.")
+                return self
+
+        @self.app.post(route)
+        def trigger_validation(span: Span):
+            return span
+
+        response = self.client.post(route, json={"start": 5, "end": 1})
+
+        self.assertEqual(response.status_code, HTTPStatus.BAD_REQUEST)
+        self.assertEqual(response.json().get(ERROR_KEY), "End cannot be before start.")
 
     def test_handle_permission_error(self):
         """403 Forbidden: the raw error message should be shown and logged as warning."""

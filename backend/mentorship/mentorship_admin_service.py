@@ -38,7 +38,10 @@ from backend.dto.round_feedback_dto import (
     ParticipantFeedbackDto,
     RoundFeedbackDto,
 )
-from backend.dto.v2_meeting_batch_update_dto import V2MeetingBatchUpdateDto
+from backend.dto.v2_meeting_batch_update_dto import (
+    V2MeetingBatchUpdateDto,
+    V2MeetingUpdateItemDto,
+)
 from backend.admin.block_service import pending_block_summary
 from backend.common.exceptions import ConflictError, NotFoundError
 from backend.common.mentorship_enums import (
@@ -1175,6 +1178,38 @@ class MentorshipAdminService:
                 f"note cannot mark the same role both absent and late: {note}"
             )
 
+    def _validate_started_if_completing(
+        self,
+        meeting: MentorshipMeetingEntity,
+        item: V2MeetingUpdateItemDto,
+        now: datetime,
+    ) -> None:
+        """
+        Prevent a meeting that has not started from being marked completed.
+
+        Cancelling a pair's upcoming meetings skips completed ones, so such a
+        meeting would keep its calendar invite after the pair ends.
+
+        Args:
+            meeting (MentorshipMeetingEntity): The meeting row as stored,
+                before ``item`` is applied to it.
+            item (V2MeetingUpdateItemDto): The requested change.
+            now (datetime): The current time, timezone-aware.
+
+        Raises:
+            ValueError: If the change completes a meeting whose start time is
+                still ahead.
+        """
+        if (
+            item.is_completed
+            and not meeting.is_completed
+            and meeting.start_datetime is not None
+            and meeting.start_datetime > now
+        ):
+            raise ValueError(
+                "A meeting that has not started cannot be marked completed."
+            )
+
     def _validate_no_absent_if_completed(
         self, meeting: MentorshipMeetingEntity
     ) -> None:
@@ -1265,7 +1300,8 @@ class MentorshipAdminService:
         client's snapshot), recalculates completed_count, and returns the
         pair's latest meeting log. A row whose attendance result changes is
         stamped with ``attendance_set_by_admin_at`` so the Meet attendance
-        sweep stops re-deriving it.
+        sweep stops re-deriving it. Before the meeting starts the stamp is
+        cleared instead, unless the sweep had already marked it completed.
 
         Args:
             session (AsyncSession): Active database async session.
@@ -1278,7 +1314,8 @@ class MentorshipAdminService:
         Raises:
             ValueError: updates and deletes are both empty; the same
                 meeting_id appears in both; a meeting_id doesn't exist among
-                this pair's rows; or the pair itself doesn't exist.
+                this pair's rows; the pair itself doesn't exist; or an update
+                completes a meeting that has not started.
             ConflictError: With code ``round_not_in_progress`` when the
                 pair's round is not in progress: a past round's log is
                 read-only, whatever its rows' source. MANUAL rows of a round
@@ -1323,10 +1360,13 @@ class MentorshipAdminService:
                 f"meeting_id(s) not found for this pair: {sorted(missing)}"
             )
 
+        now = datetime.now(timezone.utc)
+        for item in batch.updates:
+            self._validate_started_if_completing(by_id[item.meeting_id], item, now)
+
         if delete_ids:
             # An upcoming meeting still has a live invite; a started one is
             # history, and cancelling it would mail everyone a cancellation.
-            now = datetime.now(timezone.utc)
             upcoming_ids = sorted(
                 mid
                 for mid in delete_ids
@@ -1343,6 +1383,7 @@ class MentorshipAdminService:
         for item in batch.updates:
             meeting = by_id[item.meeting_id]
             before = self._attendance_outcome(meeting)
+            was_completed = meeting.is_completed
             if item.is_completed is not None:
                 meeting.is_completed = item.is_completed
             if item.note is not None:
@@ -1352,7 +1393,22 @@ class MentorshipAdminService:
             if item.is_completed is not None or item.note is not None:
                 self._validate_no_absent_if_completed(meeting)
             if self._attendance_outcome(meeting) != before:
-                meeting.attendance_set_by_admin_at = edited_at
+                # An edit made before the start is no verdict on attendance:
+                # the sweep still has to judge the meeting once it is held. The
+                # exception is a pair that met early: once the sweep has marked
+                # the row completed, the admin's correction is final. An early
+                # result short of that does not count, as the pair may still
+                # meet on time.
+                not_started = (
+                    meeting.start_datetime is not None
+                    and meeting.start_datetime > edited_at
+                )
+                corrects_early_completion = meeting.last_sync_at is not None and (
+                    was_completed or meeting.attendance_set_by_admin_at is not None
+                )
+                meeting.attendance_set_by_admin_at = (
+                    None if not_started and not corrects_early_completion else edited_at
+                )
 
         # Assigned directly rather than left for the ORM to refresh -- same
         # rationale as MeetingService.upsert_meetings: the UPDATE issued here

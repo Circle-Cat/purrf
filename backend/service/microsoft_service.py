@@ -54,6 +54,31 @@ class MicrosoftService:
         self.graph_service_client = graph_service_client
         self.retry_utils = retry_utils
 
+    async def _list_every_page(self, request_builder) -> list:
+        """
+        Fetches a Graph collection and every page after it, retrying each page.
+
+        Graph returns one page (typically 100 items) and an ``@odata.nextLink``
+        for the rest; reading only the first page silently drops the others.
+
+        Args:
+            request_builder: The Graph request builder for the collection; its
+                ``get`` reads the first page and ``with_url`` the later ones.
+
+        Returns:
+            list: The items of every page, in order.
+        """
+        items = []
+        page = await self.retry_utils.get_async_retry_on_transient(request_builder.get)
+        while page:
+            items.extend(page.value or [])
+            if not page.odata_next_link:
+                break
+            page = await self.retry_utils.get_async_retry_on_transient(
+                request_builder.with_url(page.odata_next_link).get
+            )
+        return items
+
     async def get_all_microsoft_members(self) -> list:
         """
         Fetches a list of Microsoft 365 users whose email ends with 'circlecat.org' from Microsoft Graph API.
@@ -79,7 +104,7 @@ class MicrosoftService:
 
         self.logger.info("Sending request to Microsoft Graph API for user list.")
 
-        result = await self.retry_utils.get_retry_on_transient(
+        result = await self.retry_utils.get_async_retry_on_transient(
             self.graph_service_client.users.get,
             request_configuration=request_configuration,
         )
@@ -123,7 +148,7 @@ class MicrosoftService:
         initial_request_configuration = RequestConfiguration(
             query_parameters=query_params,
         )
-        result = await self.retry_utils.get_retry_on_transient(
+        result = await self.retry_utils.get_async_retry_on_transient(
             self.graph_service_client.chats.by_chat_id(chat_id).messages.get,
             request_configuration=initial_request_configuration,
         )
@@ -153,7 +178,7 @@ class MicrosoftService:
             raise ValueError("Pagination URL is required.")
 
         self.logger.debug(f"Fetching next page from URL: {url}")
-        return await self.retry_utils.get_retry_on_transient(
+        return await self.retry_utils.get_async_retry_on_transient(
             self.graph_service_client.chats.by_chat_id(chat_id)
             .messages.with_url(url)
             .get
@@ -178,18 +203,21 @@ class MicrosoftService:
         """
         if not user_id:
             raise ValueError("User ID is required.")
-        try:
-            result = await self.retry_utils.get_retry_on_transient(
-                self.graph_service_client.users.by_user_id(user_id).get
-            )
-        except Exception as e:
-            if (
-                hasattr(e, "response_status_code")
-                and e.response_status_code == HTTPStatus.NOT_FOUND
-            ):
-                self.logger.info(f"User ID '{user_id}' not found in Microsoft Graph.")
-                return None
-            raise e
+        get_user = self.graph_service_client.users.by_user_id(user_id).get
+
+        async def get_user_or_none():
+            # A missing user is an answer, not a transient failure: do not retry it.
+            try:
+                return await get_user()
+            except Exception as e:
+                if getattr(e, "response_status_code", None) == HTTPStatus.NOT_FOUND:
+                    return None
+                raise
+
+        result = await self.retry_utils.get_async_retry_on_transient(get_user_or_none)
+        if result is None:
+            self.logger.info(f"User ID '{user_id}' not found in Microsoft Graph.")
+            return None
         mail = result.mail
         if not mail or "@" not in mail:
             self.logger.warning(
@@ -225,7 +253,7 @@ class MicrosoftService:
         if not message_id:
             raise ValueError("Message ID is required.")
 
-        message = await self.retry_utils.get_retry_on_transient(
+        message = await self.retry_utils.get_async_retry_on_transient(
             self.graph_service_client.chats.by_chat_id(chat_id)
             .messages.by_chat_message_id(message_id)
             .get
@@ -260,11 +288,9 @@ class MicrosoftService:
         if not user_id:
             raise ValueError("User ID is required.")
 
-        result = await self.retry_utils.get_retry_on_transient(
-            self.graph_service_client.users.by_user_id(user_id).chats.get
+        return await self._list_every_page(
+            self.graph_service_client.users.by_user_id(user_id).chats
         )
-
-        return result.value
 
     async def list_all_subscriptions(self) -> list:
         """
@@ -276,10 +302,7 @@ class MicrosoftService:
         Returns:
             List[Subscription]: A list of Microsoft Graph `Subscription` objects.
         """
-        subscriptions = await self.retry_utils.get_retry_on_transient(
-            self.graph_service_client.subscriptions.get
-        )
-        return subscriptions.value
+        return await self._list_every_page(self.graph_service_client.subscriptions)
 
     async def delete_subscription(self, subscription_id: str):
         """
@@ -294,7 +317,7 @@ class MicrosoftService:
         Raises:
             Any exceptions raised by the Microsoft Graph SDK except `ValueError`.
         """
-        await self.retry_utils.get_retry_on_transient(
+        await self.retry_utils.get_async_retry_on_transient(
             self.graph_service_client.subscriptions.by_subscription_id(
                 subscription_id
             ).delete
@@ -331,10 +354,9 @@ class MicrosoftService:
             expiration_date_time=expiration_date_time,
             client_state=client_state,
         )
-        result = await self.retry_utils.get_retry_on_transient(
-            self.graph_service_client.subscriptions.post, request_body
-        )
-        return result
+        # Not retried: a post that timed out may still have created the
+        # subscription, and a retry would make a second one.
+        return await self.graph_service_client.subscriptions.post(request_body)
 
     async def list_all_groups(self) -> list:
         """
@@ -343,10 +365,7 @@ class MicrosoftService:
         Returns:
             List[Group]: A list of Microsoft Graph Group objects.
         """
-        result = await self.retry_utils.get_retry_on_transient(
-            self.graph_service_client.groups.get
-        )
-        return result.value
+        return await self._list_every_page(self.graph_service_client.groups)
 
     async def get_group_members(self, group_id: str) -> list:
         """
@@ -364,8 +383,6 @@ class MicrosoftService:
         if not group_id:
             raise ValueError("Group ID is required.")
 
-        result = await self.retry_utils.get_retry_on_transient(
-            self.graph_service_client.groups.by_group_id(group_id).members.get
+        return await self._list_every_page(
+            self.graph_service_client.groups.by_group_id(group_id).members
         )
-
-        return result.value

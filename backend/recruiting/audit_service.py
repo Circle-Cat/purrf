@@ -1,9 +1,9 @@
 from datetime import date
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.dto.recruiting_audit_dto import (
-    RecruitingAuditDailyCountDto,
     RecruitingAuditJobDto,
     RecruitingAuditOverviewDto,
     RecruitingAuditStageCountDto,
@@ -30,26 +30,39 @@ class AuditService:
     async def get_overview(
         self,
         session: AsyncSession,
-        start_date: date,
-        end_date: date,
+        start_date: date | None,
+        end_date: date | None,
         job_ids: list[int] | None,
+        time_zone: str | None = None,
     ) -> RecruitingAuditOverviewDto:
         """Cross-posting application audit data for the given filters.
 
         Args:
             session (AsyncSession): Active database async session.
-            start_date (date): Inclusive lower bound on submission date for
-                ``stage_breakdown``/``daily_trend``.
-            end_date (date): Inclusive upper bound on submission date for
-                ``stage_breakdown``/``daily_trend``.
-            job_ids (list[int] | None): Restrict ``stage_breakdown``/
-                ``daily_trend`` to these jobs; None or an empty list means
-                every job. Does not affect ``jobs``/``open_positions_count``,
+            start_date (date | None): Inclusive lower bound on submission
+                date for ``stage_breakdown``; None for no lower bound.
+            end_date (date | None): Inclusive upper bound on submission date
+                for ``stage_breakdown``; None for no upper bound.
+            job_ids (list[int] | None): Restrict ``stage_breakdown`` to
+                these jobs; None or an empty list means
+                every job. Does not affect ``jobs``,
+                ``open_positions_count`` or ``earliest_application_date``,
                 which are always computed over every job.
+            time_zone (str | None): IANA zone the submission dates are taken
+                in; UTC when None.
 
         Returns:
             RecruitingAuditOverviewDto: The full audit page payload.
+
+        Raises:
+            ValueError: ``time_zone`` is not a known IANA zone.
         """
+        zone = time_zone or "UTC"
+        try:
+            ZoneInfo(zone)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError(f"Unknown time zone: {zone}.")
+
         jobs = await self.job_repository.list_all(session)
         job_titles = {job.job_id: job.title for job in jobs}
         open_positions_count = sum(
@@ -58,14 +71,17 @@ class AuditService:
 
         filter_ids = job_ids or None
         stage_rows = await self.application_repository.count_by_job_and_stage(
-            session, start_date, end_date, filter_ids
+            session, start_date, end_date, filter_ids, zone
         )
-        daily_rows = await self.application_repository.count_by_job_and_day(
-            session, start_date, end_date, filter_ids
+        earliest_application_date = (
+            await self.application_repository.get_earliest_application_date(
+                session, zone
+            )
         )
 
         return RecruitingAuditOverviewDto(
             open_positions_count=open_positions_count,
+            earliest_application_date=earliest_application_date,
             jobs=[
                 RecruitingAuditJobDto(
                     id=job.job_id, title=job.title, status=job.status, kind=job.kind
@@ -80,14 +96,5 @@ class AuditService:
                     count=count,
                 )
                 for job_id, stage, count in stage_rows
-            ],
-            daily_trend=[
-                RecruitingAuditDailyCountDto(
-                    job_id=job_id,
-                    job_title=job_titles.get(job_id, ""),
-                    date=day,
-                    count=count,
-                )
-                for job_id, day, count in daily_rows
             ],
         )

@@ -11,6 +11,7 @@ const baseProps = {
   onOpenChange: vi.fn(),
   roundName: "Fall 2024",
   roundInProgress: true,
+  canWrite: true,
   subjectName: "Henry Zhang",
   subjectRole: "mentee",
   partnerName: "Sarah Lee",
@@ -49,6 +50,19 @@ describe("MeetingLogDialog", () => {
       <MeetingLogDialog
         {...baseProps}
         roundInProgress={false}
+        meetings={[makeMeeting()]}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Edit" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers no Edit without write access", () => {
+    render(
+      <MeetingLogDialog
+        {...baseProps}
+        canWrite={false}
         meetings={[makeMeeting()]}
       />,
     );

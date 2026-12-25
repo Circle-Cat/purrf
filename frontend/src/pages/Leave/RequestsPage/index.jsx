@@ -48,6 +48,7 @@ const LeaveRequestsPage = () => {
     loadError,
     isSaving,
     saveError,
+    withdrawError,
     withdrawingId,
     load,
     file,
@@ -105,9 +106,7 @@ const LeaveRequestsPage = () => {
 
       {/* A refused filing shows in the dialog, which stays open; only a
           refused withdrawal belongs up here. */}
-      {saveError && !isFiling && (
-        <p className="text-sm text-red-700">{saveError}</p>
-      )}
+      {withdrawError && <p className="text-sm text-red-700">{withdrawError}</p>}
 
       <Card className="border-gray-200 shadow-sm">
         <CardHeader className="flex flex-row items-center justify-between gap-3">

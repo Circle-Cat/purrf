@@ -128,6 +128,46 @@ describe("InboxPage list", () => {
     expect(lastListParams()).toEqual({});
   });
 
+  it("says the threads could not be loaded, not that none match, and retries", async () => {
+    api.listInboxThreads.mockRejectedValueOnce(new Error("boom"));
+    renderAt();
+
+    expect(
+      await screen.findByText("Couldn't load the threads."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/No threads match/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(
+      await screen.findByRole("button", {
+        name: "Open thread Question about meeting cadence",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load the threads.")).toBeNull();
+  });
+
+  it("does not show the last filter's threads when the next filter fails to load", async () => {
+    renderAt();
+    await screen.findByRole("button", {
+      name: "Open thread Question about meeting cadence",
+    });
+
+    api.listInboxThreads.mockRejectedValueOnce(new Error("boom"));
+    const filters = screen.getByRole("group", { name: "Filters" });
+    fireEvent.click(
+      within(filters).getByRole("button", { name: /^Needs reply/ }),
+    );
+
+    expect(
+      await screen.findByText("Couldn't load the threads."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: "Open thread Question about meeting cadence",
+      }),
+    ).toBeNull();
+  });
+
   it("names the inquiries service Contact", async () => {
     renderAt();
     const services = await screen.findByRole("group", { name: "Services" });
@@ -320,6 +360,24 @@ describe("InboxPage list", () => {
 });
 
 describe("InboxPage thread detail", () => {
+  it("says the thread could not be loaded instead of loading forever, and retries", async () => {
+    api.getInboxThread.mockRejectedValueOnce(new Error("boom"));
+    renderAt();
+    await screen.findByRole("button", {
+      name: "Open thread Question about meeting cadence",
+    });
+    open("Question about meeting cadence");
+
+    expect(
+      await screen.findByText("Couldn't load this thread."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Loading…")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await thread()).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load this thread.")).toBeNull();
+  });
+
   it("shows a pasted image from the message's own attachment", async () => {
     api.getInboxThread.mockResolvedValue({
       data: detail({

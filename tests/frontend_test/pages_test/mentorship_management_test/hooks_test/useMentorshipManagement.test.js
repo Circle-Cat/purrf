@@ -113,6 +113,22 @@ describe("useMentorshipManagement", () => {
     consoleSpy.mockRestore();
   });
 
+  it("reports a failed load, and clears it once a retry succeeds", async () => {
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    getAllMentorshipRounds.mockRejectedValueOnce(new Error("Network Error"));
+    getAllMentorshipRounds.mockResolvedValue({ data: [{ id: 1, name: "R1" }] });
+
+    const { result } = renderHook(() => useMentorshipManagement());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.loadFailed).toBe(true);
+
+    await act(() => result.current.refreshRounds());
+
+    expect(result.current.loadFailed).toBe(false);
+    expect(result.current.sortedRounds).toHaveLength(1);
+    consoleSpy.mockRestore();
+  });
+
   it("saveRound calls upsertMentorshipRound, refreshes rounds, and closes modal", async () => {
     getAllMentorshipRounds.mockResolvedValue({ data: [] });
     upsertMentorshipRound.mockResolvedValue({});

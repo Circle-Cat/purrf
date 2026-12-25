@@ -146,6 +146,38 @@ describe("EducationEditModal", () => {
     expect(mockOnSave).not.toHaveBeenCalled();
   });
 
+  it("clears the end date error once the end date is changed", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <EducationEditModal
+        isOpen
+        onClose={mockOnClose}
+        initialData={[
+          {
+            ...mockInitialData[0],
+            startMonth: "March",
+            startYear: "2024",
+            endMonth: "January",
+            endYear: "2023",
+          },
+        ]}
+        onSave={mockOnSave}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      screen.getByText("End date cannot be earlier than start date"),
+    ).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByDisplayValue("2023"), "2025");
+
+    expect(
+      screen.queryByText("End date cannot be earlier than start date"),
+    ).not.toBeInTheDocument();
+  });
+
   it("should show error when start date is in the future", async () => {
     vi.useFakeTimers();
     const mockNow = new Date(2023, 0, 1);

@@ -5,8 +5,11 @@ from backend.entity.users_entity import UsersEntity
 from backend.entity.user_emails_entity import UserEmailsEntity
 from backend.entity.user_permissions_entity import UserPermissionsEntity
 from backend.common.identity_type import IdentityType
-from sqlalchemy import and_, exists, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, exists, false, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+
+# The largest value a Postgres int4 column holds.
+_INT32_MAX = 2**31 - 1
 
 
 class UsersRepository:
@@ -15,19 +18,59 @@ class UsersRepository:
     """
 
     @staticmethod
-    def _any_email_matches(pattern: str):
+    def search_text(term: str) -> str:
+        """The search box text as it is matched: lowercased, with runs of spaces
+        collapsed, so "Alice  Smith " finds Alice Smith."""
+        return " ".join(term.split()).lower()
+
+    @staticmethod
+    def name_or_email_matches(term: str) -> ColumnElement[bool]:
+        """Whether a user's name or any of their email addresses contains ``term``.
+
+        The name may be typed whole: "Alice Smith" matches first and last name
+        together, and so does the preferred name with the last name ("Ally
+        Smith"). ``%`` and ``_`` in the term match themselves.
+
+        Args:
+            term (str): The search box text, not yet normalised.
+
+        Returns:
+            ColumnElement[bool]: A condition on ``UsersEntity``.
         """
-        EXISTS filter: any of the user's user_emails rows (primary or not)
-        matches the lowercased LIKE ``pattern``. The email leg of the admin
-        substring searches; user_emails stores addresses already lowercased,
-        so no lower() is needed on the column.
-        """
-        return exists(
-            select(UserEmailsEntity.email_id).where(
+        needle = UsersRepository.search_text(term)
+        first = UsersEntity.first_name
+        last = UsersEntity.last_name
+        preferred = UsersEntity.preferred_name
+        names = [
+            func.lower(first),
+            func.lower(last),
+            func.lower(preferred),
+            func.lower(func.concat_ws(" ", first, last)),
+            func.lower(func.concat_ws(" ", preferred, last)),
+        ]
+        # lower() as well: new addresses are stored lowercased, but nothing
+        # enforces it for rows written by older code or by hand.
+        email = (
+            select(UserEmailsEntity.email_id)
+            .where(
                 UserEmailsEntity.user_id == UsersEntity.user_id,
-                UserEmailsEntity.email.like(pattern),
+                func.lower(UserEmailsEntity.email).contains(needle, autoescape=True),
             )
+            .exists()
         )
+        return or_(*(name.contains(needle, autoescape=True) for name in names), email)
+
+    @staticmethod
+    def user_id_is(user_id: int | None) -> ColumnElement[bool]:
+        """``UsersEntity.user_id == user_id``; None or an ID out of range matches
+        nobody.
+
+        Postgres rejects an int4 literal outside its range, so an ID no row can
+        hold has to match nothing rather than reach the query.
+        """
+        if user_id is None or not 1 <= user_id <= _INT32_MAX:
+            return false()
+        return UsersEntity.user_id == user_id
 
     async def get_user_by_user_id(
         self, session: AsyncSession, user_id: int
@@ -46,7 +89,8 @@ class UsersRepository:
             UsersEntity | None: The matching user entity if found; otherwise None.
         """
         result = await session.execute(
-            select(UsersEntity).where(UsersEntity.user_id == user_id)
+            # An ID too large for the column finds nobody instead of failing.
+            select(UsersEntity).where(self.user_id_is(user_id))
         )
 
         return result.scalars().one_or_none()
@@ -260,22 +304,17 @@ class UsersRepository:
         })
 
         filters = []
-        search = (search or "").strip()
-        if search:
-            pattern = f"%{search.lower()}%"
-            search_targets = [
-                func.lower(UsersEntity.first_name).like(pattern),
-                func.lower(UsersEntity.last_name).like(pattern),
-                func.lower(UsersEntity.preferred_name).like(pattern),
-                self._any_email_matches(pattern),
-            ]
+        if search and self.search_text(search):
+            search_targets = [self.name_or_email_matches(search)]
             if search_blocked_reason:
                 search_targets.append(
-                    func.lower(UsersEntity.blocked_reason).like(pattern)
+                    func.lower(UsersEntity.blocked_reason).contains(
+                        self.search_text(search), autoescape=True
+                    )
                 )
             filters.append(or_(*search_targets))
         if user_id is not None:
-            filters.append(UsersEntity.user_id == user_id)
+            filters.append(self.user_id_is(user_id))
         if is_super_admin is not None:
             filters.append(UsersEntity.is_super_admin == is_super_admin)
         if is_active is not None:

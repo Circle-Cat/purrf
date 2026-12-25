@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from backend.common.communication_enums import INBOX_CONTEXT, InboxService
 from backend.common.inbox_enums import INBOX_SUBJECT_TYPE, InboxEvent
-from backend.common.name_utils import display_name_of
+from backend.common.name_utils import candidate_name, display_name_or_id
 from backend.communication.inbox_access import visible_services
 from backend.communication.inbox_rows import (
     ThreadFacts,
@@ -54,8 +54,8 @@ class _Lookups:
 def _person_name(user, service: InboxService) -> str:
     # A recruiting thread is with a candidate, who is named by legal name.
     if service == InboxService.RECRUITING:
-        return f"{user.first_name or ''} {user.last_name or ''}".strip()
-    return display_name_of(user)
+        return candidate_name(user)
+    return display_name_or_id(user)
 
 
 class InboxThreadService(InboxThreadWrites, InboxThreadOptions):
@@ -392,5 +392,5 @@ class InboxThreadService(InboxThreadWrites, InboxThreadOptions):
                 )
                 for index, entry in enumerate(m.attachments or [])
             ],
-            sent_by_name=display_name_of(sender) or None,
+            sent_by_name=display_name_or_id(sender) if sender else None,
         )

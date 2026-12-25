@@ -733,9 +733,9 @@ class LeaveRequestService:
                 approver was snapshotted at submission, so anybody else
                 deciding would attribute the approval to the wrong person.
             ConflictError: It has already been decided, or approving it no
-                longer holds (it has started, its hours have changed, an
-                exchange's days are no longer exchangeable, or its owner is no
-                longer active); it stays pending.
+                longer holds (it started in a year that has ended, its hours have
+                changed, an exchange's days are no longer exchangeable, or its
+                owner is no longer active); it stays pending.
         """
         pending = await self._pending_approval(
             session,

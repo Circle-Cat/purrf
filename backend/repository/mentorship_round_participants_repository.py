@@ -8,9 +8,9 @@ from backend.entity.mentorship_meeting_entity import MentorshipMeetingEntity
 from backend.entity.mentorship_pairs_entity import MentorshipPairsEntity
 from backend.entity.users_entity import UsersEntity
 from backend.repository.user_id_condition import UserIdCondition
+from backend.repository.users_repository import UsersRepository
 from backend.entity.experience_entity import ExperienceEntity
 from backend.entity.preference_entity import PreferenceEntity
-from backend.entity.user_emails_entity import UserEmailsEntity
 from backend.entity.application_entity import ApplicationEntity
 from backend.entity.job_entity import JobEntity
 from backend.entity.training_entity import TrainingEntity
@@ -35,7 +35,6 @@ from sqlalchemy import (
     and_,
     cast,
     exists,
-    false,
     func,
     not_,
     or_,
@@ -43,8 +42,6 @@ from sqlalchemy import (
     tuple_,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
-
-_INT32_MAX = 2**31 - 1
 
 
 class MentorshipRoundParticipantsRepository:
@@ -464,28 +461,10 @@ class MentorshipRoundParticipantsRepository:
             Select: The statement with those conditions applied.
         """
         if filters.user_id is not None:
-            # Postgres rejects an int4 literal outside its range, so an ID no
-            # row can hold matches nothing instead of failing the query.
-            if not 1 <= filters.user_id <= _INT32_MAX:
-                stmt = stmt.where(false())
-            else:
-                stmt = stmt.where(UsersEntity.user_id == filters.user_id)
+            stmt = stmt.where(UsersRepository.user_id_is(filters.user_id))
 
-        if filters.q:
-            pattern = f"%{filters.q}%"
-            stmt = stmt.where(
-                or_(
-                    UsersEntity.first_name.ilike(pattern),
-                    UsersEntity.last_name.ilike(pattern),
-                    UsersEntity.preferred_name.ilike(pattern),
-                    select(UserEmailsEntity.email_id)
-                    .where(
-                        UserEmailsEntity.user_id == UsersEntity.user_id,
-                        UserEmailsEntity.email.ilike(pattern),
-                    )
-                    .exists(),
-                )
-            )
+        if filters.q and UsersRepository.search_text(filters.q):
+            stmt = stmt.where(UsersRepository.name_or_email_matches(filters.q))
 
         if filters.account_status == "active":
             stmt = stmt.where(

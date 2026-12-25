@@ -487,19 +487,24 @@ const ParticipantSearchCard = ({ onApprovalsChanged }) => {
   // with it the edit and the draft it would save.
   const editLock = committedRun?.editLock;
   // An edit in progress is named first: searching again would not lift it.
+  // A result waiting for approval to publish would be pushed aside by a new
+  // run, so none starts until it is decided.
   const runBlockedReason = editLock
     ? `Being edited by ${editLock.name || `ID ${editLock.userId}`} — finish or discard the edit first.`
     : filtersEdited
       ? SEARCH_AGAIN
-      : null;
-  // A result waiting for approval to publish would be pushed aside by a new
-  // run, so none starts until it is decided.
-  const canRun =
-    mentorCount > 0 &&
-    menteeCount > 0 &&
-    committedRun?.status !== RUN_STATUS.RUNNING &&
-    committedRun?.publishRequest == null &&
-    runBlockedReason == null;
+      : committedRun?.status === RUN_STATUS.RUNNING
+        ? "Matching is already running for this round."
+        : committedRun?.publishRequest != null
+          ? "The current result is waiting for approval to publish. Run again once it is decided."
+          : mentorCount === 0 && menteeCount === 0
+            ? "Pick at least one mentor and one mentee."
+            : mentorCount === 0
+              ? "Pick at least one mentor."
+              : menteeCount === 0
+                ? "Pick at least one mentee."
+                : null;
+  const canRun = runBlockedReason == null;
   const replacing =
     committedRun?.status === RUN_STATUS.SUCCEEDED ? committedRun : null;
   const committedRoundName =
@@ -1203,6 +1208,7 @@ const ParticipantSearchCard = ({ onApprovalsChanged }) => {
           loading={meetingLoading}
           error={meetingError}
           roundInProgress={activeRoundInProgress}
+          canWrite={canWrite}
           onSave={handleMeetingSave}
         />
       </CardContent>

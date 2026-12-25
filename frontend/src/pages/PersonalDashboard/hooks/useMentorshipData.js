@@ -93,7 +93,10 @@ export const useMentorshipData = ({
     () => (rolesKey ? rolesKey.split(",") : []),
     [rolesKey],
   );
-  const requestKey = enabled ? `roles:${rolesKey}` : null;
+  // Bumped by a retry after the first load failed, so the same roles fetch
+  // again and report loading meanwhile.
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const requestKey = enabled ? `roles:${rolesKey}:${loadAttempt}` : null;
   const [fetchState, setFetchState] = useState({
     key: requestKey,
     isSettled: false,
@@ -102,6 +105,10 @@ export const useMentorshipData = ({
     setFetchState({ key: requestKey, isSettled: false });
   }
   const isLoading = enabled && !fetchState.isSettled;
+  // A failed load leaves the participant card's data empty, which it would
+  // otherwise read as the user not taking part in the round.
+  const [initialLoadFailed, setInitialLoadFailed] = useState(false);
+  const [meetingsLoadFailed, setMeetingsLoadFailed] = useState(false);
 
   // Cached list of past mentorship partners
   const [pastPartners, setPastPartners] = useState([]);
@@ -165,6 +172,7 @@ export const useMentorshipData = ({
     if (!enabled) return;
 
     const fetchData = async () => {
+      setInitialLoadFailed(false);
       try {
         // The server decides which round is current and whether it is
         // open, on its own clock; the round list only supplies the rounds
@@ -226,6 +234,7 @@ export const useMentorshipData = ({
         }
       } catch (err) {
         console.error("Failed to fetch mentorship data", err);
+        setInitialLoadFailed(true);
       } finally {
         // Tagged with the request it answers: a response that arrives
         // after the roles changed settles nothing, and the next render
@@ -371,6 +380,7 @@ export const useMentorshipData = ({
     if (!selectedRoundId) return;
     const seq = begin();
     setIsMeetingsLoading(true);
+    setMeetingsLoadFailed(false);
 
     try {
       const [{ data: meetingLog }, { data: partnersInfo }] = await Promise.all([
@@ -413,8 +423,10 @@ export const useMentorshipData = ({
               matchStatus !== null && matchStatus !== MatchStatus.UNREGISTERED;
           } catch (err) {
             console.error("Failed to fetch match result for round", err);
-            matchStatus = null;
-            isRegistered = false;
+            // Unknown, not unregistered: saying they sat the round out
+            // would be a guess.
+            if (isCurrent(seq)) setMeetingsLoadFailed(true);
+            return;
           }
           if (!isCurrent(seq)) return;
         }
@@ -465,6 +477,7 @@ export const useMentorshipData = ({
       });
     } catch (MeetingErr) {
       console.error("Failed to fetch meeting log", MeetingErr);
+      if (isCurrent(seq)) setMeetingsLoadFailed(true);
     } finally {
       // Only the latest in-flight request controls the loading flag.
       if (isCurrent(seq)) {
@@ -506,6 +519,12 @@ export const useMentorshipData = ({
     // loading states
     isLoading,
     isParticipantCardLoading: isLoading || isMeetingsLoading,
+    participantCardLoadFailed: initialLoadFailed || meetingsLoadFailed,
+    // The rounds themselves failed: fetch them again. Otherwise only the
+    // selected round's meetings did.
+    retryParticipantCard: initialLoadFailed
+      ? () => setLoadAttempt((n) => n + 1)
+      : refreshMeetings,
     isPartnersLoading,
     // partner history
     loadPastPartners,

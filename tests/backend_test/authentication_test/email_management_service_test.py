@@ -1,4 +1,5 @@
 import os
+import threading
 import time
 import unittest
 from datetime import datetime, timezone
@@ -1230,6 +1231,73 @@ class TestEmailManagementService(unittest.IsolatedAsyncioTestCase):
                 self.session, _USER_ID, _CURRENT_SUB, 7, state, "123456"
             )
         self.session.commit.assert_not_awaited()
+
+    async def test_every_auth0_call_runs_off_the_event_loop(self):
+        """Auth0Client blocks on HTTP. A call made on the event loop thread
+        holds up every other request until Auth0 answers."""
+        loop_thread = threading.get_ident()
+        calls = []
+
+        def record(name, result=None):
+            def call(*_args):
+                calls.append((name, threading.get_ident() == loop_thread))
+                return result
+
+            return call
+
+        self.auth0.start_passwordless.side_effect = record("start_passwordless")
+        self.auth0.exchange_otp.side_effect = record(
+            "exchange_otp", self.auth0.exchange_otp.return_value
+        )
+        self.auth0.delete_user.side_effect = record("delete_user")
+        self._arrange_unlink(self._identity(7, "email|todelete", "alice@gmail.com"))
+        self.user_emails.get_primary.return_value = self._email_row(
+            "old@example.com", is_primary=True
+        )
+        self.user_emails.get_by_id.return_value = self._email_row("new@example.com")
+
+        session, service = self.session, self.service
+        flows = [
+            (
+                "initiate",
+                service.initiate(session, _USER_ID, _CURRENT_SUB, _TARGET_EMAIL),
+                ["start_passwordless"],
+            ),
+            (
+                "verify",
+                service.verify(session, _USER_ID, _CURRENT_SUB, _state(), "123456"),
+                ["exchange_otp"],
+            ),
+            (
+                "initiate_set_primary",
+                service.initiate_set_primary(session, _USER_ID, 18),
+                ["start_passwordless"],
+            ),
+            (
+                "confirm_set_primary",
+                service.confirm_set_primary(
+                    session, _USER_ID, 18, _set_primary_state(), "123456"
+                ),
+                ["exchange_otp"],
+            ),
+            (
+                "initiate_unlink",
+                service.initiate_unlink(session, _USER_ID, _CURRENT_SUB, 7),
+                ["start_passwordless"],
+            ),
+            (
+                "confirm_unlink",
+                service.confirm_unlink(
+                    session, _USER_ID, _CURRENT_SUB, 7, _unlink_state(), "123456"
+                ),
+                ["exchange_otp", "delete_user"],
+            ),
+        ]
+        for name, flow, expected in flows:
+            calls.clear()
+            await flow
+            with self.subTest(name):
+                self.assertEqual(calls, [(call, False) for call in expected])
 
     async def test_confirm_unlink_rejects_wrong_flow(self):
         state = _unlink_state(target_identity_id=7, flow="set_primary")
