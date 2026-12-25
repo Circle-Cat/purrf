@@ -76,9 +76,15 @@ const OtpVerifyForm = ({ initialEmail = "", onVerified, idPrefix = "otp" }) => {
     setStateToken(null);
   };
 
+  // A form, so that Enter in the field does what the step's button does.
+  const submitWith = (action) => (e) => {
+    e.preventDefault();
+    action();
+  };
+
   if (step === STEP_EMAIL) {
     return (
-      <div className="space-y-3">
+      <form onSubmit={submitWith(sendCode)} noValidate className="space-y-3">
         <Label htmlFor={`${idPrefix}-email`}>Email address</Label>
         <Input
           id={`${idPrefix}-email`}
@@ -88,15 +94,15 @@ const OtpVerifyForm = ({ initialEmail = "", onVerified, idPrefix = "otp" }) => {
           onChange={(e) => setEmail(e.target.value)}
           placeholder="name@example.com"
         />
-        <Button className="w-full" onClick={sendCode} disabled={busy}>
+        <Button type="submit" className="w-full" disabled={busy}>
           {busy ? "Sending…" : "Send code"}
         </Button>
-      </div>
+      </form>
     );
   }
 
   return (
-    <div className="space-y-3">
+    <form onSubmit={submitWith(verify)} noValidate className="space-y-3">
       <Label htmlFor={`${idPrefix}-code`}>
         Enter the 6-digit code sent to {email}
       </Label>
@@ -112,7 +118,7 @@ const OtpVerifyForm = ({ initialEmail = "", onVerified, idPrefix = "otp" }) => {
       <p className="text-xs text-muted-foreground">
         Didn&apos;t get the code? Check your spam folder or resend it.
       </p>
-      <Button className="w-full" onClick={verify} disabled={busy}>
+      <Button type="submit" className="w-full" disabled={busy}>
         {busy ? "Verifying…" : "Verify"}
       </Button>
       <div className="flex justify-between text-sm">
@@ -135,7 +141,7 @@ const OtpVerifyForm = ({ initialEmail = "", onVerified, idPrefix = "otp" }) => {
           Change email
         </Button>
       </div>
-    </div>
+    </form>
   );
 };
 
