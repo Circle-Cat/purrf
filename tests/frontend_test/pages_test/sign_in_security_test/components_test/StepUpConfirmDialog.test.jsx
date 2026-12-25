@@ -69,6 +69,35 @@ describe("StepUpConfirmDialog", () => {
     await waitFor(() => expect(onConfirm).toHaveBeenCalledWith("123456"));
   });
 
+  it("confirms when Enter is pressed in the code field", async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn().mockResolvedValue();
+    const onResend = vi.fn().mockResolvedValue();
+    renderDialog({ onConfirm, onResend });
+
+    await user.type(
+      screen.getByLabelText("Verification code"),
+      "123456{Enter}",
+    );
+
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledWith("123456"));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onResend).not.toHaveBeenCalled();
+  });
+
+  it("warns instead of confirming when Enter is pressed on a blank code", async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    renderDialog({ onConfirm });
+
+    await user.type(screen.getByLabelText("Verification code"), "{Enter}");
+
+    expect(toast.error).toHaveBeenCalledWith(
+      "Please enter the 6-digit verification code.",
+    );
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
   it("hides the resend link when onResend is not provided", () => {
     renderDialog({ onResend: undefined });
 

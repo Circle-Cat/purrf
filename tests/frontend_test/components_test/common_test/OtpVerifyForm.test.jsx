@@ -180,6 +180,60 @@ describe("OtpVerifyForm", () => {
     });
   });
 
+  it("sends the code when Enter is pressed in the email field", async () => {
+    const user = userEvent.setup();
+    initiateEmailVerification.mockResolvedValue({ data: { state: "st-1" } });
+    render(<OtpVerifyForm onVerified={vi.fn()} />);
+
+    await user.type(
+      screen.getByLabelText("Email address"),
+      "bob@gmail.com{Enter}",
+    );
+
+    expect(
+      await screen.findByLabelText(
+        "Enter the 6-digit code sent to bob@gmail.com",
+      ),
+    ).toBeInTheDocument();
+    expect(initiateEmailVerification).toHaveBeenCalledTimes(1);
+    expect(verifyEmailOtp).not.toHaveBeenCalled();
+  });
+
+  it("verifies the code when Enter is pressed in the code field", async () => {
+    const user = userEvent.setup();
+    const onVerified = vi.fn();
+    verifyEmailOtp.mockResolvedValue({ data: { ok: true } });
+    render(<OtpVerifyForm onVerified={onVerified} />);
+    await advanceToCodeStep(user);
+
+    await user.type(
+      screen.getByLabelText("Enter the 6-digit code sent to bob@gmail.com"),
+      "123456{Enter}",
+    );
+
+    await waitFor(() => expect(onVerified).toHaveBeenCalledWith({ ok: true }));
+    expect(verifyEmailOtp).toHaveBeenCalledTimes(1);
+    expect(verifyEmailOtp).toHaveBeenCalledWith("st-1", "123456");
+    // Enter must not press Resend code.
+    expect(initiateEmailVerification).toHaveBeenCalledTimes(1);
+  });
+
+  it("warns instead of verifying when Enter is pressed on a blank code", async () => {
+    const user = userEvent.setup();
+    render(<OtpVerifyForm onVerified={vi.fn()} />);
+    await advanceToCodeStep(user);
+
+    await user.type(
+      screen.getByLabelText("Enter the 6-digit code sent to bob@gmail.com"),
+      "{Enter}",
+    );
+
+    expect(toast.error).toHaveBeenCalledWith(
+      "Please enter the 6-digit verification code.",
+    );
+    expect(verifyEmailOtp).not.toHaveBeenCalled();
+  });
+
   it("shows the server error when verifying fails", async () => {
     const user = userEvent.setup();
     const onVerified = vi.fn();
