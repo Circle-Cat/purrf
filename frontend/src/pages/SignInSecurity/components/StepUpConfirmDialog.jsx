@@ -50,7 +50,8 @@ const StepUpConfirmDialog = ({
     if (open) setCode("");
   }, [open]);
 
-  const handleConfirm = async () => {
+  const handleSubmit = async (e) => {
+    e.preventDefault();
     if (!code.trim()) {
       toast.error("Please enter the 6-digit verification code.");
       return;
@@ -89,7 +90,7 @@ const StepUpConfirmDialog = ({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-3">
+        <form onSubmit={handleSubmit} noValidate className="space-y-3">
           <Label htmlFor="stepup-code">Verification code</Label>
           <Input
             id="stepup-code"
@@ -101,9 +102,9 @@ const StepUpConfirmDialog = ({
             placeholder="123456"
           />
           <Button
+            type="submit"
             className="w-full"
             variant={confirmVariant}
-            onClick={handleConfirm}
             disabled={busy}
           >
             {busy ? "Verifying…" : confirmLabel}
@@ -119,7 +120,7 @@ const StepUpConfirmDialog = ({
               Resend code
             </Button>
           )}
-        </div>
+        </form>
       </DialogContent>
     </Dialog>
   );
