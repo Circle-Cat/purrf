@@ -445,10 +445,9 @@ describe("useMentorshipData Hook", () => {
 
     act(() => result.current.retryParticipantCard());
 
-    await waitFor(() =>
-      expect(result.current.participantCardLoadFailed).toBe(false),
-    );
-    expect(result.current.isLoading).toBe(false);
+    // The failure clears as the retry starts, before its answer is in.
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.participantCardLoadFailed).toBe(false);
     expect(getAllMentorshipRounds).toHaveBeenCalledTimes(2);
     consoleSpy.mockRestore();
   });
