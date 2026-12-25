@@ -1001,10 +1001,12 @@ describe("InboxPage Unsorted", () => {
         name: "Delete",
       }),
     );
-    await waitFor(() =>
-      expect(screen.queryByRole("region", { name: "Thread" })).toBeNull(),
-    );
-    expect(screen.getByText("Select a thread to read it.")).toBeInTheDocument();
+    // Waited for by text: while the dialog is open the rest of the page is
+    // aria-hidden, so a role query misses the thread before it is gone.
+    expect(
+      await screen.findByText("Select a thread to read it."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Thread" })).toBeNull();
   });
 
   it("deletes one conversation from its detail", async () => {
