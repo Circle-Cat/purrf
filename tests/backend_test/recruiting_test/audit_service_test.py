@@ -11,6 +11,7 @@ class TestAuditService(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.job_repo = MagicMock()
         self.app_repo = MagicMock()
+        self.app_repo.get_earliest_application_date = AsyncMock(return_value=None)
         self.session = AsyncMock()
         self.service = AuditService(self.job_repo, self.app_repo)
 
@@ -128,6 +129,22 @@ class TestAuditService(unittest.IsolatedAsyncioTestCase):
                 self.session, None, None, None, "Mars/Olympus"
             )
         self.app_repo.count_by_job_and_stage.assert_not_awaited()
+
+    async def test_reports_the_earliest_application_date_whatever_the_filters(self):
+        self.job_repo.list_all = AsyncMock(return_value=[])
+        self.app_repo.count_by_job_and_stage = AsyncMock(return_value=[])
+        self.app_repo.get_earliest_application_date = AsyncMock(
+            return_value=date(2025, 11, 3)
+        )
+
+        result = await self.service.get_overview(
+            self.session, date(2026, 6, 1), date(2026, 6, 30), [3], "Asia/Shanghai"
+        )
+
+        self.assertEqual(result.earliest_application_date, date(2025, 11, 3))
+        self.app_repo.get_earliest_application_date.assert_awaited_once_with(
+            self.session, "Asia/Shanghai"
+        )
 
 
 if __name__ == "__main__":
