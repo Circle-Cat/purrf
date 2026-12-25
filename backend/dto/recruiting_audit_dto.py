@@ -1,3 +1,5 @@
+from datetime import date
+
 from backend.common.recruiting_enums import ApplicationStage, JobKind, JobStatus
 from backend.dto.base_dto import BaseDto
 
@@ -26,11 +28,13 @@ class RecruitingAuditStageCountDto(BaseDto):
 class RecruitingAuditOverviewDto(BaseDto):
     """Full payload for the recruiting audit page.
 
-    ``jobs`` and ``open_positions_count`` are always computed over every
-    job regardless of the caller's date-range/job-id filters; only
-    ``stage_breakdown`` is filtered.
+    ``jobs``, ``open_positions_count`` and ``earliest_application_date``
+    are always computed over every job regardless of the caller's
+    date-range/job-id filters; only ``stage_breakdown`` is filtered.
+    ``earliest_application_date`` is None when there are no applications.
     """
 
     open_positions_count: int
+    earliest_application_date: date | None
     jobs: list[RecruitingAuditJobDto]
     stage_breakdown: list[RecruitingAuditStageCountDto]
