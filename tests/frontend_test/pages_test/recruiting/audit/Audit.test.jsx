@@ -19,6 +19,7 @@ vi.mock("@/hooks/useViewerTimezone", () => ({
 
 const OVERVIEW = {
   openPositionsCount: 2,
+  earliestApplicationDate: "2025-03-05",
   jobs: [
     {
       id: 1,
@@ -196,9 +197,98 @@ describe("Audit", () => {
       startDate: undefined,
       endDate: undefined,
     });
+    // The first application's day through today, for show only.
+    const today = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Shanghai",
+    }).format(new Date());
+    expect(screen.getByTestId("start-date-input")).toHaveValue("2025-03-05");
+    expect(screen.getByTestId("end-date-input")).toHaveValue(today);
+    expect(allTime).toBeDisabled();
+  });
+
+  it("keeps asking for all time without dates when the job selection changes", async () => {
+    const user = userEvent.setup();
+    render(<Audit />);
+    await user.click(await screen.findByRole("button", { name: "All time" }));
+    await user.click(screen.getByRole("checkbox", { name: "Old Posting" }));
+
+    await waitFor(() => expect(api.getAuditOverview).toHaveBeenCalledTimes(3));
+    const call = api.getAuditOverview.mock.calls[2][0];
+    expect(call.jobIds.sort()).toEqual([1, 2, 3, 4]);
+    expect(call.startDate).toBeUndefined();
+    expect(call.endDate).toBeUndefined();
+    expect(screen.getByTestId("start-date-input")).toHaveValue("2025-03-05");
+  });
+
+  it("retries a failed all time read without dates", async () => {
+    const user = userEvent.setup();
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(<Audit />);
+    const allTime = await screen.findByRole("button", { name: "All time" });
+    api.getAuditOverview.mockRejectedValueOnce(new Error("boom"));
+    await user.click(allTime);
+    await user.click(await screen.findByRole("button", { name: "Retry" }));
+
+    await waitFor(() => expect(api.getAuditOverview).toHaveBeenCalledTimes(3));
+    const call = api.getAuditOverview.mock.calls[2][0];
+    expect(call.startDate).toBeUndefined();
+    expect(call.endDate).toBeUndefined();
+    consoleSpy.mockRestore();
+  });
+
+  it("leaves all time for the dates shown once one of them is changed", async () => {
+    const user = userEvent.setup();
+    render(<Audit />);
+    const allTime = await screen.findByRole("button", { name: "All time" });
+    await user.click(allTime);
+    fireEvent.change(screen.getByTestId("end-date-input"), {
+      target: { value: "2026-01-31" },
+    });
+
+    await waitFor(() => expect(api.getAuditOverview).toHaveBeenCalledTimes(3));
+    expect(api.getAuditOverview.mock.calls[2][0]).toMatchObject({
+      startDate: "2025-03-05",
+      endDate: "2026-01-31",
+    });
+    expect(allTime).toBeEnabled();
+  });
+
+  it("leaves both dates empty on all time when there are no applications", async () => {
+    const user = userEvent.setup();
+    api.getAuditOverview.mockResolvedValue({
+      data: { ...OVERVIEW, earliestApplicationDate: null, stageBreakdown: [] },
+    });
+    render(<Audit />);
+    await user.click(await screen.findByRole("button", { name: "All time" }));
+
     expect(screen.getByTestId("start-date-input")).toHaveValue("");
     expect(screen.getByTestId("end-date-input")).toHaveValue("");
-    expect(allTime).toBeDisabled();
+  });
+
+  it("stays on all time when the day changes while the page is open", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date("2026-05-31T15:00:00Z"),
+    });
+    try {
+      const user = userEvent.setup();
+      render(<Audit />);
+      await user.click(await screen.findByRole("button", { name: "All time" }));
+      // 01:00 on 06-01 in Shanghai.
+      vi.setSystemTime(new Date("2026-05-31T17:00:00Z"));
+      await user.click(screen.getByRole("checkbox", { name: "Old Posting" }));
+
+      await waitFor(() =>
+        expect(screen.getByTestId("end-date-input")).toHaveValue("2026-06-01"),
+      );
+      expect(screen.getByTestId("start-date-input")).toHaveValue("2025-03-05");
+      expect(api.getAuditOverview).toHaveBeenCalledTimes(3);
+      expect(
+        screen.getByRole("checkbox", { name: "Old Posting" }),
+      ).toBeChecked();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("lays out each kind's table as a row per job and a column per stage, with a total", async () => {
