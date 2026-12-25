@@ -327,23 +327,10 @@ const ParticipantDetailPage = () => {
           Number(b.partner.isActive === false) || a.pairId - b.pairId,
     );
 
-    // This round's marks, counted from the round's notes.
-    const marks = {
-      noShow: detail.notes.filter((n) => n.tag === "no_show").length,
-      redFlag: detail.notes.filter((n) => n.tag === "red_flag").length,
-    };
-
-    const exemptedAt = detail.notes
-      .filter((n) => n.tag === "matching_exemption")
-      .reduce(
-        (latest, n) => Math.max(latest, Date.parse(n.createdAt)),
-        -Infinity,
-      );
-    const markedSinceExemption = detail.notes.some(
-      (n) =>
-        (n.tag === "no_show" || n.tag === "red_flag") &&
-        Date.parse(n.createdAt) > exemptedAt,
-    );
+    // The backend returns this round's mark counts after applying exemptions.
+    const marks = registration?.marks ?? { noShow: 0, redFlag: 0 };
+    const markedSinceExemption =
+      detail.exempted && ((marks.noShow ?? 0) > 0 || (marks.redFlag ?? 0) > 0);
 
     body = (
       <div className="space-y-6">
