@@ -18,12 +18,15 @@ import {
 } from "@/components/ui/select";
 import TimezoneSelector from "@/components/common/TimezoneSelector";
 import { unresolvedPersonLabel } from "@/pages/Recruiting/components/personLabel";
-import { formatInTz } from "@/utils/dateTime";
+import { formatInTz, todayYmdInTz } from "@/utils/dateTime";
 import {
   DEFAULT_DURATION_MINUTES,
   DURATION_OPTIONS,
   durationFromRange,
 } from "@/utils/meetingSlot";
+
+/** Sorts and compares as text, in the same form the two inputs give. */
+const WALL_CLOCK = "yyyy-MM-dd'T'HH:mm";
 
 /**
  * Book or edit an application's current stage+round interview meeting, in
@@ -40,6 +43,9 @@ import {
  * every invitee: the candidate (`candidateName`, passed in separately -- the
  * candidate isn't part of `InterviewDto`), the interviewer, and the
  * organizer.
+ *
+ * A start time that has passed cannot be picked, in the chosen timezone. An
+ * existing meeting may keep the start it has, so its length stays editable.
  *
  * @param {{open: boolean, onOpenChange: (open: boolean) => void,
  *          mode: "schedule"|"edit", interview: object|null,
@@ -101,7 +107,19 @@ const InterviewMeetingDialog = ({
     );
   };
 
-  const canSubmit = assigneeId != null && date !== "" && startTime !== "";
+  const isEdit = mode === "edit" && interview != null;
+  const today = todayYmdInTz(timezone);
+  const picked = `${date}T${startTime}`;
+  const keepsStart =
+    isEdit && picked === formatInTz(interview.startAt, timezone, WALL_CLOCK);
+  const isPast =
+    date !== "" &&
+    !keepsStart &&
+    (startTime === ""
+      ? date < today
+      : picked <= formatInTz(new Date().toISOString(), timezone, WALL_CLOCK));
+  const canSubmit =
+    assigneeId != null && date !== "" && startTime !== "" && !isPast;
   const interviewerName =
     assigneeId == null
       ? "Nobody assigned"
@@ -120,8 +138,6 @@ const InterviewMeetingDialog = ({
     });
   };
 
-  const isEdit = mode === "edit" && interview != null;
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -130,7 +146,9 @@ const InterviewMeetingDialog = ({
             {isEdit ? "Edit interview meeting" : "Schedule interview meeting"}
           </DialogTitle>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
+        {/* noValidate: a past meeting's own date is before `min`, and the
+            browser would block saving it. */}
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
           {/* Edit mode names the interviewer in its attendee notice below. */}
           {!isEdit && (
             <p className="text-sm text-slate-700">
@@ -143,6 +161,7 @@ const InterviewMeetingDialog = ({
               <Input
                 id="interview-date"
                 type="date"
+                min={today}
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
               />
@@ -188,6 +207,12 @@ const InterviewMeetingDialog = ({
               />
             </div>
           </div>
+
+          {isPast && (
+            <p role="alert" className="text-sm text-red-600">
+              Choose a start time in the future.
+            </p>
+          )}
 
           {isEdit && (
             <div className="space-y-1 rounded border bg-slate-50 p-3 text-sm text-slate-600">

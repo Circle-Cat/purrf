@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import InterviewMeetingDialog from "@/pages/Recruiting/applications/InterviewMeetingDialog";
@@ -64,7 +64,88 @@ const renderDialog = (props = {}) => {
   return { ...utils, onSubmit, onOpenChange };
 };
 
+const pickStart = (date, time) => {
+  fireEvent.change(screen.getByLabelText("Date"), { target: { value: date } });
+  fireEvent.change(screen.getByLabelText("Start time"), {
+    target: { value: time },
+  });
+};
+
+const PAST_MESSAGE = "Choose a start time in the future.";
+
 describe("InterviewMeetingDialog", () => {
+  // 20:30 on Aug 1 in Los Angeles, already Aug 2 in Taipei.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-08-02T03:30:00Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("offers no day before today in the chosen timezone", () => {
+    renderDialog({ assigneeId: 10 });
+    expect(screen.getByLabelText("Date")).toHaveAttribute("min", "2026-08-01");
+    fireEvent.change(screen.getByTestId("timezone-selector"), {
+      target: { value: "Asia/Taipei" },
+    });
+    expect(screen.getByLabelText("Date")).toHaveAttribute("min", "2026-08-02");
+  });
+
+  it("blocks a start time that has passed in the chosen timezone", () => {
+    renderDialog({ assigneeId: 10 });
+    const schedule = screen.getByRole("button", { name: "Schedule" });
+
+    pickStart("2025-08-05", "14:00");
+    expect(schedule).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent(PAST_MESSAGE);
+
+    pickStart("2026-08-01", "20:30");
+    expect(schedule).toBeDisabled();
+
+    pickStart("2026-08-01", "20:31");
+    expect(schedule).toBeEnabled();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    fireEvent.change(screen.getByTestId("timezone-selector"), {
+      target: { value: "Asia/Taipei" },
+    });
+    expect(schedule).toBeDisabled();
+  });
+
+  it("says a day has passed before a time is chosen", () => {
+    renderDialog({ assigneeId: 10 });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Date"), {
+      target: { value: "2026-07-31" },
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(PAST_MESSAGE);
+  });
+
+  it("lets a past meeting keep its start but not move to another past time", async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderDialog({
+      mode: "edit",
+      assigneeId: 10,
+      interview: {
+        ...INTERVIEW,
+        startAt: "2026-07-20T21:00:00Z",
+        endAt: "2026-07-20T21:45:00Z",
+      },
+    });
+    const save = screen.getByRole("button", { name: "Save changes" });
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(save);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+
+    pickStart("2026-07-21", "14:00");
+    expect(save).toBeDisabled();
+
+    pickStart("2026-08-05", "14:00");
+    expect(save).toBeEnabled();
+  });
+
   it("defaults to 45 minutes and the viewer's own zone", () => {
     renderDialog();
     expect(

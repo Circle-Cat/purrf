@@ -10,6 +10,9 @@
  *   - date: string (date in timeZone)
  *   - joinTime: string (time in timeZone)
  *   - leaveTime: string (time in timeZone)
+ *   - startedAt: string (the join time as the backend gave it, for sorting:
+ *     `date` is written in the browser's own date format, which is not
+ *     always one `Date` can read back)
  *   - key: string (unique key for React rendering)
  * @example
  * Input Data Structure (Example backend response)
@@ -72,6 +75,7 @@ export const flattenGoogleCalendarScheduleData = (data, timeZone) => {
             [],
             { hour: "2-digit", minute: "2-digit", timeZone },
           ),
+          startedAt: attendanceEntry.join_time,
           key: `${ldap}-${event.event_id}-${index}`,
         };
       });

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, onTestFinished } from "vitest";
 import {
   act,
   fireEvent,
@@ -1704,11 +1704,18 @@ describe("ApplicationDetailPage — advance round", () => {
     api.getJob.mockResolvedValue({
       data: jobWithStageRounds("recruiter_screening", 3),
     });
-    api.getApplicationDetail.mockResolvedValue({
+    api.getApplicationDetail.mockResolvedValueOnce({
       data: makeDetail({
         isOwner: true,
         stage: "recruiter_screening",
         currentRound: 1,
+      }),
+    });
+    api.getApplicationDetail.mockResolvedValue({
+      data: makeDetail({
+        isOwner: true,
+        stage: "recruiter_screening",
+        currentRound: 2,
       }),
     });
     api.getEvaluationsForApplication.mockResolvedValue({
@@ -1736,9 +1743,58 @@ describe("ApplicationDetailPage — advance round", () => {
         undefined,
       ),
     );
-    // Local state patched in place: the button now reflects round 2 -> 3.
+    // Read back after the advance: the button now reflects round 2 -> 3.
     expect(
       await screen.findByRole("button", { name: "Advance to Session 3" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the new session's assignee and drops the old meeting after advancing", async () => {
+    // The backend moves more than the round number: the assignee, the
+    // sub-status and the meeting all change, so the page must read it again.
+    const user = userEvent.setup();
+    authState.userId = OWNER_ID;
+    api.getJob.mockResolvedValue({ data: jobWithTechRounds(3) });
+    api.getEvaluationsForApplication.mockResolvedValue({
+      data: [confirmedEval("tech", 1)],
+    });
+    api.getApplicationDetail.mockResolvedValueOnce({
+      data: makeDetail({
+        isOwner: true,
+        stage: "tech",
+        currentRound: 1,
+        interview: { ...INTERVIEW_FIXTURE, stage: "tech" },
+      }),
+    });
+    api.getApplicationDetail.mockResolvedValue({
+      data: makeDetail({
+        isOwner: true,
+        stage: "tech",
+        currentRound: 2,
+        assigneeId: 11,
+        interview: null,
+      }),
+    });
+    api.setApplicationRound.mockResolvedValue({ data: {} });
+    renderPage();
+    await waitLoaded();
+    expect(screen.getByText("Assigned to: Eve Evaluator")).toBeInTheDocument();
+    expect(screen.getByText(/2026-08-05/)).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Advance to Session 2" }),
+    );
+    await user.click(screen.getByRole("radio", { name: /ivan interviewer/i }));
+    await user.click(
+      screen.getByRole("button", { name: "Confirm advance session" }),
+    );
+
+    expect(
+      await screen.findByText("Assigned to: Ivan Interviewer"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/2026-08-05/)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Advance to Session 3" }),
     ).toBeInTheDocument();
   });
 
@@ -2754,6 +2810,72 @@ describe("ApplicationDetailPage — activity jobs have no Offer step", () => {
         assigneeId: undefined,
       }),
     );
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Advanced to Admitted."),
+    );
+  });
+
+  // Each row is labelled by its OWN job's kind: an activity row reads
+  // Admitted, an employment row still reads Hired.
+  const mixedOtherApplications = () => ({
+    data: {
+      otherJobs: [
+        makeOtherApplication({
+          id: 201,
+          jobTitle: "Spring Volunteer Week",
+          jobKind: "activity",
+          stage: "hired",
+        }),
+        makeOtherApplication({
+          id: 202,
+          jobTitle: "Backend Engineer",
+          jobKind: "employment",
+          stage: "hired",
+        }),
+      ],
+      previousSameJob: [
+        makeOtherApplication({
+          id: 301,
+          jobTitle: ACTIVITY_JOB.title,
+          jobKind: "activity",
+          stage: "hired",
+        }),
+      ],
+    },
+  });
+
+  it("labels hired rows of other and previous applications by their own job kind", async () => {
+    authState.userId = OWNER_ID;
+    api.getJob.mockResolvedValue({ data: ACTIVITY_JOB });
+    api.getApplicationDetail.mockResolvedValue({
+      data: makeDetail({ isOwner: true }),
+    });
+    api.getOtherApplications.mockResolvedValue(mixedOtherApplications());
+    renderPage();
+    await waitLoaded();
+
+    expect(
+      await screen.findByText("Spring Volunteer Week — Admitted"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Backend Engineer — Hired")).toBeInTheDocument();
+    expect(screen.getByText(/Applied .* — Admitted/)).toBeInTheDocument();
+  });
+
+  it("labels them the same way for an evaluator", async () => {
+    authState.userId = ASSIGNEE_ID;
+    api.getJob.mockResolvedValue({ data: ACTIVITY_JOB });
+    api.getApplicationDetail.mockResolvedValue({
+      data: makeDetail({ isOwner: false, assigneeId: ASSIGNEE_ID }),
+    });
+    api.getOtherApplications.mockResolvedValue(mixedOtherApplications());
+    renderEvaluatorPage();
+    await waitLoaded();
+
+    expect(
+      await screen.findByText("Spring Volunteer Week — Admitted"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Backend Engineer — Hired")).toBeInTheDocument();
+    expect(screen.getByText(/Applied .* — Admitted/)).toBeInTheDocument();
   });
 
   it("shows the stage badge as Admitted for a hired application", async () => {
@@ -5586,6 +5708,11 @@ describe("ApplicationDetailPage — interview meeting card & scheduling", () => 
   it("schedules a meeting with the round's assignee and refreshes the detail", async () => {
     // The assignee (10) differs from behavioral's stage default (11), so a
     // fallback to the default would send the wrong interviewer.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-08-01T12:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const user = userEvent.setup();
     authState.userId = OWNER_ID;
     api.getApplicationDetail

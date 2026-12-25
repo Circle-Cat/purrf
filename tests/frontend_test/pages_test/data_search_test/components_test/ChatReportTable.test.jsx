@@ -264,6 +264,29 @@ describe("ChatReportTable", () => {
     });
   });
 
+  it("says which source failed when only the others' counts are shown", async () => {
+    getMicrosoftChatMessagesCount.mockRejectedValue(new Error("API Error"));
+    render(<ChatReportTable {...mockProps} />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't load the counts from Microsoft Chat. The table shows the other sources only.",
+    );
+    expect(screen.getByTestId("mock-table")).toBeInTheDocument();
+  });
+
+  it("says the counts could not be loaded, not that there are none, when every source fails", async () => {
+    getMicrosoftChatMessagesCount.mockRejectedValue(new Error("API Error"));
+    getGoogleChatMessagesCount.mockRejectedValue(new Error("API Error"));
+    render(<ChatReportTable {...mockProps} />);
+
+    expect(
+      await screen.findByText("Couldn't load the chat counts."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("No chat messages found for the given parameters."),
+    ).not.toBeInTheDocument();
+  });
+
   it("should display no data message when no chat messages are found", async () => {
     getMicrosoftChatMessagesCount.mockResolvedValue({ data: { result: null } });
     getGoogleChatMessagesCount.mockResolvedValue({ data: { result: null } });

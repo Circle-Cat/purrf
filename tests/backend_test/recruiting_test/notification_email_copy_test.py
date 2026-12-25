@@ -140,6 +140,18 @@ class TestRender(unittest.TestCase):
 
         self.assertIn("You were automatically assigned to evaluate", body)
 
+    def test_round_advanced_numbers_the_session_within_the_stage(self):
+        subject, body = notification_email_copy._round_advanced(
+            _dto(round=2), ApplicationStage.TECH
+        )
+
+        self.assertEqual(subject, "Session advanced: Ada Lovelace (Backend Engineer)")
+        self.assertIn(
+            "Grace Hopper advanced Ada Lovelace's Tech round for Backend Engineer "
+            "to session 2.",
+            body,
+        )
+
     def test_mentioned_points_at_the_comments_tab(self):
         subject, body = notification_email_copy._mentioned(_dto(), None)
 

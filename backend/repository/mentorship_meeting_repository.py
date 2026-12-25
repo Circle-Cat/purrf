@@ -277,7 +277,9 @@ class MentorshipMeetingRepository:
     ) -> MentorshipMeetingEntity:
         """Move one meeting to a new slot.
 
-        Writes the two time columns and nothing else. `meeting_id` is the
+        Also clears `last_sync_at` and `attendance_set_by_admin_at`: both
+        describe the old slot, and the attendance sweep would skip the new one
+        if the marker stayed. Nothing else is written. `meeting_id` is the
         Calendar event id and a Calendar patch does not change it;
         `created_datetime` holds Google's own creation time and is the
         ordering tiebreaker when two meetings share a start; `meet_link` and
@@ -296,6 +298,8 @@ class MentorshipMeetingRepository:
         """
         meeting.start_datetime = start_datetime
         meeting.end_datetime = end_datetime
+        meeting.last_sync_at = None
+        meeting.attendance_set_by_admin_at = None
         await session.flush()
         return meeting
 

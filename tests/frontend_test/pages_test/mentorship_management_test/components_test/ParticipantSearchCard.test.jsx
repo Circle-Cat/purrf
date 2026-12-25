@@ -1719,6 +1719,24 @@ describe("ParticipantSearchCard", () => {
       ).not.toBeInTheDocument();
     });
 
+    it("opens the meeting log read-only without write access", async () => {
+      useAuth.mockReturnValue({
+        permissions: ["mentorship.admin.read"],
+      });
+      searchParticipants.mockResolvedValue(resultsOf([participantRow()]));
+      getMeetingLog.mockResolvedValue(meetingLogResponse("v2", "gm-80-1"));
+      await renderCard({ url: SEARCHED_PARTICIPANTS });
+
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Meetings 2/5" }),
+      );
+
+      await screen.findByText("2024-03-01 · 15:30 - 16:30");
+      expect(
+        screen.queryByRole("button", { name: "Edit" }),
+      ).not.toBeInTheDocument();
+    });
+
     it("opens the meeting log from the button in the Pair cell", async () => {
       searchParticipants.mockResolvedValue(resultsOf([participantRow()]));
       await renderCard({ url: SEARCHED_PARTICIPANTS });
@@ -1908,6 +1926,13 @@ describe("ParticipantSearchCard", () => {
     const pick = (name) =>
       userEvent.click(screen.getByRole("checkbox", { name: `Select ${name}` }));
 
+    /** The reason the disabled Run button gives on hover. */
+    // Read once per test: in jsdom the tooltip does not close on unhover.
+    const runReason = async () => {
+      await userEvent.hover(runButton().parentElement);
+      return (await screen.findByRole("tooltip")).textContent;
+    };
+
     beforeEach(() => {
       flagOn();
       searchParticipants.mockResolvedValue(resultsOf([mentor, mentee]));
@@ -1989,6 +2014,31 @@ describe("ParticipantSearchCard", () => {
       expect(runButton()).toBeEnabled();
     });
 
+    it("says to pick a mentor and a mentee when nobody is picked", async () => {
+      await renderCard({ url: ELIGIBLE_URL });
+      await screen.findByText("Cara Wang");
+
+      expect(await runReason()).toBe(
+        "Pick at least one mentor and one mentee.",
+      );
+    });
+
+    it("says a mentee is missing when only a mentor is picked", async () => {
+      await renderCard({ url: ELIGIBLE_URL });
+      await screen.findByText("Cara Wang");
+      await pick("Alice Doe");
+
+      expect(await runReason()).toBe("Pick at least one mentee.");
+    });
+
+    it("says a mentor is missing when only a mentee is picked", async () => {
+      await renderCard({ url: ELIGIBLE_URL });
+      await screen.findByText("Cara Wang");
+      await pick("Cara Wang");
+
+      expect(await runReason()).toBe("Pick at least one mentor.");
+    });
+
     it("select all picks and unpicks everyone on the page", async () => {
       await renderCard({ url: ELIGIBLE_URL });
       await screen.findByText("Cara Wang");
@@ -2017,6 +2067,9 @@ describe("ParticipantSearchCard", () => {
 
       expect(runButton()).toHaveTextContent("Run matching · 2");
       expect(runButton()).toBeDisabled();
+      expect(await runReason()).toBe(
+        "Matching is already running for this round.",
+      );
     });
 
     it("cannot run while the round's result waits for approval to publish", async () => {
@@ -2039,6 +2092,9 @@ describe("ParticipantSearchCard", () => {
 
       expect(runButton()).toHaveTextContent("Run matching · 2");
       expect(runButton()).toBeDisabled();
+      expect(await runReason()).toBe(
+        "The current result is waiting for approval to publish. Run again once it is decided.",
+      );
     });
 
     // Started 14:30 Pacific by someone other than the viewer (9) or the editor.

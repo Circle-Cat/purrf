@@ -106,8 +106,10 @@ export const CalendarReportTable = ({ googleCalendarReportProps }) => {
     const { key, direction } = sortConfig;
     const isDate = key === "date";
 
-    let aValue = isDate ? new Date(a[key]) : a[key];
-    let bValue = isDate ? new Date(b[key]) : b[key];
+    // The shown date is in the browser's format ("20/09/2025" in en-GB),
+    // which Date cannot parse, so dates sort by the time each one started.
+    let aValue = isDate ? new Date(a.startedAt) : a[key];
+    let bValue = isDate ? new Date(b.startedAt) : b[key];
 
     const isString = typeof aValue === "string";
 

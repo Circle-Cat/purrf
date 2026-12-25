@@ -1430,10 +1430,9 @@ const ApplicationDetailPage = () => {
   /**
    * Advance the application to the next round within its current stage
    * (e.g. Tech round 1 -> round 2), for stages configured with more than
-   * one round via the job's pipeline config. Patches `currentRound` on the
-   * local `detail` state in place, mirroring `handleSelectSubStatus`'s
-   * pattern for mutations that don't change the application's stage (so no
-   * full reload of the job config/evaluations is needed). No assignee is
+   * one round via the job's pipeline config. Reloads afterwards, as
+   * `handleAdvance` does: the backend also resets the sub-status, and the
+   * assignee, meeting and timeline all move with the round. No assignee is
    * sent — only used for stages outside `INTERVIEW_STAGES`; currently every
    * configurable stage is an interview stage, so this path is unused today
    * but kept for a future non-interview configurable stage.
@@ -1443,16 +1442,7 @@ const ApplicationDetailPage = () => {
     const nextRound = (detail.application.currentRound ?? 1) + 1;
     setAdvancingRound(true);
     setApplicationRound(applicationId, nextRound)
-      .then(() => {
-        setDetail((prev) =>
-          prev
-            ? {
-                ...prev,
-                application: { ...prev.application, currentRound: nextRound },
-              }
-            : prev,
-        );
-      })
+      .then(() => load())
       .catch((e) => toast.error(e.message))
       .finally(() => setAdvancingRound(false));
   };
@@ -1495,16 +1485,9 @@ const ApplicationDetailPage = () => {
       cancelUpcomingMeetingFlag,
     )
       .then(() => {
-        setDetail((prev) =>
-          prev
-            ? {
-                ...prev,
-                application: { ...prev.application, currentRound: nextRound },
-              }
-            : prev,
-        );
         setRoundAdvanceOpen(false);
         setRoundAdvanceAssigneeId("");
+        load();
       })
       .catch((e) => toast.error(e.message))
       .finally(() => setAdvancingRound(false));
@@ -1519,7 +1502,7 @@ const ApplicationDetailPage = () => {
       ...cancelUpcomingMeetingBody,
     })
       .then(() => {
-        toast.success(`Advanced to ${humanize(target)}.`);
+        toast.success(`Advanced to ${stageLabel(target, job?.kind)}.`);
         setAdvanceOpen(false);
         load();
       })
@@ -2150,7 +2133,7 @@ const ApplicationDetailPage = () => {
                           viewerTimezone,
                         )
                       : "earlier"
-                  } — ${humanize(other.application.stage)}`
+                  } — ${stageLabel(other.application.stage, other.jobKind)}`
                 }
               />
 
@@ -2166,7 +2149,7 @@ const ApplicationDetailPage = () => {
                   )
                 }
                 labelFor={(other) =>
-                  `${other.jobTitle} — ${humanize(other.application.stage)}`
+                  `${other.jobTitle} — ${stageLabel(other.application.stage, other.jobKind)}`
                 }
               />
             </div>
@@ -2224,7 +2207,7 @@ const ApplicationDetailPage = () => {
                             viewerTimezone,
                           )
                         : "earlier"
-                    } — ${humanize(other.application.stage)}`
+                    } — ${stageLabel(other.application.stage, other.jobKind)}`
                   }
                 />
 
@@ -2241,7 +2224,7 @@ const ApplicationDetailPage = () => {
                   }
                   showHistoryTabs={false}
                   labelFor={(other) =>
-                    `${other.jobTitle} — ${humanize(other.application.stage)}`
+                    `${other.jobTitle} — ${stageLabel(other.application.stage, other.jobKind)}`
                   }
                 />
               </>

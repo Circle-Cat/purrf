@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import handleMultiplePromises from "@/utils/promiseUtils";
+import handleMultiplePromises, { settleByProvider } from "@/utils/promiseUtils";
 
 describe("handleMultiplePromises", () => {
   let consoleErrorSpy;
@@ -142,5 +142,29 @@ describe("handleMultiplePromises", () => {
     expect(consoleWarnSpy).toHaveBeenCalledWith(
       " Failed providers: DefaultService",
     );
+  });
+});
+
+describe("settleByProvider", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("returns the fulfilled values and names the rejected ones", async () => {
+    const result = await settleByProvider(
+      [
+        Promise.resolve([1, 2]),
+        Promise.reject(new Error("boom")),
+        Promise.resolve([3]),
+      ],
+      ["Microsoft", "Google", "Other"],
+    );
+
+    expect(result).toEqual({ data: [1, 2, 3], failed: ["Google"] });
   });
 });

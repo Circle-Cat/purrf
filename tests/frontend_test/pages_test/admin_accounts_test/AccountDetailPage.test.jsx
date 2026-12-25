@@ -235,6 +235,35 @@ describe("AccountDetailPage — getting back out", () => {
   });
 });
 
+describe("AccountDetailPage — loading the account", () => {
+  it("says an account nobody holds does not exist", async () => {
+    api.getAccounts.mockResolvedValue({ data: { accounts: [], total: 0 } });
+    renderPage();
+    expect(
+      await screen.findByText("No account with user ID 1203."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Retry" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("says the account could not be loaded, not that it does not exist, and retries", async () => {
+    api.getAccounts.mockRejectedValueOnce(new Error("boom"));
+    renderPage();
+
+    expect(
+      await screen.findByText("Couldn't load this account."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/No account with user ID/),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitLoaded();
+    expect(api.getAccounts).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("AccountDetailPage — sign-in methods", () => {
   it("says so explicitly when there is no sign-in identity", async () => {
     api.getSignInMethods.mockResolvedValue({

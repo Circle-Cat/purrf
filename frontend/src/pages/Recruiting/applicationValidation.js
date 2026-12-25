@@ -1,5 +1,6 @@
 import { visibleQuestions } from "@/pages/Recruiting/postings/questionVisibility";
 import {
+  findCurrentJobConflicts,
   validatePersonal,
   validateEducationRow,
   validateExperienceRow,
@@ -138,6 +139,11 @@ const collectProfileErrors = (given, errors) => {
         errors[rowKey(name, row.id, field)] = message;
       });
     });
+    if (name === "experience") {
+      findCurrentJobConflicts(rows).forEach(({ id, message }) => {
+        errors[rowKey(name, id, "isCurrentlyWorking")] = message;
+      });
+    }
   });
 };
 

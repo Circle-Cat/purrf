@@ -19,12 +19,14 @@ import {
   ChartTooltipContent,
 } from "@/components/ui/chart";
 import DateRangePicker from "@/components/common/DateRangePicker";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import LoadGate from "@/pages/Recruiting/components/LoadGate";
 import { getAuditOverview } from "@/api/recruitingApi";
-import { formatLocalYmd } from "@/utils/dateTime";
+import { useViewerTimezone } from "@/hooks/useViewerTimezone";
+import { todayYmdInTz } from "@/utils/dateTime";
 import { STAGE_COLORS } from "@/pages/Recruiting/audit/auditColors";
 import { stageLabel } from "@/pages/Recruiting/board/stageFormat";
-
-const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** Stages in funnel order, then the terminal outcomes — the order bars
  * stack in, and the order the legend lists them. Employment and activity
@@ -96,15 +98,25 @@ const STAGE_CHART_CONFIGS = Object.fromEntries(
  * }} props
  */
 const StageBreakdownSection = ({ kind, title, rows }) => {
-  // Group stage rows by job so each job's name renders once, spanning its
-  // stage rows, instead of repeating on every row.
-  const rowsByJob = useMemo(() => {
-    const map = new Map();
+  const stages = STAGE_ORDERS[kind];
+
+  // One table row per job, a count per stage, so jobs compare down a column.
+  const tableRows = useMemo(() => {
+    const byJob = new Map();
     for (const row of rows) {
-      if (!map.has(row.jobId)) map.set(row.jobId, []);
-      map.get(row.jobId).push(row);
+      if (!byJob.has(row.jobId)) {
+        byJob.set(row.jobId, {
+          jobId: row.jobId,
+          jobTitle: row.jobTitle,
+          counts: {},
+          total: 0,
+        });
+      }
+      const job = byJob.get(row.jobId);
+      job.counts[row.stage] = row.count;
+      job.total += row.count;
     }
-    return map;
+    return [...byJob.values()].sort((a, b) => a.jobId - b.jobId);
   }, [rows]);
 
   return (
@@ -127,7 +139,7 @@ const StageBreakdownSection = ({ kind, title, rows }) => {
               <YAxis tickLine={false} axisLine={false} allowDecimals={false} />
               <ChartTooltip content={<ChartTooltipContent />} />
               <ChartLegend content={<ChartLegendContent />} />
-              {STAGE_ORDERS[kind].map((stage) => (
+              {stages.map((stage) => (
                 <Bar
                   key={stage}
                   dataKey={stage}
@@ -152,24 +164,34 @@ const StageBreakdownSection = ({ kind, title, rows }) => {
             <TableHeader>
               <TableRow>
                 <TableHead>Job</TableHead>
-                <TableHead>Stage</TableHead>
-                <TableHead>Count</TableHead>
+                {stages.map((stage) => (
+                  <TableHead key={stage} className="text-right">
+                    {stageLabel(stage, kind)}
+                  </TableHead>
+                ))}
+                <TableHead className="text-right">Total</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {[...rowsByJob.entries()].map(([jobId, jobRows]) =>
-                jobRows.map((row, idx) => (
-                  <TableRow key={`${jobId}-${row.stage}`}>
-                    {idx === 0 && (
-                      <TableCell rowSpan={jobRows.length}>
-                        {row.jobTitle}
-                      </TableCell>
-                    )}
-                    <TableCell>{stageLabel(row.stage, kind)}</TableCell>
-                    <TableCell>{row.count}</TableCell>
-                  </TableRow>
-                )),
-              )}
+              {tableRows.map((job) => (
+                <TableRow key={job.jobId}>
+                  <TableCell>{job.jobTitle}</TableCell>
+                  {stages.map((stage) => (
+                    <TableCell
+                      key={stage}
+                      className={cn(
+                        "text-right tabular-nums",
+                        !job.counts[stage] && "text-slate-400",
+                      )}
+                    >
+                      {job.counts[stage] ?? 0}
+                    </TableCell>
+                  ))}
+                  <TableCell className="text-right font-medium tabular-nums">
+                    {job.total}
+                  </TableCell>
+                </TableRow>
+              ))}
             </TableBody>
           </Table>
         </CardContent>
@@ -180,48 +202,84 @@ const StageBreakdownSection = ({ kind, title, rows }) => {
 
 /**
  * Cross-posting recruiting audit page: open-positions KPI, a date-range +
- * job multi-select filter bar, a per-job stage-breakdown chart, a daily
- * application-trend chart, and a supporting job x stage table.
+ * job multi-select filter bar, a per-job stage-breakdown chart, and a
+ * supporting job x stage table.
  *
  * Gated by `RECRUITING_AUDIT_READ` at the route level (see App.jsx) — this
  * component assumes the caller already holds that permission.
  */
 const Audit = () => {
-  const today = new Date();
-  const defaultStart = formatLocalYmd(
-    new Date(today.getTime() - THIRTY_DAYS_MS),
-  );
-  const defaultEnd = formatLocalYmd(today);
+  // Dates are taken in the viewer's profile zone: today's cap on the
+  // picker, and the days the server counts submissions on.
+  const viewerTimezone = useViewerTimezone();
+  const today = viewerTimezone ? todayYmdInTz(viewerTimezone) : "";
 
-  const [startDate, setStartDate] = useState(defaultStart);
-  const [endDate, setEndDate] = useState(defaultEnd);
+  // The dates asked for. An empty one leaves that end of the range open.
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  // All time asks for no dates. The ones the picker shows for it, the first
+  // application's day through today, are never sent.
+  const [allTime, setAllTime] = useState(false);
+  // Remounts the picker so "All time" replaces what its inputs hold, even
+  // with empty dates when there are no applications.
+  const [pickerKey, setPickerKey] = useState(0);
   const [selectedJobIds, setSelectedJobIds] = useState(null); // null until jobs load
   const [overview, setOverview] = useState(null);
+  // The latest read failed: the figures held, if any, answer an earlier
+  // range or job selection, not the one on screen.
+  const [loadError, setLoadError] = useState(false);
 
-  const fetchOverview = useCallback(async (jobIds, start, end) => {
-    const { data } = await getAuditOverview({
-      startDate: start,
-      endDate: end,
-      jobIds: jobIds ?? [],
-    });
-    setOverview(data);
-    if (jobIds === null) {
-      // First load: default the selector to only currently-published jobs.
-      setSelectedJobIds(
-        data.jobs.filter((j) => j.status === "published").map((j) => j.id),
-      );
-    }
-  }, []);
+  const fetchOverview = useCallback(
+    async (jobIds, start, end) => {
+      setLoadError(false);
+      let data;
+      try {
+        ({ data } = await getAuditOverview({
+          startDate: start || undefined,
+          endDate: end || undefined,
+          jobIds: jobIds ?? [],
+          timeZone: viewerTimezone,
+        }));
+      } catch (err) {
+        console.error("Failed to load the recruiting audit", err);
+        setLoadError(true);
+        return;
+      }
+      setOverview(data);
+      if (jobIds === null) {
+        // First load: default the selector to only currently-published jobs.
+        setSelectedJobIds(
+          data.jobs.filter((j) => j.status === "published").map((j) => j.id),
+        );
+      }
+    },
+    [viewerTimezone],
+  );
 
   useEffect(() => {
-    fetchOverview(null, defaultStart, defaultEnd);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (!viewerTimezone) return;
+    // This month so far, as on the dashboard. Worked out here and not on
+    // render, so a new day does not reset a page left open.
+    const end = todayYmdInTz(viewerTimezone);
+    const start = `${end.slice(0, 8)}01`;
+    setStartDate(start);
+    setEndDate(end);
+    fetchOverview(null, start, end);
+  }, [viewerTimezone, fetchOverview]);
 
   const handleDateChange = ({ startDate: s, endDate: e }) => {
+    setAllTime(false);
     setStartDate(s);
     setEndDate(e);
     if (selectedJobIds !== null) fetchOverview(selectedJobIds, s, e);
+  };
+
+  const showAllTime = () => {
+    setAllTime(true);
+    setStartDate("");
+    setEndDate("");
+    setPickerKey((key) => key + 1);
+    if (selectedJobIds !== null) fetchOverview(selectedJobIds, "", "");
   };
 
   const toggleJob = (jobId, checked) => {
@@ -246,13 +304,38 @@ const Audit = () => {
     return split;
   }, [overview, selectedJobIds]);
 
+  const retry = () => fetchOverview(selectedJobIds, startDate, endDate);
+
   if (!overview || selectedJobIds === null) {
-    return <div className="p-6 text-sm text-slate-500">Loading…</div>;
+    return (
+      <LoadGate
+        error={loadError}
+        errorMessage="Couldn't load the recruiting audit."
+        onRetry={retry}
+      />
+    );
   }
+
+  const earliest = overview.earliestApplicationDate ?? "";
+  const shownStart = allTime ? earliest : startDate;
+  const shownEnd = allTime ? earliest && today : endDate;
+
+  const sections = [
+    { kind: "employment", title: "Employment" },
+    { kind: "activity", title: "Activity" },
+  ].filter(({ kind }) => stageBreakdownByKind[kind].length > 0);
 
   return (
     <div className="flex flex-col gap-6 p-6">
-      <h1 className="text-xl font-semibold text-slate-900">Recruiting Audit</h1>
+      <div className="flex flex-col gap-1">
+        <h1 className="m-0 text-xl font-semibold text-slate-900">
+          Recruiting Audit
+        </h1>
+        <p className="m-0 text-sm text-slate-500">
+          Applications submitted in the chosen dates, counted by the stage each
+          one is in now. Dates are in {viewerTimezone}.
+        </p>
+      </div>
 
       <Card>
         <CardHeader>
@@ -263,11 +346,23 @@ const Audit = () => {
       </Card>
 
       <div className="flex flex-wrap items-start gap-6">
-        <DateRangePicker
-          defaultStartDate={defaultStart}
-          defaultEndDate={defaultEnd}
-          onChange={handleDateChange}
-        />
+        <div className="flex items-center gap-2.5">
+          <DateRangePicker
+            key={pickerKey}
+            defaultStartDate={shownStart}
+            defaultEndDate={shownEnd}
+            today={today || undefined}
+            onChange={handleDateChange}
+          />
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={showAllTime}
+            disabled={allTime}
+          >
+            All time
+          </Button>
+        </div>
         <div className="flex flex-wrap gap-3">
           {overview.jobs.map((job) => (
             <Label key={job.id} className="flex items-center gap-2 text-sm">
@@ -282,19 +377,27 @@ const Audit = () => {
         </div>
       </div>
 
-      <StageBreakdownSection
-        kind="employment"
-        title="Employment"
-        rows={stageBreakdownByKind.employment}
-      />
-
-      <StageBreakdownSection
-        kind="activity"
-        title="Activity"
-        rows={stageBreakdownByKind.activity}
-      />
-
-      {/* Task 5 (daily trend) renders here. */}
+      {loadError ? (
+        <div className="flex flex-col items-start gap-3">
+          <p className="m-0 text-sm text-slate-500">
+            Couldn't load the figures for this range and these jobs.
+          </p>
+          <Button onClick={retry}>Retry</Button>
+        </div>
+      ) : sections.length === 0 ? (
+        <p className="m-0 text-sm text-slate-500">
+          No applications from the selected jobs in this range.
+        </p>
+      ) : (
+        sections.map(({ kind, title }) => (
+          <StageBreakdownSection
+            key={kind}
+            kind={kind}
+            title={title}
+            rows={stageBreakdownByKind[kind]}
+          />
+        ))
+      )}
     </div>
   );
 };

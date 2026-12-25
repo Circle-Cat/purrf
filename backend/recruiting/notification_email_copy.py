@@ -624,10 +624,10 @@ def _stage_changed(dto, stage):
 @_html_body
 def _round_advanced(dto, stage):
     return (
-        f"Round advanced: {dto.plain.applicant} ({dto.plain.job_title})",
+        f"Session advanced: {dto.plain.applicant} ({dto.plain.job_title})",
         f"<p>{dto.actor} advanced {dto.applicant}'s "
         f"{stage_label(stage, dto.job_kind)} round for {dto.job_title} to "
-        f"round {dto.round}.</p>"
+        f"session {dto.round}.</p>"
         f"{_candidate_line(dto)}"
         "<p>Open the Applications Board in Purrf to see it.</p>",
     )

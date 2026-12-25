@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import ANY, MagicMock, AsyncMock, patch
 
 from dateutil.parser import isoparse
+from sqlalchemy import inspect
+from sqlalchemy.orm import make_transient_to_detached
 
 from backend.common.mentorship_enums import MeetingSource
 from backend.entity.mentorship_meeting_entity import MentorshipMeetingEntity
@@ -1076,6 +1078,35 @@ class TestSyncAttendance(unittest.IsolatedAsyncioTestCase):
         self.mock_meeting_repo.recalculate_completed_count.assert_not_awaited()
         self.mock_session.commit.assert_not_awaited()
 
+    async def test_a_result_is_written_whole_over_a_tag_set_mid_sweep(self):
+        """An admin's tag from before the start leaves no marker, so the sweep
+        writes. Its result has nobody absent, the same as the row it loaded;
+        that column must still be in the UPDATE, or the tag saved meanwhile
+        would stay on a meeting now marked completed."""
+        _, meeting = self._arrange_a_meeting_meet_says_completed()
+        for column in MentorshipMeetingEntity.__table__.columns.keys():
+            if column not in inspect(meeting).dict:
+                setattr(meeting, column, None)
+        # As loaded from the database: no pending changes.
+        make_transient_to_detached(meeting)
+
+        result = await self.service.sync_attendance(
+            session=self.mock_session, lookback_hours=2
+        )
+
+        self.assertEqual(result["meetings_completed"], 1)
+        self.assertIsNone(meeting.absent_user_id)
+        attrs = inspect(meeting).attrs
+        for column in (
+            "is_completed",
+            "absent_user_id",
+            "late_user_ids",
+            "has_unknown_absent",
+            "has_unknown_late",
+            "has_insufficient_duration",
+        ):
+            self.assertTrue(attrs[column].history.has_changes(), column)
+
     async def test_a_meeting_moved_mid_sweep_is_not_written(self):
         """Attendance worked out for the old slot must not land on a meeting
         that has since been rescheduled."""
@@ -1681,6 +1712,60 @@ class TestSyncAttendance(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(meeting.is_completed)
         self.assertTrue(meeting.has_unknown_absent)
+
+    async def test_a_guest_is_recognised_by_preferred_and_last_name(self):
+        """Only the mentor comes, signed in nowhere, as "Bob Smith". Knowing it
+        is the mentor is what lets the mentee be marked absent."""
+        self.mentor.first_name = "Robert"
+        self.mentor.last_name = "Smith"
+        self.mentee.first_name = "Alice"
+        self.mentee.last_name = "Jones"
+        self.mentee.preferred_name = None
+        cases = [
+            ("Bob", "Bob Smith", True),
+            ("Bob ", "bob smith", True),
+            ("Bob", "Robert Smith", True),
+            ("Bob", "Bob Jones", False),
+            (None, "None Smith", False),
+        ]
+        for preferred, shown, recognised in cases:
+            with self.subTest(preferred=preferred, shown=shown):
+                self.mentor.preferred_name = preferred
+                pair, meeting = self._make_active_pair_and_meeting()
+                self.mock_round_repo.get_running_rounds.return_value = [
+                    self.round_window
+                ]
+                self.mock_pairs_repo.get_active_pairs_by_round.return_value = [pair]
+                self.mock_meeting_repo.get_pending_google_meetings_in_window.return_value = [
+                    meeting
+                ]
+                self.mock_google_service.list_conferences_by_meeting_code.return_value = (
+                    [self._make_conference(start="2026-04-07T10:00:00+00:00")],
+                    0,
+                )
+                self.mock_google_service.fetch_participants_for_record.return_value = [
+                    {
+                        "display_name": shown,
+                        "start_time": "2026-04-07T10:00:00+00:00",
+                        "end_time": "2026-04-07T11:00:00+00:00",
+                    }
+                ]
+                self.mock_users_repo.get_all_by_ids.return_value = [
+                    self.mentor,
+                    self.mentee,
+                ]
+
+                await self.service.sync_attendance(
+                    session=self.mock_session, lookback_hours=4
+                )
+
+                self.assertEqual(
+                    meeting.absent_user_id,
+                    self.mentee.user_id if recognised else None,
+                )
+                self.assertEqual(
+                    meeting.has_unknown_absent, None if recognised else True
+                )
 
     async def test_both_anonymous_sets_unknown_absent_and_unknown_late(self):
         """Two anonymous attendees arrive late → neither identified → has_unknown_absent=True, has_unknown_late=True."""

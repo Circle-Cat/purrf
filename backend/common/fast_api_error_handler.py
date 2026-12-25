@@ -64,10 +64,16 @@ async def global_exception_handler(request: Request, exc: Exception):
         user_message = "Internal Server Error. Please contact support."
     elif isinstance(exc, RequestValidationError):
         first_error = exc.errors()[0]
-        user_message = (
-            f"Validation Error: {first_error.get('loc', [])[-1]} - "
-            f"{first_error.get('msg')}"
-        )
+        raised = (first_error.get("ctx") or {}).get("error")
+        if first_error.get("type") == "value_error" and raised is not None:
+            # A validator of ours raised it, worded for the person reading it;
+            # Pydantic's prefix and location would only bury that.
+            user_message = str(raised)
+        else:
+            user_message = (
+                f"Validation Error: {first_error.get('loc', [])[-1]} - "
+                f"{first_error.get('msg')}"
+            )
     else:
         user_message = str(exc)
 

@@ -1,6 +1,6 @@
 """Reads the population the bulk training assignment card assigns to."""
 
-from sqlalchemy import Row, Select, false, func, null, or_, select
+from sqlalchemy import Row, Select, false, func, null, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.common.identity_type import IdentityType
@@ -10,35 +10,12 @@ from backend.dto.training_audience_dto import TrainingAudienceFilterDto
 from backend.entity.application_entity import ApplicationEntity
 from backend.entity.job_entity import JobEntity
 from backend.entity.training_entity import TrainingEntity
-from backend.entity.user_emails_entity import UserEmailsEntity
 from backend.entity.users_entity import UsersEntity
+from backend.repository.users_repository import UsersRepository
 
 
 class TrainingAudienceRepository:
     """The people a course may be assigned to, filtered and paginated."""
-
-    @staticmethod
-    def _any_email_matches(pattern: str):
-        """EXISTS filter over every address the person claims.
-
-        Primary alone forks one person into two identities, so the substring
-        runs across all of their user_emails rows. Addresses are stored
-        lowercased, so the column needs no lower().
-
-        Args:
-            pattern (str): A lowercased LIKE pattern.
-
-        Returns:
-            ColumnElement[bool]: A correlated EXISTS.
-        """
-        return (
-            select(UserEmailsEntity.email_id)
-            .where(
-                UserEmailsEntity.user_id == UsersEntity.user_id,
-                UserEmailsEntity.email.like(pattern),
-            )
-            .exists()
-        )
 
     @staticmethod
     def _holds_mentorship_role(role) -> object:
@@ -113,18 +90,10 @@ class TrainingAudienceRepository:
             UsersEntity.is_active.is_(True),
             UsersEntity.is_blocked.is_(False),
         ]
-        if filters.search:
-            pattern = f"%{filters.search.lower()}%"
-            conditions.append(
-                or_(
-                    func.lower(UsersEntity.first_name).like(pattern),
-                    func.lower(UsersEntity.last_name).like(pattern),
-                    func.lower(UsersEntity.preferred_name).like(pattern),
-                    cls._any_email_matches(pattern),
-                )
-            )
+        if filters.search and UsersRepository.search_text(filters.search):
+            conditions.append(UsersRepository.name_or_email_matches(filters.search))
         if filters.user_id is not None:
-            conditions.append(UsersEntity.user_id == filters.user_id)
+            conditions.append(UsersRepository.user_id_is(filters.user_id))
         if filters.user_type == IdentityType.INTERNAL:
             conditions.append(UsersEntity.is_internal.is_(True))
         elif filters.user_type == IdentityType.EXTERNAL:

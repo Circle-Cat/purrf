@@ -9,7 +9,7 @@ import {
   flattenMicrosoftChatData,
   flattenGoogleChatData,
 } from "@/utils/flattenScheduleData";
-import handleMultiplePromises from "@/utils/promiseUtils";
+import { settleByProvider } from "@/utils/promiseUtils";
 import { chatReportNote, coveredRange } from "@/utils/codeWeeks";
 
 /**
@@ -40,6 +40,8 @@ export const ChatReportTable = ({ chatReportProps }) => {
   const [flatEvents, setFlatEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  // Sources whose counts could not be read: the table holds the others only.
+  const [failedProviders, setFailedProviders] = useState([]);
   const [sortConfig, setSortConfig] = useState({ key: null, direction: "asc" });
   // The first and last moment the counts cover, as the backend gave them.
   const [covered, setCovered] = useState(null);
@@ -72,6 +74,7 @@ export const ChatReportTable = ({ chatReportProps }) => {
     const fetchChatData = async () => {
       setLoading(true);
       setError(null);
+      setFailedProviders([]);
       setCovered(null);
       // Every provider splits the range the same way, so any one's do.
       let days = null;
@@ -125,13 +128,19 @@ export const ChatReportTable = ({ chatReportProps }) => {
           (p) => p.provider,
         );
 
-        const successfulData = await handleMultiplePromises(
+        const { data: successfulData, failed } = await settleByProvider(
           promises,
           providerNames,
           "Chat count API:",
         );
         if (!alive) return;
+        if (failed.length > 0 && failed.length === providerNames.length) {
+          setFlatEvents([]);
+          setError("Couldn't load the chat counts.");
+          return;
+        }
         setFlatEvents(successfulData);
+        setFailedProviders(failed);
         setCovered(days);
       } catch (err) {
         if (!alive) return;
@@ -197,13 +206,23 @@ export const ChatReportTable = ({ chatReportProps }) => {
     return <div className="error">{error}</div>;
   }
 
-  const note = chatWeeks && (
-    <p
-      className="m-0 mb-2 text-xs text-muted-foreground"
-      data-testid="chat-weeks-note"
-    >
-      {chatReportNote(chatWeeks)}
-    </p>
+  const note = (
+    <>
+      {failedProviders.length > 0 && (
+        <p className="m-0 mb-2 text-sm text-red-600" role="alert">
+          Couldn't load the counts from {failedProviders.join(" and ")} Chat.
+          The table shows the other sources only.
+        </p>
+      )}
+      {chatWeeks && (
+        <p
+          className="m-0 mb-2 text-xs text-muted-foreground"
+          data-testid="chat-weeks-note"
+        >
+          {chatReportNote(chatWeeks)}
+        </p>
+      )}
+    </>
   );
 
   if (flatEvents.length === 0) {

@@ -8,10 +8,14 @@ moves it: approving writes the ledger row, rejecting and withdrawing close
 it.
 
 Approving re-checks what can stop being true while a request waits, and
-refuses rather than writes a ledger row that is wrong: the leave has already
-started, a holiday entered since has changed its hours, an exchange's days
-are no longer exchangeable holidays, or the employee is no longer active.
+refuses rather than writes a ledger row that is wrong: the leave started in a
+year that has ended, a holiday entered since has changed its hours, an
+exchange's days are no longer exchangeable holidays, or the employee is no
+longer active. Leave that started earlier this year can still be approved: it
+was filed in time, and the employee has no way to file those days again.
 """
+
+import datetime
 
 from backend.approval.approval_handler import ApprovalHandler
 from backend.common.approval_enums import ApprovalRequestStatus
@@ -31,6 +35,25 @@ from backend.leave.leave_request_service import (
     unexchangeable_days,
 )
 from backend.leave.leave_workdays import request_hours
+
+
+def _how_to_fix(leave, today: datetime.date) -> str:
+    """What an approver can do about a request that cannot be approved as filed.
+
+    Days that have passed cannot be filed again, so once the leave has started
+    filing again is only part of the answer.
+    """
+    if leave.start_date >= today:
+        return "Reject it and ask for it to be filed again."
+    if leave.type is LeaveRequestType.SICK:
+        return (
+            "Reject it. Days that have not passed can be filed again; days that "
+            "have need no adjustment, because sick leave does not use the balance."
+        )
+    return (
+        "Reject it. Days that have not passed can be filed again; for days that "
+        "have, a leave administrator can adjust the balance."
+    )
 
 
 class LeaveRequestHandler(ApprovalHandler):
@@ -106,12 +129,13 @@ class LeaveRequestHandler(ApprovalHandler):
         leave = await self._leave(session, request, for_update=True)
         today = business_today()
         problems = []
-        if leave.start_date < today:
-            # The same rule submission enforces: the ledger is a history and
-            # is never written backwards.
+        if leave.start_date.year < today.year:
+            # The annual close settles the year before this one, so a row
+            # dated there would change a balance it has already carried over.
             problems.append(
-                f"This leave started on {leave.start_date}, so it can no longer "
-                "be approved. Reject it and ask for it to be filed again."
+                f"This leave started on {leave.start_date}, and the leave year "
+                f"{leave.start_date.year} is over, so it can no longer be "
+                f"approved. {_how_to_fix(leave, today)}"
             )
         else:
             try:
@@ -133,7 +157,7 @@ class LeaveRequestHandler(ApprovalHandler):
                     problems.append(
                         f"This request is for {leave.hours:.2f} hours, but with "
                         f"the company holidays entered since it comes to "
-                        f"{hours:.2f}. Reject it and ask for it to be filed again."
+                        f"{hours:.2f}. {_how_to_fix(leave, today)}"
                     )
                 if leave.type is LeaveRequestType.EXCHANGE:
                     # Filing checked this too, but the calendar can be
@@ -145,7 +169,7 @@ class LeaveRequestHandler(ApprovalHandler):
                         problems.append(
                             "These days are no longer exchangeable company "
                             f"holidays: {', '.join(map(str, ineligible))}. "
-                            "Reject it and ask for it to be filed again."
+                            f"{_how_to_fix(leave, today)}"
                         )
         employee = await self._users.get_user_by_user_id(session, leave.user_id)
         if employee is None or not employee.is_active:

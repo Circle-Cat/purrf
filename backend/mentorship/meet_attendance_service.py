@@ -4,6 +4,7 @@ from dateutil.parser import isoparse
 from intervaltree import Interval, IntervalTree
 from itertools import combinations
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 from backend.dto.google_meeting_detail_dto import GoogleMeetingDetailDto
 from backend.dto.meeting_slot_request_dto import ALLOWED_DURATION_MINUTES
 from backend.entity.users_entity import UsersEntity
@@ -22,6 +23,15 @@ ATTENDANCE_WINDOW_DELTA = timedelta(hours=3)
 # DTOs both use, so this is a real ceiling rather than a guess. Derived from
 # that set instead of restated, so the two cannot drift.
 MAX_MEETING_DURATION = timedelta(minutes=max(ALLOWED_DURATION_MINUTES))
+# The columns that together make up one attendance result.
+ATTENDANCE_RESULT_COLUMNS = (
+    "is_completed",
+    "absent_user_id",
+    "late_user_ids",
+    "has_unknown_absent",
+    "has_unknown_late",
+    "has_insufficient_duration",
+)
 # Top N anonymous participants ranked by total time spent
 TOP_ANONYMOUS_USERS = 3
 
@@ -587,6 +597,12 @@ class MeetAttendanceService:
                 meeting.has_unknown_absent = result.has_unknown_absent
                 meeting.has_unknown_late = result.has_unknown_late
                 meeting.has_insufficient_duration = result.has_insufficient_duration
+                # The row was loaded before the Meet calls, and an admin may
+                # have tagged it since without taking it over. A value equal to
+                # the loaded one would be left out of the UPDATE, mixing that
+                # tag into this result, so every column is written.
+                for column in ATTENDANCE_RESULT_COLUMNS:
+                    flag_modified(meeting, column)
                 meeting.last_sync_at = now
 
                 summary["meetings_reconciled"] += 1
@@ -1162,7 +1178,8 @@ class MeetAttendanceService:
         """
         Builds a set of normalized name variants for fuzzy display-name matching.
 
-        Includes first name, last name, preferred name, and the full "first last" combination.
+        Includes first name, last name and preferred name, and the last name
+        after either the first or the preferred name.
 
         Args:
             user: User ORM object, or None.
@@ -1178,4 +1195,6 @@ class MeetAttendanceService:
             user.preferred_name,
             f"{user.first_name} {user.last_name}",
         }
+        if user.preferred_name:
+            names.add(f"{user.preferred_name.strip()} {user.last_name}")
         return {n.strip().lower() for n in names if n}

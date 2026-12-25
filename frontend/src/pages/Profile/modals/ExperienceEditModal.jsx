@@ -1,7 +1,10 @@
 import React, { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { formatDateFromParts } from "@/pages/Profile/utils";
-import { validateExperienceRow } from "@/pages/Profile/profileValidation";
+import {
+  findCurrentJobConflicts,
+  validateExperienceRow,
+} from "@/pages/Profile/profileValidation";
 import { Button } from "@/components/ui/button";
 import ExperienceFormItem from "@/pages/Profile/components/ExperienceFormItem";
 import ClearAllConfirmDialog from "@/pages/Profile/components/ClearAllConfirmDialog";
@@ -127,9 +130,31 @@ const ExperienceEditModal = ({ isOpen, onClose, initialData, onSave }) => {
         },
       );
     });
+    findCurrentJobConflicts(list).forEach(({ id, message }) => {
+      newErrors[`${id}-isCurrentlyWorking`] = message;
+    });
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    const count = Object.keys(newErrors).length;
+    if (count === 0) return true;
+    // The row at fault can be scrolled out of sight above the Save button.
+    toast.error(
+      count === 1
+        ? "Fix the highlighted field before saving."
+        : `Fix ${count} highlighted fields before saving.`,
+    );
+    return false;
   };
+
+  // The conflict is between rows, so changing or deleting one of them can
+  // settle it for another whose own error is still recorded.
+  const conflicting = new Set(
+    findCurrentJobConflicts(list).map(({ id }) => `${id}-isCurrentlyWorking`),
+  );
+  const shownErrors = Object.fromEntries(
+    Object.entries(errors).filter(
+      ([key]) => !key.endsWith("-isCurrentlyWorking") || conflicting.has(key),
+    ),
+  );
 
   /**
    * Validate, then either save or ask the user to confirm first.
@@ -190,7 +215,7 @@ const ExperienceEditModal = ({ isOpen, onClose, initialData, onSave }) => {
             <ExperienceFormItem
               key={item.id}
               item={item}
-              errors={errors}
+              errors={shownErrors}
               onChange={handleChange}
               onDelete={handleDelete}
             />

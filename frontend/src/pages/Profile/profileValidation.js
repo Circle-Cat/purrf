@@ -118,6 +118,26 @@ export const validateExperienceRow = (row, now = new Date()) => {
 };
 
 /**
+ * Check the experience rows against each other: at most one is a current job.
+ *
+ * Ticking one unticks the rest, but a résumé import or rows stored earlier can
+ * still hold several. Every current row is named, because only the person
+ * knows which one to keep.
+ *
+ * @param {object[]} rows Experience rows in form shape.
+ * @returns {{id: string|number, message: string}[]} One problem per row that
+ *   is marked current, when more than one is.
+ */
+export const findCurrentJobConflicts = (rows) => {
+  const current = (rows ?? []).filter((row) => row.isCurrentlyWorking);
+  if (current.length < 2) return [];
+  return current.map((row) => ({
+    id: row.id,
+    message: "Only one job can be marked as current",
+  }));
+};
+
+/**
  * Whether an education row is worth sending to the profile PATCH DTO.
  *
  * @param {object} row One education row in form shape.

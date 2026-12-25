@@ -515,7 +515,9 @@ class TestRegistrationService(unittest.IsolatedAsyncioTestCase):
             with self.subTest(role=role):
                 self.sample_dto.round_preferences.participant_role = role
 
-                with self.assertRaisesRegex(ValueError, "has ended at 2026-04-27"):
+                with self.assertRaisesRegex(
+                    ValueError, r"April 27, 2026, at 4:59 PM \(America/Los_Angeles\)"
+                ):
                     await self.service.update_registration_info(
                         self.mock_session,
                         self.user_context,
@@ -535,11 +537,47 @@ class TestRegistrationService(unittest.IsolatedAsyncioTestCase):
             with self.subTest(role=role):
                 self.sample_dto.round_preferences.participant_role = role
 
-                with self.assertRaisesRegex(ValueError, "has ended at 2026-04-27"):
+                with self.assertRaisesRegex(
+                    ValueError, r"April 27, 2026, at 4:59 PM \(America/Los_Angeles\)"
+                ):
                     await self._register()
 
         self.mock_session.commit.assert_not_awaited()
         self.mock_onboarding_training_service.ensure_onboarding_training.assert_not_awaited()
+
+    # Set as 11:59 PM Pacific on April 27; stored as the next UTC day.
+    _LATE_DEADLINE = datetime(2026, 4, 28, 6, 59, 59, tzinfo=timezone.utc)
+
+    async def _late_registration_message(self, user_timezone):
+        self.user_row.timezone = user_timezone
+        self.mock_dt.now.return_value = self._LATE_DEADLINE + timedelta(hours=3)
+        self.mock_round_repo.get_by_round_id.return_value = self._round(
+            onboarding_deadline_at=self._LATE_DEADLINE
+        )
+        with self.assertRaises(ValueError) as caught:
+            await self._register()
+        return str(caught.exception)
+
+    async def test_a_late_registration_names_the_deadline_on_the_users_clock(self):
+        """Test: The deadline is stated in the user's own timezone, as the
+        dashboard banner and the emails state it."""
+        self.assertEqual(
+            await self._late_registration_message("Asia/Shanghai"),
+            "Registration closed on April 28, 2026, at 2:59 PM (Asia/Shanghai).",
+        )
+
+    async def test_a_late_registration_falls_back_to_pacific_without_a_timezone(
+        self,
+    ):
+        """Test: With no usable timezone on file, the deadline is stated in
+        Pacific, the day it was set as -- not the next UTC day it is stored on."""
+        for user_timezone in (None, "", "Mars/Olympus"):
+            with self.subTest(user_timezone=user_timezone):
+                self.assertEqual(
+                    await self._late_registration_message(user_timezone),
+                    "Registration closed on April 27, 2026, at 11:59 PM "
+                    "(America/Los_Angeles).",
+                )
 
     async def test_registration_accepted_one_microsecond_before_the_deadline(self):
         """Test: Still open one microsecond before the onboarding deadline."""

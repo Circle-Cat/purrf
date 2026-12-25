@@ -3,7 +3,7 @@
 import re
 
 from backend.common.communication_enums import InboxService
-from backend.common.name_utils import display_name_of
+from backend.common.name_utils import display_name_or_id
 from backend.communication.inbox_rows import can_assign, facts_of
 from backend.dto.inbox_dto import (
     AssignOptionsDto,
@@ -158,7 +158,7 @@ class InboxThreadOptions:
         return [
             PersonDto(
                 user_id=u.user_id,
-                name=display_name_of(u),
+                name=display_name_or_id(u),
                 email=emails.get(u.user_id),
             )
             for u in found

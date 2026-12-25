@@ -41,8 +41,14 @@ const errorMessage = (error, fallback) =>
  * @component
  */
 const SignInSecurity = () => {
-  const { isLoading, emails, internalIdentities, externalIdentities, refresh } =
-    useEmailSettings();
+  const {
+    isLoading,
+    loadFailed,
+    emails,
+    internalIdentities,
+    externalIdentities,
+    refresh,
+  } = useEmailSettings();
   const [addOpen, setAddOpen] = useState(false);
   const [primaryTarget, setPrimaryTarget] = useState(null);
   const [unlinkTarget, setUnlinkTarget] = useState(null);
@@ -85,8 +91,13 @@ const SignInSecurity = () => {
   };
 
   const handleResendSetPrimary = async () => {
-    const { data } = await initiateSetPrimary(primaryTarget.emailId);
-    setPrimaryTarget((t) => ({ ...t, state: data.state }));
+    const { emailId } = primaryTarget;
+    const { data } = await initiateSetPrimary(emailId);
+    // The dialog may have closed while the new code was on its way; setting
+    // a state then would open it again with no email in it.
+    setPrimaryTarget((t) =>
+      t?.emailId === emailId ? { ...t, state: data.state } : t,
+    );
   };
 
   const handleUnlink = async (identity) => {
@@ -116,8 +127,12 @@ const SignInSecurity = () => {
   };
 
   const handleResendUnlink = async () => {
-    const { data } = await initiateUnlink(unlinkTarget.identityId);
-    setUnlinkTarget((t) => ({ ...t, state: data.state }));
+    const { identityId } = unlinkTarget;
+    const { data } = await initiateUnlink(identityId);
+    // As for the primary email: a closed dialog stays closed.
+    setUnlinkTarget((t) =>
+      t?.identityId === identityId ? { ...t, state: data.state } : t,
+    );
   };
 
   const handleRemoveEmail = async (emailRow) => {
@@ -152,15 +167,24 @@ const SignInSecurity = () => {
           </CardAction>
         </CardHeader>
         <CardContent>
-          <SignInMethodList
-            emails={emails}
-            internalIdentities={internalIdentities}
-            externalIdentities={externalIdentities}
-            isLoading={isLoading}
-            onUnlink={handleUnlink}
-            onSetPrimary={handleSetPrimary}
-            onRemove={handleRemoveEmail}
-          />
+          {!isLoading && loadFailed ? (
+            <div className="flex flex-col items-start gap-3">
+              <p className="m-0 text-sm text-muted-foreground">
+                Couldn't load your sign-in methods.
+              </p>
+              <Button onClick={refresh}>Retry</Button>
+            </div>
+          ) : (
+            <SignInMethodList
+              emails={emails}
+              internalIdentities={internalIdentities}
+              externalIdentities={externalIdentities}
+              isLoading={isLoading}
+              onUnlink={handleUnlink}
+              onSetPrimary={handleSetPrimary}
+              onRemove={handleRemoveEmail}
+            />
+          )}
         </CardContent>
       </Card>
 
