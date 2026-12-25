@@ -552,6 +552,52 @@ class TestApplicationRepository(BaseRepositoryTestLib):
         self.assertEqual(result, [(job.job_id, ApplicationStage.BEHAVIORAL, 2)])
         self.assertEqual(from_june, [(job.job_id, ApplicationStage.BEHAVIORAL, 1)])
 
+    async def test_get_earliest_application_date_takes_the_day_in_the_time_zone(self):
+        job_a = JobEntity(
+            kind=JobKind.ACTIVITY, title="Job A", status=JobStatus.PUBLISHED
+        )
+        job_b = JobEntity(
+            kind=JobKind.EMPLOYMENT, title="Job B", status=JobStatus.CLOSED
+        )
+        user = _make_user("A", "One", "a1@b.com")
+        await self.insert_entities([job_a, job_b, user])
+        await self.session.flush()
+
+        repo = ApplicationRepository()
+        await repo.create(
+            self.session,
+            ApplicationEntity(
+                job_id=job_a.job_id,
+                user_id=user.user_id,
+                stage=ApplicationStage.TECH,
+                created_datetime=datetime(2026, 6, 10, tzinfo=timezone.utc),
+            ),
+        )
+        # 20:00 UTC on 03-04 is 04:00 on 03-05 in Shanghai.
+        await repo.create(
+            self.session,
+            ApplicationEntity(
+                job_id=job_b.job_id,
+                user_id=user.user_id,
+                stage=ApplicationStage.REJECTED,
+                created_datetime=datetime(2019, 3, 4, 20, 0, tzinfo=timezone.utc),
+            ),
+        )
+
+        self.assertEqual(
+            await repo.get_earliest_application_date(self.session, "Asia/Shanghai"),
+            date(2019, 3, 5),
+        )
+        self.assertEqual(
+            await repo.get_earliest_application_date(self.session, "UTC"),
+            date(2019, 3, 4),
+        )
+
+    async def test_get_earliest_application_date_is_none_without_applications(self):
+        self.assertIsNone(
+            await ApplicationRepository().get_earliest_application_date(self.session)
+        )
+
     async def test_count_methods_return_empty_for_no_matches(self):
         repo = ApplicationRepository()
         stage_result = await repo.count_by_job_and_stage(
