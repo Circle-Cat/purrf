@@ -281,6 +281,31 @@ class ApplicationRepository:
         result = await session.execute(stmt)
         return [(row.job_id, row.stage, row.count) for row in result.all()]
 
+    async def get_earliest_application_date(
+        self, session: AsyncSession, time_zone: str = "UTC"
+    ) -> date | None:
+        """The day the first application to any job came in, for the
+        recruiting audit page.
+
+        Args:
+            session (AsyncSession): The active DB session.
+            time_zone (str): IANA zone the day is taken in, as in
+                ``count_by_job_and_stage``.
+
+        Returns:
+            date | None: That day, or None when there are no applications.
+        """
+        return await session.scalar(
+            select(
+                cast(
+                    func.timezone(
+                        time_zone, func.min(ApplicationEntity.created_datetime)
+                    ),
+                    Date,
+                )
+            )
+        )
+
     async def get_latest_by_job_and_user(
         self, session: AsyncSession, job_id: int, user_id: int
     ) -> ApplicationEntity | None:

@@ -45,7 +45,8 @@ class AuditService:
                 for ``stage_breakdown``; None for no upper bound.
             job_ids (list[int] | None): Restrict ``stage_breakdown`` to
                 these jobs; None or an empty list means
-                every job. Does not affect ``jobs``/``open_positions_count``,
+                every job. Does not affect ``jobs``,
+                ``open_positions_count`` or ``earliest_application_date``,
                 which are always computed over every job.
             time_zone (str | None): IANA zone the submission dates are taken
                 in; UTC when None.
@@ -72,9 +73,15 @@ class AuditService:
         stage_rows = await self.application_repository.count_by_job_and_stage(
             session, start_date, end_date, filter_ids, zone
         )
+        earliest_application_date = (
+            await self.application_repository.get_earliest_application_date(
+                session, zone
+            )
+        )
 
         return RecruitingAuditOverviewDto(
             open_positions_count=open_positions_count,
+            earliest_application_date=earliest_application_date,
             jobs=[
                 RecruitingAuditJobDto(
                     id=job.job_id, title=job.title, status=job.status, kind=job.kind
