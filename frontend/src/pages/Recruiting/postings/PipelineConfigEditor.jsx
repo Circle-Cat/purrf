@@ -146,7 +146,7 @@ const PipelineConfigEditor = ({
               </span>
             </Label>
             <PeoplePicker
-              label="Add contact"
+              label="Add onboarding contact"
               pool={availableContacts}
               value={undefined}
               onChange={addContact}

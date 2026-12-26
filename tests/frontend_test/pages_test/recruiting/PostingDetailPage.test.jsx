@@ -93,9 +93,16 @@ describe("PostingDetailPage", () => {
   });
 
   it("names the onboarding contacts now and as proposed", async () => {
-    const pipelineConfig = { ownerIds: [], stages: [] };
+    const pipelineConfig = {
+      ownerIds: [],
+      stages: [],
+      onboardingContactIds: [6],
+    };
     api.listOnboardingContacts.mockResolvedValue({
-      data: [{ userId: 5, name: "Alan", email: "alan@x.com" }],
+      data: [
+        { userId: 5, name: "Alan", email: "alan@x.com" },
+        { userId: 6, name: "Grace", email: "grace@x.com" },
+      ],
     });
     api.getJob.mockResolvedValue({
       data: {
@@ -115,7 +122,32 @@ describe("PostingDetailPage", () => {
     await userEvent.click(
       await screen.findByRole("tab", { name: "Configuration" }),
     );
-    expect(screen.getByText("Onboarding contacts: none")).toBeInTheDocument();
+    expect(
+      screen.getByText("Onboarding contacts: Grace (#6)"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Onboarding contacts: Alan (#5)"),
+    ).toBeInTheDocument();
+  });
+
+  it("names the onboarding contacts of a posting with nothing proposed", async () => {
+    api.listOnboardingContacts.mockResolvedValue({
+      data: [{ userId: 5, name: "Alan", email: "alan@x.com" }],
+    });
+    api.getJob.mockResolvedValue({
+      data: {
+        id: 1,
+        title: "Backend Engineer",
+        description: "desc",
+        kind: "employment",
+        status: "published",
+        pipelineConfig: { ownerIds: [], stages: [], onboardingContactIds: [5] },
+      },
+    });
+    renderAt(1);
+    await userEvent.click(
+      await screen.findByRole("tab", { name: "Configuration" }),
+    );
     expect(
       screen.getByText("Onboarding contacts: Alan (#5)"),
     ).toBeInTheDocument();

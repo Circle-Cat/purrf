@@ -170,7 +170,9 @@ describe("PipelineConfigEditor", () => {
       onChange,
     );
     expect(screen.getByText("Alan")).toBeInTheDocument();
-    await user.click(screen.getByRole("combobox", { name: "Add contact" }));
+    await user.click(
+      screen.getByRole("combobox", { name: "Add onboarding contact" }),
+    );
     expect(
       screen.queryByRole("option", { name: /Alan/ }),
     ).not.toBeInTheDocument();
@@ -225,7 +227,7 @@ describe("PipelineConfigEditor", () => {
     renderEditor({ stages: [] }, vi.fn(), "activity");
     expect(screen.queryByText("Onboarding contacts")).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("combobox", { name: "Add contact" }),
+      screen.queryByRole("combobox", { name: "Add onboarding contact" }),
     ).not.toBeInTheDocument();
   });
 });
