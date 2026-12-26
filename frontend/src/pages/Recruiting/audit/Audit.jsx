@@ -247,9 +247,17 @@ const Audit = () => {
       }
       setOverview(data);
       if (jobIds === null) {
-        // First load: default the selector to only currently-published jobs.
+        const liveStatuses = data.publiclyVisibleJobStatuses ?? [
+          "published",
+          "published_pending_revision",
+          "pending_close",
+        ];
+        // First load: default to jobs that are publicly visible (same rule as
+        // open-positions count), so pending revision/close jobs stay selected.
         setSelectedJobIds(
-          data.jobs.filter((j) => j.status === "published").map((j) => j.id),
+          data.jobs
+            .filter((j) => liveStatuses.includes(j.status))
+            .map((j) => j.id),
         );
       }
     },

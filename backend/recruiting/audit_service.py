@@ -8,7 +8,8 @@ from backend.dto.recruiting_audit_dto import (
     RecruitingAuditOverviewDto,
     RecruitingAuditStageCountDto,
 )
-from backend.common.recruiting_enums import JobStatus
+
+from backend.common.recruiting_enums import PUBLICLY_VISIBLE_JOB_STATUSES
 
 
 class AuditService:
@@ -66,7 +67,7 @@ class AuditService:
         jobs = await self.job_repository.list_all(session)
         job_titles = {job.job_id: job.title for job in jobs}
         open_positions_count = sum(
-            1 for job in jobs if job.status == JobStatus.PUBLISHED
+            1 for job in jobs if job.status in PUBLICLY_VISIBLE_JOB_STATUSES
         )
 
         filter_ids = job_ids or None
@@ -81,6 +82,9 @@ class AuditService:
 
         return RecruitingAuditOverviewDto(
             open_positions_count=open_positions_count,
+            publicly_visible_job_statuses=sorted(
+                s.value for s in PUBLICLY_VISIBLE_JOB_STATUSES
+            ),
             earliest_application_date=earliest_application_date,
             jobs=[
                 RecruitingAuditJobDto(
