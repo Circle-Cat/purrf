@@ -891,6 +891,16 @@ class TestJobService(unittest.IsolatedAsyncioTestCase):
         created = self.repo.create_job.await_args.args[1]
         self.assertEqual(created.pipeline_config["onboardingContactIds"], [6])
 
+    async def test_a_posting_without_onboarding_contacts_stores_no_key(self):
+        """A backend without the field refuses a config that names it, so only
+        postings that use contacts may carry the key."""
+        for config in ({"stages": []}, {"onboardingContactIds": [], "stages": []}):
+            with self.subTest(config=config):
+                dto = JobCreateDto(title="T", pipelineConfig=config)
+                await self.service.create_job(self.session, dto, created_by=1)
+                created = self.repo.create_job.await_args.args[1]
+                self.assertNotIn("onboardingContactIds", created.pipeline_config)
+
     async def test_create_job_rejects_an_unqualified_onboarding_contact(self):
         self._recruiting_people(5)
         dto = JobCreateDto(

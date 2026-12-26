@@ -290,8 +290,8 @@ class PipelineConfigDto(BaseRequestDto):
     # Deprecated single-owner input; merged into owner_ids by the validator
     # so postings saved before multi-owner keep round-tripping.
     owner_id: int | None = None
-    # Who is told when a candidate reaches the offer stage; empty tells nobody.
-    onboarding_contact_ids: list[int] = []
+    # Who is told when a candidate reaches the offer stage; None tells nobody.
+    onboarding_contact_ids: list[int] | None = None
     stages: list[PipelineStageDto] = []
 
     @model_validator(mode="after")
@@ -317,19 +317,24 @@ class PipelineConfigDto(BaseRequestDto):
             raise ValueError("owner_ids must not contain duplicates")
         return self
 
-    @model_validator(mode="after")
-    def no_duplicate_onboarding_contacts(self) -> "PipelineConfigDto":
-        """Reject the same onboarding contact listed twice.
+    @field_validator("onboarding_contact_ids")
+    @classmethod
+    def distinct_onboarding_contacts(cls, v: list[int] | None) -> list[int] | None:
+        """Reject the same contact listed twice, and read an empty list as None
+        so a posting without contacts stores no key.
+
+        Args:
+            v (list[int] | None): The contact ids.
 
         Returns:
-            PipelineConfigDto: self, when valid.
+            list[int] | None: The ids, or None when there are none.
 
         Raises:
             ValueError: On a duplicate contact id.
         """
-        if len(self.onboarding_contact_ids) != len(set(self.onboarding_contact_ids)):
+        if v and len(v) != len(set(v)):
             raise ValueError("onboarding_contact_ids must not contain duplicates")
-        return self
+        return v or None
 
     @model_validator(mode="after")
     def no_duplicate_stages(self) -> "PipelineConfigDto":

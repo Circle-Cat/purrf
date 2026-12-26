@@ -324,7 +324,7 @@ class TestPipelineConfigDto(unittest.TestCase):
 
     def test_onboarding_contact_ids_default_to_nobody(self):
         dto = PipelineConfigDto.model_validate({"ownerIds": [1], "stages": []})
-        self.assertEqual(dto.onboarding_contact_ids, [])
+        self.assertIsNone(dto.onboarding_contact_ids)
 
     def test_onboarding_contact_ids_round_trip(self):
         dto = PipelineConfigDto.model_validate({
