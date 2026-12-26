@@ -152,6 +152,7 @@ export const API_ENDPOINTS = {
   RECRUITING_REVIEW: (reviewId) => `/recruiting/reviews/${reviewId}`,
   RECRUITING_INTERVIEW_POOL: "/recruiting/interview-pool",
   RECRUITING_JOB_OWNERS: "/recruiting/job-owners",
+  RECRUITING_ONBOARDING_CONTACTS: "/recruiting/onboarding-contacts",
   RECRUITING_PUBLIC_JOB: (jobId) => `/recruiting/public/jobs/${jobId}`,
   RECRUITING_PUBLIC_JOBS: "/recruiting/public/jobs",
   RECRUITING_RESUMES: "/recruiting/resumes",
