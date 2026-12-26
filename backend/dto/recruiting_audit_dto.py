@@ -32,9 +32,12 @@ class RecruitingAuditOverviewDto(BaseDto):
     are always computed over every job regardless of the caller's
     date-range/job-id filters; only ``stage_breakdown`` is filtered.
     ``earliest_application_date`` is None when there are no applications.
+    ``publicly_visible_job_statuses`` tells the UI which statuses count as
+    open/public so its defaults stay aligned with the backend.
     """
 
     open_positions_count: int
+    publicly_visible_job_statuses: list[str]
     earliest_application_date: date | None
     jobs: list[RecruitingAuditJobDto]
     stage_breakdown: list[RecruitingAuditStageCountDto]

@@ -20,6 +20,11 @@ vi.mock("@/hooks/useViewerTimezone", () => ({
 const OVERVIEW = {
   openPositionsCount: 2,
   earliestApplicationDate: "2025-03-05",
+  publiclyVisibleJobStatuses: [
+    "published",
+    "published_pending_revision",
+    "pending_close",
+  ],
   jobs: [
     {
       id: 1,
@@ -142,6 +147,58 @@ describe("Audit", () => {
     ).toBeChecked();
     expect(
       screen.getByRole("checkbox", { name: "Old Posting" }),
+    ).not.toBeChecked();
+  });
+
+  it("checks publicly visible jobs by default, including pending revision/close but not closed/pending reopen", async () => {
+    api.getAuditOverview.mockResolvedValueOnce({
+      data: {
+        ...OVERVIEW,
+        jobs: [
+          {
+            id: 1,
+            title: "Published",
+            status: "published",
+            kind: "employment",
+          },
+          {
+            id: 2,
+            title: "Revision pending",
+            status: "published_pending_revision",
+            kind: "employment",
+          },
+          {
+            id: 3,
+            title: "Close pending",
+            status: "pending_close",
+            kind: "employment",
+          },
+          { id: 4, title: "Closed", status: "closed", kind: "employment" },
+          {
+            id: 5,
+            title: "Reopen pending",
+            status: "pending_reopen",
+            kind: "employment",
+          },
+        ],
+        stageBreakdown: [],
+      },
+    });
+
+    render(<Audit />);
+
+    expect(
+      await screen.findByRole("checkbox", { name: "Published" }),
+    ).toBeChecked();
+    expect(
+      screen.getByRole("checkbox", { name: "Revision pending" }),
+    ).toBeChecked();
+    expect(
+      screen.getByRole("checkbox", { name: "Close pending" }),
+    ).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Closed" })).not.toBeChecked();
+    expect(
+      screen.getByRole("checkbox", { name: "Reopen pending" }),
     ).not.toBeChecked();
   });
 
