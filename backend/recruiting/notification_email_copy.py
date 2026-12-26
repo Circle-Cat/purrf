@@ -695,8 +695,8 @@ def _interview_cancelled(dto, stage):
 
 @_html_body
 def _new_member_expected(dto, stage):
-    # Names no page: an onboarding contact may not be able to open the
-    # application, and what they act on is the form email, outside Purrf.
+    # Names no page: what they act on is the form email, outside Purrf, and
+    # not every onboarding contact can open the application.
     return (
         f"Action needed: new member expected, {dto.plain.applicant} "
         f"({dto.plain.job_title})",

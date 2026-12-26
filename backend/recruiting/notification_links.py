@@ -65,10 +65,8 @@ END_PAIR = "end_pair"
 MENTORSHIP_PARTICIPANT_SOURCE = "mentorship_participant"
 RECRUITING_APPLICATION_SOURCE = "recruiting_application"
 
-# Event types that reach the bell but have no page to act on. An onboarding
-# contact follows up on a form email, and may not be able to open the
-# application.
-LINKLESS = frozenset({RecruitingEvent.NEW_MEMBER_EXPECTED})
+# Event types that reach the bell but have no page to act on.
+LINKLESS = frozenset()
 
 # Application events that can reach a current assignee. An assignee who
 # neither owns the posting nor reads every application sees the application
@@ -235,6 +233,19 @@ class NotificationLinks:
             return path
         return _path(path, mode="evaluate")
 
+    async def _new_member(self, event: EventEntity) -> str | None:
+        """The application's page, for an onboarding contact who can open it.
+
+        Any recruiting permission makes someone choosable as a contact, but
+        only the posting's owners and whoever reads every application can open
+        one, so the rest get no link rather than a page that refuses them.
+        """
+        job = await self._job_of_application(event.subject_id)
+        owners = normalized_owner_ids(job.pipeline_config) if job is not None else []
+        if self.user_id in owners or await self._reads_every_application():
+            return _application_page(event.subject_id)
+        return None
+
     async def _posting(self, event: EventEntity) -> str:
         return f"/recruiting/postings/{event.subject_id}"
 
@@ -351,6 +362,7 @@ _RULES: dict[str, Rule] = {
     RecruitingEvent.INTERVIEW_CANCELLED: NotificationLinks._application,
     RecruitingEvent.AUTO_ASSIGNED: NotificationLinks._application,
     RecruitingEvent.MENTIONED: NotificationLinks._application,
+    RecruitingEvent.NEW_MEMBER_EXPECTED: NotificationLinks._new_member,
     RecruitingEvent.EMAIL_RECEIVED: NotificationLinks._application,
     RecruitingEvent.EMAIL_BOUNCED: NotificationLinks._application,
     InboxEvent.NEEDS_REPLY: NotificationLinks._inbox_needs_reply,
