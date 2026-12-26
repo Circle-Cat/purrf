@@ -17,7 +17,7 @@ from backend.dto.job_dto import JobCreateDto
 from backend.entity.approval_request_entity import ApprovalRequestEntity
 from backend.entity.job_entity import JobEntity
 from backend.entity.users_entity import UsersEntity
-from backend.common.permissions import Permission
+from backend.common.permissions import RECRUITING_PERMISSIONS, Permission
 from backend.common.recruiting_enums import (
     JobKind,
     JobReviewKind,
@@ -199,7 +199,6 @@ class TestJobService(unittest.IsolatedAsyncioTestCase):
         self.notification_repo = self._notification_repository_double()
         self.users_repo = MagicMock()
         self.users_repo.get_all_by_ids = AsyncMock(return_value=[])
-        self.users_repo.list_active_internal = AsyncMock(return_value=[])
         self.user_emails_repo = MagicMock()
         self.user_emails_repo.get_contact_emails_by_user_ids = AsyncMock(
             return_value={}
@@ -209,7 +208,7 @@ class TestJobService(unittest.IsolatedAsyncioTestCase):
             self.perms,
             self.users_repo,
             MagicMock(),
-            handlers=[JobReviewHandler(self.repo, self.perms, self.users_repo)],
+            handlers=[JobReviewHandler(self.repo, self.perms)],
         )
         self.service = JobService(
             self.repo,
@@ -878,8 +877,13 @@ class TestJobService(unittest.IsolatedAsyncioTestCase):
         result = await self.service.create_job(self.session, dto, created_by=1)
         self.assertEqual(result.title, "T")
 
-    async def test_create_job_accepts_internal_onboarding_contacts(self):
-        self.users_repo.list_active_internal.return_value = self._make_users(5, 6)
+    def _recruiting_people(self, *user_ids):
+        self.perms.get_active_users_with_any_permission = AsyncMock(
+            return_value=self._make_users(*user_ids)
+        )
+
+    async def test_create_job_accepts_qualified_onboarding_contacts(self):
+        self._recruiting_people(5, 6)
         dto = JobCreateDto(
             title="T", pipelineConfig={"onboardingContactIds": [6], "stages": []}
         )
@@ -887,14 +891,14 @@ class TestJobService(unittest.IsolatedAsyncioTestCase):
         created = self.repo.create_job.await_args.args[1]
         self.assertEqual(created.pipeline_config["onboardingContactIds"], [6])
 
-    async def test_create_job_rejects_an_onboarding_contact_who_is_not_internal(self):
-        self.users_repo.list_active_internal.return_value = self._make_users(5)
+    async def test_create_job_rejects_an_unqualified_onboarding_contact(self):
+        self._recruiting_people(5)
         dto = JobCreateDto(
             title="T", pipelineConfig={"onboardingContactIds": [5, 7], "stages": []}
         )
         with self.assertRaisesRegex(
             ValueError,
-            r"onboarding_contact_ids \[7\] are not active internal members",
+            r"onboarding_contact_ids \[7\] hold no recruiting permission",
         ):
             await self.service.create_job(self.session, dto, created_by=1)
 
@@ -2623,11 +2627,12 @@ class TestJobService(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result[0].user_id, 42)
 
     async def test_list_onboarding_contacts(self):
-        users = self._make_users(7)
-        users[0].first_name, users[0].last_name = "A", "B"
-        self.users_repo.list_active_internal.return_value = users
+        self._recruiting_people(7)
         result = await self.service.list_onboarding_contacts(self.session)
         self.assertEqual([c.user_id for c in result], [7])
+        self.perms.get_active_users_with_any_permission.assert_awaited_once_with(
+            self.session, RECRUITING_PERMISSIONS
+        )
 
     # ---------------------------------------------------------------------------
     # cooldown_days plumbing + get_published_job

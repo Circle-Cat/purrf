@@ -386,29 +386,6 @@ class UsersRepository:
         )
         return bool(result)
 
-    async def list_active_internal(self, session: AsyncSession) -> list[UsersEntity]:
-        """
-        Every internal employee who can still sign in.
-
-        Args:
-            session (AsyncSession): The active async database session.
-
-        Returns:
-            list[UsersEntity]: Active, unblocked internal users, by name.
-        """
-        result = await session.scalars(
-            select(UsersEntity)
-            .where(
-                UsersEntity.is_active.is_(True),
-                UsersEntity.is_internal.is_(True),
-                UsersEntity.is_blocked.is_(False),
-            )
-            .order_by(
-                UsersEntity.first_name, UsersEntity.last_name, UsersEntity.user_id
-            )
-        )
-        return list(result.all())
-
     async def exists_active_internal(self, session: AsyncSession, user_id: int) -> bool:
         """
         Whether ``user_id`` is an active internal employee — the

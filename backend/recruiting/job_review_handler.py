@@ -14,7 +14,7 @@ before it opens a review too.
 """
 
 from backend.approval.approval_handler import ApprovalHandler
-from backend.common.permissions import Permission
+from backend.common.permissions import RECRUITING_PERMISSIONS, Permission
 from backend.common.recruiting_enums import JobReviewKind, JobStatus, RecruitingEvent
 from backend.recruiting.job_blockers import effective_pipeline_config, submit_blockers
 from backend.recruiting.pipeline_owners import (
@@ -40,9 +40,7 @@ _WAITING = {
 }
 
 
-async def revalidate_job_config(
-    session, job, user_permissions_repository, users_repository
-) -> None:
+async def revalidate_job_config(session, job, user_permissions_repository) -> None:
     """Re-check the pipeline that would go live before a review opens or passes.
 
     Validates the effective config -- the staged ``pending_payload``'s
@@ -52,17 +50,17 @@ async def revalidate_job_config(
     so no submission can land outside every board lane) and at least one
     owner (someone the applications are visible to), then re-checks that
     stored assignees/owners still hold their permissions and onboarding
-    contacts are still active internal members.
+    contacts still hold some recruiting permission.
 
     Args:
         session (AsyncSession): Active database async session.
         job (JobEntity): The posting under review.
         user_permissions_repository: Finds who holds each permission now.
-        users_repository: Finds who is an active internal member now.
 
     Raises:
         ValueError: If the effective config has no stage or no owner, or a
-            stored assignee, owner or onboarding contact no longer qualifies.
+            stored assignee, owner or onboarding contact no longer holds its
+            permission.
     """
     blockers = submit_blockers(job)
     if blockers:
@@ -91,8 +89,12 @@ async def revalidate_job_config(
             raise ValueError(f"owners {sorted(missing_owners)} no longer qualify")
     contact_ids = onboarding_contact_ids(cfg)
     if contact_ids:
-        staff = await users_repository.list_active_internal(session)
-        missing_contacts = set(contact_ids) - {u.user_id for u in staff}
+        eligible = (
+            await user_permissions_repository.get_active_users_with_any_permission(
+                session, RECRUITING_PERMISSIONS
+            )
+        )
+        missing_contacts = set(contact_ids) - {u.user_id for u in eligible}
         if missing_contacts:
             raise ValueError(
                 f"onboarding contacts {sorted(missing_contacts)} no longer qualify"
@@ -137,17 +139,14 @@ class JobReviewHandler(ApprovalHandler):
     decided_event = RecruitingEvent.REVIEW_DECIDED
     review_permission = Permission.RECRUITING_JOB_APPROVE
 
-    def __init__(self, job_repository, user_permissions_repository, users_repository):
+    def __init__(self, job_repository, user_permissions_repository):
         """
         Args:
             job_repository: Reads and writes the posting.
-            user_permissions_repository: Re-checks the config's assignees
-                and owners.
-            users_repository: Re-checks the config's onboarding contacts.
+            user_permissions_repository: Re-checks the config's people.
         """
         self.job_repository = job_repository
         self.user_permissions_repository = user_permissions_repository
-        self.users_repository = users_repository
 
     def subject_id(self, request) -> int:
         return int(request.target_id)
@@ -195,9 +194,7 @@ class JobReviewHandler(ApprovalHandler):
             return []
         job = await self._job(session, self.subject_id(request))
         try:
-            await revalidate_job_config(
-                session, job, self.user_permissions_repository, self.users_repository
-            )
+            await revalidate_job_config(session, job, self.user_permissions_repository)
         except ValueError as problem:
             return [str(problem)]
         return []

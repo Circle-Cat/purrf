@@ -76,14 +76,8 @@ class JobReviewHandlerTest(unittest.IsolatedAsyncioTestCase):
             return_value=[SimpleNamespace(user_id=21)]
         )
         self.session = AsyncMock()
-        self.users = MagicMock()
-        self.users.list_active_internal = AsyncMock(
-            return_value=[SimpleNamespace(user_id=31)]
-        )
         self.handler = JobReviewHandler(
-            job_repository=self.jobs,
-            user_permissions_repository=self.perms,
-            users_repository=self.users,
+            job_repository=self.jobs, user_permissions_repository=self.perms
         )
 
     async def _check(self, kind):
@@ -134,7 +128,12 @@ class JobReviewHandlerTest(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(ValueError):
                     await self._check(kind)
 
-    async def test_an_onboarding_contact_who_left_blocks_approval(self):
+    async def test_an_onboarding_contact_who_lost_recruiting_access_blocks_approval(
+        self,
+    ):
+        self.perms.get_active_users_with_any_permission = AsyncMock(
+            return_value=[SimpleNamespace(user_id=31)]
+        )
         self.job.pipeline_config["onboardingContactIds"] = [31]
         self.assertEqual(
             await self.handler.problems_at_approval(self.session, _request("initial")),

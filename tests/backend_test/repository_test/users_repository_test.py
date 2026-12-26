@@ -397,25 +397,6 @@ class TestUsersRepository(BaseRepositoryTestLib):
             await self.repo.exists_active_internal(self.session, self.users[0].user_id)
         )
 
-    async def test_list_active_internal_leaves_out_everyone_else(self):
-        token = uuid.uuid4().hex[:10]
-        users = {
-            name: self._make_user(email=f"{name}-{token}@example.com")
-            for name in ("staff", "external", "inactive", "blocked")
-        }
-        for name, user in users.items():
-            user.is_active = name != "inactive"
-            user.is_internal = name != "external"
-            user.is_blocked = name == "blocked"
-        await self.insert_entities(list(users.values()))
-
-        listed = {u.user_id for u in await self.repo.list_active_internal(self.session)}
-
-        self.assertEqual(
-            {name for name, user in users.items() if user.user_id in listed},
-            {"staff"},
-        )
-
     async def test_set_super_admin_flips_flag(self):
         token = uuid.uuid4().hex[:10]
         users = [self._make_user(email=f"sa-{token}@example.com")]
