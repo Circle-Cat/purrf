@@ -18,6 +18,7 @@ import {
   getJob,
   listApprovers,
   listJobOwners,
+  listOnboardingContacts,
   listInterviewPool,
   listJobActivity,
   listMyReviews,
@@ -134,6 +135,7 @@ const PostingDetailPage = () => {
   const [jobOwners, setJobOwners] = useState([]);
   const [previewAudience, setPreviewAudience] = useState("all");
   const [interviewPool, setInterviewPool] = useState([]);
+  const [onboardingContacts, setOnboardingContacts] = useState([]);
   const [activity, setActivity] = useState([]);
   const [myOpenReview, setMyOpenReview] = useState(null);
   const [loadError, setLoadError] = useState(false);
@@ -166,6 +168,7 @@ const PostingDetailPage = () => {
       listApprovers(),
       listJobOwners(),
       listInterviewPool(),
+      listOnboardingContacts(),
       listJobActivity(id),
       canApprove ? listMyReviews() : Promise.resolve({ data: [] }),
     ])
@@ -175,6 +178,7 @@ const PostingDetailPage = () => {
           approversRes,
           ownersRes,
           interviewPoolRes,
+          onboardingContactsRes,
           activityRes,
           myReviewsRes,
         ]) => {
@@ -191,6 +195,7 @@ const PostingDetailPage = () => {
           );
           setJobOwners(ownersRes.data ?? []);
           setInterviewPool(interviewPoolRes.data ?? []);
+          setOnboardingContacts(onboardingContactsRes.data ?? []);
           setActivity(activityRes.data ?? []);
           setMyOpenReview(
             (myReviewsRes.data ?? []).find((r) => r.jobId === Number(id)) ??
@@ -759,6 +764,7 @@ const PostingDetailPage = () => {
                   job={job}
                   interviewPool={interviewPool}
                   jobOwners={jobOwners}
+                  onboardingContacts={onboardingContacts}
                 />
               </div>
               <div className="space-y-2">
@@ -767,6 +773,7 @@ const PostingDetailPage = () => {
                   job={proposedJob}
                   interviewPool={interviewPool}
                   jobOwners={jobOwners}
+                  onboardingContacts={onboardingContacts}
                 />
               </div>
             </div>
@@ -775,6 +782,7 @@ const PostingDetailPage = () => {
               job={job}
               interviewPool={interviewPool}
               jobOwners={jobOwners}
+              onboardingContacts={onboardingContacts}
             />
           )}
         </TabsContent>

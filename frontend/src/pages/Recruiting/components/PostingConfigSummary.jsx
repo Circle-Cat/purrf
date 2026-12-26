@@ -48,9 +48,15 @@ const describeCondition = (condition, questions) => {
  *
  * @param {{job: {pipelineConfig?: object, screenRules?: object,
  *          profileConfig?: object, formSchema?: {questions?: object[]}},
- *          interviewPool?: object[], jobOwners?: object[]}} props
+ *          interviewPool?: object[], jobOwners?: object[],
+ *          onboardingContacts?: object[]}} props
  */
-const PostingConfigSummary = ({ job, interviewPool = [], jobOwners = [] }) => {
+const PostingConfigSummary = ({
+  job,
+  interviewPool = [],
+  jobOwners = [],
+  onboardingContacts = [],
+}) => {
   const rules = job.screenRules?.rules ?? [];
   const questions = job.formSchema?.questions ?? [];
   const profile = job.profileConfig ?? {};
@@ -72,8 +78,10 @@ const PostingConfigSummary = ({ job, interviewPool = [], jobOwners = [] }) => {
       </div>
       <PipelineSummary
         pipelineConfig={job.pipelineConfig}
+        kind={job.kind}
         interviewPool={interviewPool}
         jobOwners={jobOwners}
+        onboardingContacts={onboardingContacts}
       />
       <div className="space-y-1">
         <h3 className="text-sm font-medium text-slate-700">Screening rules</h3>

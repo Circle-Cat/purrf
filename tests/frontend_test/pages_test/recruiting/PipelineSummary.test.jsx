@@ -88,3 +88,45 @@ describe("unresolved person label shapes", () => {
     expect(unavailablePersonLabel(42)).toBe("User 42 — unavailable");
   });
 });
+
+describe("onboarding contacts", () => {
+  const CONTACTS = [{ userId: 5, name: "Alan", email: "alan@x.com" }];
+
+  it("names the onboarding contacts and flags one no longer available", () => {
+    render(
+      <PipelineSummary
+        kind="employment"
+        pipelineConfig={{ onboardingContactIds: [5, 99], stages: [] }}
+        onboardingContacts={CONTACTS}
+      />,
+    );
+    expect(
+      screen.getByText(/^Onboarding contacts: Alan \(#5\)/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("User 99 — unavailable")).toHaveClass(
+      "text-red-600",
+    );
+  });
+
+  it("says so when an employment posting has no onboarding contacts", () => {
+    render(
+      <PipelineSummary
+        kind="employment"
+        pipelineConfig={null}
+        onboardingContacts={CONTACTS}
+      />,
+    );
+    expect(screen.getByText("Onboarding contacts: none")).toBeInTheDocument();
+  });
+
+  it("does not mention onboarding contacts on an activity posting", () => {
+    render(
+      <PipelineSummary
+        kind="activity"
+        pipelineConfig={{ stages: [] }}
+        onboardingContacts={CONTACTS}
+      />,
+    );
+    expect(screen.queryByText(/Onboarding contacts/)).not.toBeInTheDocument();
+  });
+});

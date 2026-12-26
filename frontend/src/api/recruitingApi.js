@@ -77,6 +77,10 @@ export const listInterviewPool = () =>
 export const listJobOwners = () =>
   request.get(API_ENDPOINTS.RECRUITING_JOB_OWNERS);
 
+/** List people with any recruiting permission, whom a posting can name as onboarding contacts (ApproverDto[]). */
+export const listOnboardingContacts = () =>
+  request.get(API_ENDPOINTS.RECRUITING_ONBOARDING_CONTACTS);
+
 /** Fetch a public job posting (candidate view). */
 export const getPublicJob = (jobId) =>
   request.get(API_ENDPOINTS.RECRUITING_PUBLIC_JOB(jobId));
