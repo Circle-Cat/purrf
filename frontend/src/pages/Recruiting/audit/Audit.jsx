@@ -247,11 +247,7 @@ const Audit = () => {
       }
       setOverview(data);
       if (jobIds === null) {
-        const liveStatuses = data.publiclyVisibleJobStatuses ?? [
-          "published",
-          "published_pending_revision",
-          "pending_close",
-        ];
+        const liveStatuses = data.publiclyVisibleJobStatuses;
         // First load: default to jobs that are publicly visible (same rule as
         // open-positions count), so pending revision/close jobs stay selected.
         setSelectedJobIds(

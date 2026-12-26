@@ -8,7 +8,6 @@ from backend.dto.recruiting_audit_dto import (
     RecruitingAuditOverviewDto,
     RecruitingAuditStageCountDto,
 )
-
 from backend.common.recruiting_enums import PUBLICLY_VISIBLE_JOB_STATUSES
 
 
