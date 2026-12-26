@@ -18,23 +18,41 @@ const personLabel = (pool, id) => {
   return u ? `${u.name} (#${id})` : unavailablePersonLabel(id);
 };
 
+/** People ids as a comma-separated list, one no longer in its pool in red. */
+const PeopleList = ({ ids, pool }) =>
+  ids.map((id, i) => (
+    <Fragment key={id}>
+      {i === 0 ? " " : ", "}
+      {isUnresolved(pool, id) ? (
+        <span className="text-red-600">{personLabel(pool, id)}</span>
+      ) : (
+        personLabel(pool, id)
+      )}
+    </Fragment>
+  ));
+
 /**
- * Reviewer-facing readable summary of a posting's interview pipeline: owners
- * and the ordered stages with sessions and assignee tags.
- * Owner and default-assignee ids are resolved to names via the provided
+ * Reviewer-facing readable summary of a posting's interview pipeline: owners,
+ * the onboarding contacts of an employment posting, and the ordered stages
+ * with sessions and assignee tags.
+ * Owner, contact and default-assignee ids are resolved to names via the provided
  * pools. An id no longer in its pool renders in red with an 'unavailable'
  * suffix instead of a resolved name; the label does not say why it didn't
  * resolve.
  *
  * @param {{pipelineConfig?: {ownerIds?: number[], ownerId?: number,
- *          stages?: object[]},
- *          interviewPool?: object[], jobOwners?: object[]}} props
+ *          onboardingContactIds?: number[], stages?: object[]}, kind?: string,
+ *          interviewPool?: object[], jobOwners?: object[],
+ *          onboardingContacts?: object[]}} props
  */
 const PipelineSummary = ({
   pipelineConfig,
+  kind,
   interviewPool = [],
   jobOwners = [],
+  onboardingContacts = [],
 }) => {
+  const contactIds = pipelineConfig?.onboardingContactIds ?? [];
   const stages = pipelineConfig?.stages ?? [];
   // Legacy postings stored a single `ownerId`; new ones store `ownerIds`.
   const ownerIds =
@@ -46,18 +64,17 @@ const PipelineSummary = ({
       {ownerIds.length > 0 && (
         <p className="text-sm text-slate-600">
           Recruiter:
-          {ownerIds.map((id, i) => (
-            <Fragment key={id}>
-              {i === 0 ? " " : ", "}
-              {isUnresolved(jobOwners, id) ? (
-                <span className="text-red-600">
-                  {personLabel(jobOwners, id)}
-                </span>
-              ) : (
-                personLabel(jobOwners, id)
-              )}
-            </Fragment>
-          ))}
+          <PeopleList ids={ownerIds} pool={jobOwners} />
+        </p>
+      )}
+      {kind === "employment" && (
+        <p className="text-sm text-slate-600">
+          Onboarding contacts:
+          {contactIds.length === 0 ? (
+            " none"
+          ) : (
+            <PeopleList ids={contactIds} pool={onboardingContacts} />
+          )}
         </p>
       )}
       {stages.length === 0 ? (

@@ -8,6 +8,7 @@ import {
   updateJob,
   listInterviewPool,
   listJobOwners,
+  listOnboardingContacts,
 } from "@/api/recruitingApi";
 import { ROUTE_PATHS } from "@/constants/RoutePaths";
 import JobBasicsSection from "@/pages/Recruiting/postings/JobBasicsSection";
@@ -37,8 +38,21 @@ const BLANK = {
 };
 
 /**
- * Build the create/update request body from a draft. Config sections not
- * edited here (pipeline/screen-rules/profile) pass through as loaded.
+ * The pipeline config to save. An activity posting has no offer stage and its
+ * form does not show the onboarding contacts, so any picked before the type
+ * was changed are left out rather than saved unseen.
+ */
+const pipelineConfigBody = ({ kind, pipelineConfig }) => {
+  if (!pipelineConfig) return undefined;
+  if (kind === "employment") return pipelineConfig;
+  const body = { ...pipelineConfig };
+  delete body.onboardingContactIds;
+  return body;
+};
+
+/**
+ * Build the create/update request body from a draft. Screen rules and profile
+ * config pass through as they are; see `pipelineConfigBody` for the pipeline.
  * `cooldownDays` and `mentorshipRole` are actively edited and pass through
  * as `null` when unset.
  *
@@ -52,7 +66,7 @@ const toBody = (draft) => ({
   cooldownDays: draft.cooldownDays,
   mentorshipRole: draft.mentorshipRole,
   formSchema: draft.formSchema,
-  pipelineConfig: draft.pipelineConfig ?? undefined,
+  pipelineConfig: pipelineConfigBody(draft),
   screenRules: draft.screenRules ?? undefined,
   profileConfig: draft.profileConfig ?? undefined,
 });
@@ -75,6 +89,7 @@ const PostingEditor = () => {
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [jobOwners, setJobOwners] = useState([]);
+  const [onboardingContacts, setOnboardingContacts] = useState([]);
 
   // Kind/mentorship role are only editable while a posting is still a
   // draft; a brand-new (not-yet-loaded) posting has no status yet and is
@@ -90,6 +105,9 @@ const PostingEditor = () => {
       .catch((e) => toast.error(e.message));
     listJobOwners()
       .then(({ data }) => setJobOwners(data ?? []))
+      .catch((e) => toast.error(e.message));
+    listOnboardingContacts()
+      .then(({ data }) => setOnboardingContacts(data ?? []))
       .catch((e) => toast.error(e.message));
   }, []);
 
@@ -270,8 +288,10 @@ const PostingEditor = () => {
           <PipelineConfigEditor
             value={draft.pipelineConfig ?? { stages: [] }}
             onChange={(pipelineConfig) => patch({ pipelineConfig })}
+            kind={draft.kind}
             interviewPool={interviewPool}
             jobOwners={jobOwners}
+            onboardingContacts={onboardingContacts}
           />
           <ScreenRulesEditor
             value={draft.screenRules ?? { rules: [] }}

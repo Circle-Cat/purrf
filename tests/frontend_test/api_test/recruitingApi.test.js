@@ -18,6 +18,7 @@ import {
   submitForReview,
   listMyReviews,
   decideReview,
+  listOnboardingContacts,
   getPublicJob,
   uploadResume,
   submitApplication,
@@ -171,6 +172,12 @@ describe("recruitingApi", () => {
     request.get.mockResolvedValue({ data: [] });
     await listJobOwners();
     expect(request.get).toHaveBeenCalledWith("/recruiting/job-owners");
+  });
+
+  it("listOnboardingContacts GETs the onboarding-contacts endpoint", async () => {
+    request.get.mockResolvedValue({ data: [] });
+    await listOnboardingContacts();
+    expect(request.get).toHaveBeenCalledWith("/recruiting/onboarding-contacts");
   });
 
   it("submitForReview POSTs reviewer + message", async () => {
