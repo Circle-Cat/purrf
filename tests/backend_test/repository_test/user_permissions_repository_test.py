@@ -146,6 +146,22 @@ class TestUserPermissionsRepository(BaseRepositoryTestLib):
 
         self.assertNotIn(gone.user_id, {u.user_id for u in users})
 
+    async def test_any_permission_finds_a_holder_of_either_once(self):
+        first, second, other = (f"approve.{uuid.uuid4().hex[:8]}" for _ in range(3))
+        await self.repo.grant(self.session, self.u1.user_id, [first, second], "admin")
+        await self.repo.grant(self.session, self.u2.user_id, [second], "admin")
+        await self.repo.grant(self.session, self.admin.user_id, [other], "admin")
+
+        users = await self.repo.get_active_users_with_any_permission(
+            self.session, {first, second}
+        )
+
+        created = {self.u1.user_id, self.u2.user_id, self.admin.user_id}
+        self.assertEqual(
+            sorted(u.user_id for u in users if u.user_id in created),
+            sorted([self.u1.user_id, self.u2.user_id]),
+        )
+
     async def test_list_audit_filters_and_paginates(self):
         await self.repo.grant(
             self.session, self.u1.user_id, ["a.read", "b.read", "c.read"], "admin"

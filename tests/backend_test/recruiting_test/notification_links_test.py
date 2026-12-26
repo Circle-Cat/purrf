@@ -219,6 +219,27 @@ class NotificationLinksTest(BaseRepositoryTestLib):
             await self._link(event, OWNER), f"/recruiting/applications/{APPLICATION}"
         )
 
+    async def test_an_onboarding_contact_gets_a_link_only_if_it_would_open(self):
+        """Reading postings lets someone be a contact but does not open an
+        application."""
+        await self.insert_entities([
+            UserPermissionsEntity(
+                user_id=PERSON,
+                permission_name=Permission.RECRUITING_JOB_READ.value,
+                granted_source="admin",
+                granted_by=None,
+            )
+        ])
+        event = _application_event(RecruitingEvent.NEW_MEMBER_EXPECTED)
+
+        self.assertIsNone(await self._link(event, PERSON))
+        for user_id in (OWNER, READER, SUPER_ADMIN):
+            with self.subTest(user_id=user_id):
+                self.assertEqual(
+                    await self._link(event, user_id),
+                    f"/recruiting/applications/{APPLICATION}",
+                )
+
     async def test_a_pure_assignee_opens_it_to_evaluate(self):
         """Without evaluate mode an assignee who cannot view the application
         lands on an empty right column."""

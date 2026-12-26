@@ -9,13 +9,21 @@ const OWNERS = [
   { userId: 43, name: "Cy", email: "cy@x.com" },
 ];
 
-const renderEditor = (value, onChange) =>
+const CONTACTS = [
+  { userId: 5, name: "Alan", email: "alan@x.com" },
+  { userId: 6, name: "Dee", email: "dee@x.com" },
+];
+const CONTACTS_HINT = /Told when a candidate reaches the offer stage/;
+
+const renderEditor = (value, onChange, kind = "employment") =>
   render(
     <PipelineConfigEditor
       value={value}
       onChange={onChange}
+      kind={kind}
       interviewPool={POOL}
       jobOwners={OWNERS}
+      onboardingContacts={CONTACTS}
     />,
   );
 
@@ -151,6 +159,75 @@ describe("PipelineConfigEditor", () => {
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("option", { name: /Cy/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("adds an onboarding contact, offering only people not chosen yet", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderEditor(
+      { ownerIds: [42], onboardingContactIds: [5], stages: [] },
+      onChange,
+    );
+    expect(screen.getByText("Alan")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("combobox", { name: "Add onboarding contact" }),
+    );
+    expect(
+      screen.queryByRole("option", { name: /Alan/ }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: /Dee/ }));
+    expect(onChange).toHaveBeenCalledWith({
+      ownerIds: [42],
+      onboardingContactIds: [5, 6],
+      stages: [],
+    });
+  });
+
+  it("removes an onboarding contact, including one no longer available", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderEditor({ onboardingContactIds: [5, 99], stages: [] }, onChange);
+    await user.click(
+      screen.getByRole("button", {
+        name: "Remove onboarding contact User 99 — unavailable",
+      }),
+    );
+    expect(onChange).toHaveBeenCalledWith({
+      onboardingContactIds: [5],
+      stages: [],
+    });
+  });
+
+  it("keeps the onboarding contacts when recruiters or stages change", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderEditor(
+      { ownerIds: [42], onboardingContactIds: [5], stages: [] },
+      onChange,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Remove recruiter Bo" }),
+    );
+    await user.click(screen.getByRole("checkbox", { name: "Tech" }));
+    expect(onChange).toHaveBeenCalledTimes(2);
+    for (const [next] of onChange.mock.calls) {
+      expect(next.onboardingContactIds).toEqual([5]);
+    }
+  });
+
+  it("explains onboarding contacts only on hover or focus", async () => {
+    renderEditor({ stages: [] }, vi.fn());
+    expect(screen.queryByText(CONTACTS_HINT)).not.toBeInTheDocument();
+    screen.getByText("Onboarding contacts").focus();
+    expect(await screen.findByText(CONTACTS_HINT)).toBeInTheDocument();
+  });
+
+  it("has no onboarding contacts on an activity posting, which has no offer stage", () => {
+    renderEditor({ stages: [] }, vi.fn(), "activity");
+    expect(screen.queryByText("Onboarding contacts")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("combobox", { name: "Add onboarding contact" }),
     ).not.toBeInTheDocument();
   });
 });

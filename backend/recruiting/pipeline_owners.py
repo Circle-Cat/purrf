@@ -18,3 +18,15 @@ def normalized_owner_ids(pipeline_config: dict | None) -> list[int]:
         return list(ids)
     legacy = pipeline_config.get("ownerId")
     return [legacy] if legacy is not None else []
+
+
+def onboarding_contact_ids(pipeline_config: dict | None) -> list[int]:
+    """Who a stored pipeline config tells when a candidate reaches Offer.
+
+    Args:
+        pipeline_config (dict | None): The job's stored pipeline_config JSONB.
+
+    Returns:
+        list[int]: Contact user ids ([] when the posting names nobody).
+    """
+    return list((pipeline_config or {}).get("onboardingContactIds") or [])

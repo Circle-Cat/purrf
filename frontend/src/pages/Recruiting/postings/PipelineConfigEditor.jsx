@@ -8,14 +8,17 @@ import { unavailablePersonLabel } from "@/pages/Recruiting/components/personLabe
 const STAGES = ["recruiter_screening", "behavioral", "tech", "board_review"];
 const ASSIGNABLE = new Set(["recruiter_screening", "behavioral"]);
 
-/** A selected owner rendered as a chip, with a button to remove it. */
-const OwnerChip = ({ name, onRemove }) => (
+/**
+ * A selected person rendered as a chip, with a button to remove them. `role`
+ * says what they are being removed as.
+ */
+const PersonChip = ({ name, role, onRemove }) => (
   <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-1 text-sm text-slate-700">
     {name}
     <button
       type="button"
       onClick={onRemove}
-      aria-label={`Remove recruiter ${name}`}
+      aria-label={`Remove ${role} ${name}`}
       className="text-slate-400 hover:text-slate-600"
     >
       ×
@@ -25,17 +28,23 @@ const OwnerChip = ({ name, onRemove }) => (
 
 /**
  * Editor for a posting's interview pipeline: owners + ordered selected stages
- * (each with sessions, and a default assignee on screening/behavioral).
+ * (each with sessions, and a default assignee on screening/behavioral). An
+ * employment posting also names its onboarding contacts; an activity posting
+ * has no offer stage to tell them about.
  *
- * @param {{value: {ownerIds?: number[], ownerId?: number, stages: object[]},
- *          onChange: (next: object) => void,
- *          interviewPool: object[], jobOwners: object[]}} props
+ * @param {{value: {ownerIds?: number[], ownerId?: number,
+ *          onboardingContactIds?: number[], stages: object[]},
+ *          onChange: (next: object) => void, kind: string,
+ *          interviewPool: object[], jobOwners: object[],
+ *          onboardingContacts: object[]}} props
  */
 const PipelineConfigEditor = ({
   value = { stages: [] },
   onChange,
+  kind,
   interviewPool = [],
   jobOwners = [],
+  onboardingContacts = [],
 }) => {
   const stages = value.stages ?? [];
   const stageOf = (name) => stages.find((s) => s.stage === name);
@@ -54,6 +63,19 @@ const PipelineConfigEditor = ({
     emitOwnerIds(ownerIds.filter((existing) => existing !== id));
   const addOwner = (id) => {
     if (id != null) emitOwnerIds([...ownerIds, id]);
+  };
+
+  const contactIds = value.onboardingContactIds ?? [];
+  const contactName = (id) =>
+    onboardingContacts.find((u) => u.userId === id)?.name ??
+    unavailablePersonLabel(id);
+  const availableContacts = onboardingContacts.filter(
+    (u) => !contactIds.includes(u.userId),
+  );
+  const emitContactIds = (next) =>
+    onChange({ ...value, onboardingContactIds: next });
+  const addContact = (id) => {
+    if (id != null) emitContactIds([...contactIds, id]);
   };
 
   /**
@@ -105,8 +127,9 @@ const PipelineConfigEditor = ({
         {ownerIds.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             {ownerIds.map((id) => (
-              <OwnerChip
+              <PersonChip
                 key={id}
+                role="recruiter"
                 name={ownerName(id)}
                 onRemove={() => removeOwner(id)}
               />
@@ -114,6 +137,37 @@ const PipelineConfigEditor = ({
           </div>
         )}
       </div>
+      {kind === "employment" && (
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Label asChild className="shrink-0">
+              <span>
+                <TermHint id="editor.onboarding_contacts" />
+              </span>
+            </Label>
+            <PeoplePicker
+              label="Add onboarding contact"
+              pool={availableContacts}
+              value={undefined}
+              onChange={addContact}
+            />
+          </div>
+          {contactIds.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {contactIds.map((id) => (
+                <PersonChip
+                  key={id}
+                  role="onboarding contact"
+                  name={contactName(id)}
+                  onRemove={() =>
+                    emitContactIds(contactIds.filter((c) => c !== id))
+                  }
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {STAGES.map((name) => {
         const s = stageOf(name);
         return (

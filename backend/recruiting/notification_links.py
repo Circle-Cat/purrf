@@ -233,6 +233,19 @@ class NotificationLinks:
             return path
         return _path(path, mode="evaluate")
 
+    async def _new_member(self, event: EventEntity) -> str | None:
+        """The application's page, for an onboarding contact who can open it.
+
+        Any recruiting permission makes someone choosable as a contact, but
+        only the posting's owners and whoever reads every application can open
+        one, so the rest get no link rather than a page that refuses them.
+        """
+        job = await self._job_of_application(event.subject_id)
+        owners = normalized_owner_ids(job.pipeline_config) if job is not None else []
+        if self.user_id in owners or await self._reads_every_application():
+            return _application_page(event.subject_id)
+        return None
+
     async def _posting(self, event: EventEntity) -> str:
         return f"/recruiting/postings/{event.subject_id}"
 
@@ -349,6 +362,7 @@ _RULES: dict[str, Rule] = {
     RecruitingEvent.INTERVIEW_CANCELLED: NotificationLinks._application,
     RecruitingEvent.AUTO_ASSIGNED: NotificationLinks._application,
     RecruitingEvent.MENTIONED: NotificationLinks._application,
+    RecruitingEvent.NEW_MEMBER_EXPECTED: NotificationLinks._new_member,
     RecruitingEvent.EMAIL_RECEIVED: NotificationLinks._application,
     RecruitingEvent.EMAIL_BOUNCED: NotificationLinks._application,
     InboxEvent.NEEDS_REPLY: NotificationLinks._inbox_needs_reply,
