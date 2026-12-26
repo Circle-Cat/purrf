@@ -2239,6 +2239,21 @@ describe("ApplicationDetailPage — activity timeline assignee names", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows that the onboarding reminder was sent", async () => {
+    await renderTimelineWith({
+      id: 1,
+      eventType: "recruiting.new_member_expected",
+      details: {},
+      actorId: OWNER_ID,
+      actorName: "Owen Owner",
+      createdAt: "2026-07-04T12:00:00Z",
+    });
+
+    expect(
+      screen.getByText(/Sent the onboarding reminder, by Owen Owner/),
+    ).toBeInTheDocument();
+  });
+
   it("shows the auto_assigned event with the assignee name and the candidate as actor", async () => {
     await renderTimelineWith({
       id: 1,

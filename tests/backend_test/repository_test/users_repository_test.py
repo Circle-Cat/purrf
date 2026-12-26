@@ -409,9 +409,7 @@ class TestUsersRepository(BaseRepositoryTestLib):
             user.is_blocked = name == "blocked"
         await self.insert_entities(list(users.values()))
 
-        listed = {
-            u.user_id for u in await self.repo.list_active_internal(self.session)
-        }
+        listed = {u.user_id for u in await self.repo.list_active_internal(self.session)}
 
         self.assertEqual(
             {name for name, user in users.items() if user.user_id in listed},

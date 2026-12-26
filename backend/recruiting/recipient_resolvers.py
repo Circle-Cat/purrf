@@ -27,7 +27,10 @@ from backend.notification_management.recipient_registry import (
     Resolver,
     register_recipients,
 )
-from backend.recruiting.pipeline_owners import normalized_owner_ids
+from backend.recruiting.pipeline_owners import (
+    normalized_owner_ids,
+    onboarding_contact_ids,
+)
 from backend.repository.application_assignment_repository import (
     ApplicationAssignmentRepository,
 )
@@ -153,6 +156,22 @@ async def _assignees_only(session: AsyncSession, event: EventEntity) -> set[int]
     return await _assignment_repository.get_current_assignee_ids(
         session, event.subject_id
     )
+
+
+@register_recipients(RecruitingEvent.NEW_MEMBER_EXPECTED, subject_type="application")
+async def _onboarding_contacts(session: AsyncSession, event: EventEntity) -> set[int]:
+    """The people the posting names to follow up on a new member's onboarding.
+
+    Args:
+        session (AsyncSession): Session inside the caller's open transaction.
+        event (EventEntity): The event being recorded; ``subject_id`` is an
+            application id.
+
+    Returns:
+        set[int]: The posting's onboarding contacts.
+    """
+    job = await _job_repository.get_by_application_id(session, event.subject_id)
+    return set() if job is None else set(onboarding_contact_ids(job.pipeline_config))
 
 
 @register_recipients(RecruitingEvent.REVIEW_OPENED, subject_type="job")

@@ -538,6 +538,8 @@ const describeActivity = ({ eventType, details }, jobKind, timezone) => {
       return `Confirmed evaluation for session ${details.round} of ${humanize(details.stage)}`;
     case "recruiting.blacklisted":
       return `Blacklisted and rejected from ${humanize(details.fromStage)}: ${details.reason}`;
+    case "recruiting.new_member_expected":
+      return "Sent the onboarding reminder";
     case "recruiting.auto_assigned":
       return `Automatically assigned to ${details.assigneeName} on ${humanize(details.stage)}`;
     case "recruiting.interview_scheduled": {

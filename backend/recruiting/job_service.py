@@ -337,7 +337,8 @@ class JobService:
             JobDto: The newly created posting, including its assigned id.
 
         Raises:
-            ValueError: If a pre-configured assignee/owner lacks its permission.
+            ValueError: If a pre-configured assignee/owner lacks its permission,
+                or an onboarding contact is not an active internal member.
         """
         await self._validate_assignees_and_owner(session, dto)
         job = JobEntity(
@@ -406,8 +407,9 @@ class JobService:
                 PENDING_REVIEW, PUBLISHED_PENDING_REVISION, PENDING_CLOSE, or
                 PENDING_REOPEN), the posting is CLOSED but was never
                 published, a PUBLISHED/CLOSED edit tries to change kind or
-                mentorship_role, or a pre-configured assignee/owner lacks its
-                required permission.
+                mentorship_role, a pre-configured assignee/owner lacks its
+                required permission, or an onboarding contact is not an
+                active internal member.
         """
         job = await self._require_job(session, job_id)
         await self._validate_assignees_and_owner(session, dto)
@@ -679,8 +681,8 @@ class JobService:
         Raises:
             ValueError: If the posting is not CLOSED, was never published
                 (use delete_job instead), the config that would go live has
-                no stage or no owner or names an assignee/owner who no longer
-                holds its permission, the submitter picks themselves, or the
+                no stage or no owner or names an assignee, owner or onboarding
+                contact who no longer qualifies, the submitter picks themselves, or the
                 reviewer is not an active approver.
         """
         job = await self._require_job(session, job_id)

@@ -331,9 +331,7 @@ class TestPipelineConfigDto(unittest.TestCase):
             "onboardingContactIds": [7, 8],
             "stages": [],
         })
-        self.assertEqual(
-            dto.model_dump(by_alias=True)["onboardingContactIds"], [7, 8]
-        )
+        self.assertEqual(dto.model_dump(by_alias=True)["onboardingContactIds"], [7, 8])
 
     def test_duplicate_onboarding_contact_ids_rejected(self):
         with self.assertRaisesRegex(

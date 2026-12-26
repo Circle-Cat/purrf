@@ -65,8 +65,10 @@ END_PAIR = "end_pair"
 MENTORSHIP_PARTICIPANT_SOURCE = "mentorship_participant"
 RECRUITING_APPLICATION_SOURCE = "recruiting_application"
 
-# Event types that reach the bell but have no page to act on.
-LINKLESS = frozenset()
+# Event types that reach the bell but have no page to act on. An onboarding
+# contact follows up on a form email, and may not be able to open the
+# application.
+LINKLESS = frozenset({RecruitingEvent.NEW_MEMBER_EXPECTED})
 
 # Application events that can reach a current assignee. An assignee who
 # neither owns the posting nor reads every application sees the application

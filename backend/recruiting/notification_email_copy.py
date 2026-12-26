@@ -691,3 +691,17 @@ def _interview_cancelled(dto, stage):
         f"<p>Stage: {stage_label(stage, dto.job_kind)}{_round_suffix(dto.round)}.</p>"
         "<p>Open the Applications Board in Purrf to see it.</p>",
     )
+
+
+@_html_body
+def _new_member_expected(dto, stage):
+    # Names no page: an onboarding contact may not be able to open the
+    # application, and what they act on is the form email, outside Purrf.
+    return (
+        f"Action needed: new member expected, {dto.plain.applicant} "
+        f"({dto.plain.job_title})",
+        f"<p>{dto.applicant} has reached the offer stage for {dto.job_title}.</p>"
+        f"{_candidate_line(dto)}"
+        "<p>Please watch for their onboarding form email over the next few days, "
+        "and set up their accounts once it arrives.</p>",
+    )
