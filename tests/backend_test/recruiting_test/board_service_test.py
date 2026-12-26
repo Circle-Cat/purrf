@@ -2084,6 +2084,82 @@ class TestBoardService(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.stage, ApplicationStage.OFFER)
         self.assertIsNone(result.sub_status)
 
+    async def _event_types_after_moving(
+        self, from_stage, to_stage, contact_ids, actor_id=2
+    ):
+        job = self._job(
+            job_id=1, owner_ids=(actor_id,), stages=("tech",), kind=JobKind.EMPLOYMENT
+        )
+        job.pipeline_config["onboardingContactIds"] = contact_ids
+        self.job_repo.get_by_job_id = AsyncMock(return_value=job)
+        self.app_repo.get_by_id = AsyncMock(
+            return_value=self._application(
+                application_id=10, job_id=1, stage=from_stage
+            )
+        )
+        self.sub_repo.get_current = AsyncMock(return_value=None)
+        self.record_event.reset_mock()
+        await self.service.change_stage(
+            self.session,
+            self._ctx(user_id=actor_id),
+            10,
+            StageChangeDto(
+                to_stage=to_stage,
+                reason=(
+                    "Candidate declined the offer"
+                    if to_stage == ApplicationStage.REJECTED
+                    else None
+                ),
+            ),
+        )
+        return [call.kwargs["event_type"] for call in self.record_event.await_args_list]
+
+    async def test_reaching_offer_reminds_the_onboarding_contacts(self):
+        self.assertEqual(
+            await self._event_types_after_moving(
+                ApplicationStage.TECH, ApplicationStage.OFFER, [7]
+            ),
+            ["recruiting.stage_changed", "recruiting.new_member_expected"],
+        )
+        reminder = self.record_event.await_args.kwargs
+        self.assertEqual(
+            (reminder["subject_type"], reminder["subject_id"], reminder["actor_id"]),
+            ("application", 10, 2),
+        )
+
+    async def test_no_onboarding_reminder_when_it_would_reach_nobody(self):
+        """The timeline says the reminder was sent, so it is not recorded when
+        the posting names nobody or only the person making the move."""
+        for contact_ids in ([], [2]):
+            with self.subTest(contact_ids=contact_ids):
+                self.assertEqual(
+                    await self._event_types_after_moving(
+                        ApplicationStage.TECH, ApplicationStage.OFFER, contact_ids
+                    ),
+                    ["recruiting.stage_changed"],
+                )
+
+    async def test_no_onboarding_reminder_when_every_contact_has_left(self):
+        self.users_repo.filter_reachable_ids = AsyncMock(return_value=set())
+        self.assertEqual(
+            await self._event_types_after_moving(
+                ApplicationStage.TECH, ApplicationStage.OFFER, [7]
+            ),
+            ["recruiting.stage_changed"],
+        )
+
+    async def test_no_onboarding_reminder_on_any_other_move(self):
+        for from_stage, to_stage in (
+            (ApplicationStage.TECH, ApplicationStage.REJECTED),
+            (ApplicationStage.OFFER, ApplicationStage.HIRED),
+            (ApplicationStage.OFFER, ApplicationStage.REJECTED),
+        ):
+            with self.subTest(from_stage=from_stage, to_stage=to_stage):
+                self.assertNotIn(
+                    "recruiting.new_member_expected",
+                    await self._event_types_after_moving(from_stage, to_stage, [7]),
+                )
+
     async def test_change_stage_offer_to_hired_is_always_allowed(self):
         """Offer is a fixed step before Hired (not a configurable pipeline
         stage) — advancing out of it uses the same generic Advance action

@@ -200,6 +200,8 @@ const wordOf = (n) => {
       return `You were auto-assigned to evaluate ${n.applicantName} — ${n.jobTitle}`;
     case "recruiting.mentioned":
       return `${actor} mentioned you in a comment on ${n.applicantName} — ${n.jobTitle}`;
+    case "recruiting.new_member_expected":
+      return `${n.applicantName} reached the offer stage for ${n.jobTitle}. Watch for their onboarding form and set up their accounts.`;
     // Goes to whoever sent into the thread, or the job owners when nobody has.
     // The reply may come from someone on CC, so the line names the application
     // rather than who wrote.

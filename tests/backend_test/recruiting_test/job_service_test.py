@@ -17,7 +17,7 @@ from backend.dto.job_dto import JobCreateDto
 from backend.entity.approval_request_entity import ApprovalRequestEntity
 from backend.entity.job_entity import JobEntity
 from backend.entity.users_entity import UsersEntity
-from backend.common.permissions import Permission
+from backend.common.permissions import RECRUITING_PERMISSIONS, Permission
 from backend.common.recruiting_enums import (
     JobKind,
     JobReviewKind,
@@ -876,6 +876,41 @@ class TestJobService(unittest.IsolatedAsyncioTestCase):
         )
         result = await self.service.create_job(self.session, dto, created_by=1)
         self.assertEqual(result.title, "T")
+
+    def _recruiting_people(self, *user_ids):
+        self.perms.get_active_users_with_any_permission = AsyncMock(
+            return_value=self._make_users(*user_ids)
+        )
+
+    async def test_create_job_accepts_qualified_onboarding_contacts(self):
+        self._recruiting_people(5, 6)
+        dto = JobCreateDto(
+            title="T", pipelineConfig={"onboardingContactIds": [6], "stages": []}
+        )
+        await self.service.create_job(self.session, dto, created_by=1)
+        created = self.repo.create_job.await_args.args[1]
+        self.assertEqual(created.pipeline_config["onboardingContactIds"], [6])
+
+    async def test_a_posting_without_onboarding_contacts_stores_no_key(self):
+        """A backend without the field refuses a config that names it, so only
+        postings that use contacts may carry the key."""
+        for config in ({"stages": []}, {"onboardingContactIds": [], "stages": []}):
+            with self.subTest(config=config):
+                dto = JobCreateDto(title="T", pipelineConfig=config)
+                await self.service.create_job(self.session, dto, created_by=1)
+                created = self.repo.create_job.await_args.args[1]
+                self.assertNotIn("onboardingContactIds", created.pipeline_config)
+
+    async def test_create_job_rejects_an_unqualified_onboarding_contact(self):
+        self._recruiting_people(5)
+        dto = JobCreateDto(
+            title="T", pipelineConfig={"onboardingContactIds": [5, 7], "stages": []}
+        )
+        with self.assertRaisesRegex(
+            ValueError,
+            r"onboarding_contact_ids \[7\] hold no recruiting permission",
+        ):
+            await self.service.create_job(self.session, dto, created_by=1)
 
     async def test_create_job_rejects_any_unqualified_owner_names_offenders(self):
         """When one of several owners cannot advance applications, name it."""
@@ -2600,6 +2635,14 @@ class TestJobService(unittest.IsolatedAsyncioTestCase):
         self.perms.get_active_users_with_permission = AsyncMock(return_value=users)
         result = await self.service.list_job_owners(self.session)
         self.assertEqual(result[0].user_id, 42)
+
+    async def test_list_onboarding_contacts(self):
+        self._recruiting_people(7)
+        result = await self.service.list_onboarding_contacts(self.session)
+        self.assertEqual([c.user_id for c in result], [7])
+        self.perms.get_active_users_with_any_permission.assert_awaited_once_with(
+            self.session, RECRUITING_PERMISSIONS
+        )
 
     # ---------------------------------------------------------------------------
     # cooldown_days plumbing + get_published_job

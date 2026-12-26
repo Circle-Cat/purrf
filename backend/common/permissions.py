@@ -58,6 +58,12 @@ class Permission(StrEnum):
     INQUIRIES_MANAGE = "inquiries.manage"
 
 
+# Every permission that lets someone into some part of recruiting. Holding any
+# of them is what makes a person choosable as a posting's onboarding contact.
+RECRUITING_PERMISSIONS = frozenset(
+    p for p in Permission if p.value.startswith("recruiting.")
+)
+
 # Auto-injected for internal employees by the lifecycle hook on first internal
 # login (granted_source='system_internal') and revoked when the internal
 # identity is removed. This constant is the source of truth; changing it needs a
