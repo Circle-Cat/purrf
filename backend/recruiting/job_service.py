@@ -138,6 +138,20 @@ class JobService:
         )
         return await self._to_approver_dtos(session, users)
 
+    async def list_onboarding_contacts(
+        self, session: AsyncSession
+    ) -> list[ApproverDto]:
+        """List who a posting can tell that a candidate reached the offer stage.
+
+        Args:
+            session (AsyncSession): Active database async session.
+
+        Returns:
+            list[ApproverDto]: One entry per active internal member.
+        """
+        users = await self.users_repository.list_active_internal(session)
+        return await self._to_approver_dtos(session, users)
+
     @staticmethod
     def _serialize(model) -> dict | None:
         """Dump a config sub-DTO to a camelCase JSONB dict, or None.
@@ -235,19 +249,21 @@ class JobService:
     async def _validate_assignees_and_owner(
         self, session: AsyncSession, dto: JobCreateDto
     ) -> None:
-        """Validate pre-configured assignees/owners hold the required permission.
+        """Validate the people a pipeline config names.
 
         Each stage ``default_assignee_id`` must be an active holder of
         ``recruiting.interview.evaluate``; every id in ``owner_ids`` must be an
-        active holder of ``recruiting.application.advance``. No-op when
-        pipeline_config is unset.
+        active holder of ``recruiting.application.advance``; every onboarding
+        contact must be an active internal member. No-op when pipeline_config
+        is unset.
 
         Args:
             session (AsyncSession): Active database async session.
             dto (JobCreateDto): The posting payload.
 
         Raises:
-            ValueError: If any assignee/owner lacks the required permission.
+            ValueError: If any assignee/owner lacks the required permission,
+                or an onboarding contact is not an active internal member.
         """
         if dto.pipeline_config is None:
             return
@@ -281,6 +297,15 @@ class JobService:
                 raise ValueError(
                     f"owner_ids {sorted(missing)} cannot advance applications"
                 )
+        contact_ids = dto.pipeline_config.onboarding_contact_ids
+        if contact_ids:
+            staff = await self.users_repository.list_active_internal(session)
+            missing = set(contact_ids) - {u.user_id for u in staff}
+            if missing:
+                raise ValueError(
+                    f"onboarding_contact_ids {sorted(missing)} are not active "
+                    "internal members"
+                )
 
     async def _revalidate_job_config(
         self, session: AsyncSession, job: "JobEntity"
@@ -290,9 +315,12 @@ class JobService:
 
         Raises:
             ValueError: If the effective config has no stage or no owner, or
-                a stored assignee/owner no longer holds its permission.
+                a stored assignee, owner or onboarding contact no longer
+                qualifies.
         """
-        await revalidate_job_config(session, job, self.user_permissions_repository)
+        await revalidate_job_config(
+            session, job, self.user_permissions_repository, self.users_repository
+        )
 
     async def create_job(
         self, session: AsyncSession, dto: JobCreateDto, created_by: int

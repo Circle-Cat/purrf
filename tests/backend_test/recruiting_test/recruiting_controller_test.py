@@ -171,6 +171,11 @@ class TestRecruitingController(unittest.IsolatedAsyncioTestCase):
         result = await self.controller.list_job_owners(self.user)
         self.assertEqual(result["data"], ["y"])
 
+    async def test_list_onboarding_contacts_route(self):
+        self.service.list_onboarding_contacts = AsyncMock(return_value=["z"])
+        result = await self.controller.list_onboarding_contacts(self.user)
+        self.assertEqual(result["data"], ["z"])
+
     async def test_get_job_activity(self):
         await self.controller.get_job_activity(current_user=self.user, job_id=9)
         self.service.get_job_activity.assert_awaited_once_with(self.session, 9)
@@ -226,6 +231,7 @@ class TestRecruitingController(unittest.IsolatedAsyncioTestCase):
         for path in (
             "/recruiting/approvers",
             "/recruiting/job-owners",
+            "/recruiting/onboarding-contacts",
         ):
             with self.subTest(path=path):
                 route = routes_by_path[path]

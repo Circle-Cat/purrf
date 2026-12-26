@@ -199,6 +199,7 @@ class TestJobService(unittest.IsolatedAsyncioTestCase):
         self.notification_repo = self._notification_repository_double()
         self.users_repo = MagicMock()
         self.users_repo.get_all_by_ids = AsyncMock(return_value=[])
+        self.users_repo.list_active_internal = AsyncMock(return_value=[])
         self.user_emails_repo = MagicMock()
         self.user_emails_repo.get_contact_emails_by_user_ids = AsyncMock(
             return_value={}
@@ -208,7 +209,7 @@ class TestJobService(unittest.IsolatedAsyncioTestCase):
             self.perms,
             self.users_repo,
             MagicMock(),
-            handlers=[JobReviewHandler(self.repo, self.perms)],
+            handlers=[JobReviewHandler(self.repo, self.perms, self.users_repo)],
         )
         self.service = JobService(
             self.repo,
@@ -876,6 +877,26 @@ class TestJobService(unittest.IsolatedAsyncioTestCase):
         )
         result = await self.service.create_job(self.session, dto, created_by=1)
         self.assertEqual(result.title, "T")
+
+    async def test_create_job_accepts_internal_onboarding_contacts(self):
+        self.users_repo.list_active_internal.return_value = self._make_users(5, 6)
+        dto = JobCreateDto(
+            title="T", pipelineConfig={"onboardingContactIds": [6], "stages": []}
+        )
+        await self.service.create_job(self.session, dto, created_by=1)
+        created = self.repo.create_job.await_args.args[1]
+        self.assertEqual(created.pipeline_config["onboardingContactIds"], [6])
+
+    async def test_create_job_rejects_an_onboarding_contact_who_is_not_internal(self):
+        self.users_repo.list_active_internal.return_value = self._make_users(5)
+        dto = JobCreateDto(
+            title="T", pipelineConfig={"onboardingContactIds": [5, 7], "stages": []}
+        )
+        with self.assertRaisesRegex(
+            ValueError,
+            r"onboarding_contact_ids \[7\] are not active internal members",
+        ):
+            await self.service.create_job(self.session, dto, created_by=1)
 
     async def test_create_job_rejects_any_unqualified_owner_names_offenders(self):
         """When one of several owners cannot advance applications, name it."""
@@ -2600,6 +2621,13 @@ class TestJobService(unittest.IsolatedAsyncioTestCase):
         self.perms.get_active_users_with_permission = AsyncMock(return_value=users)
         result = await self.service.list_job_owners(self.session)
         self.assertEqual(result[0].user_id, 42)
+
+    async def test_list_onboarding_contacts(self):
+        users = self._make_users(7)
+        users[0].first_name, users[0].last_name = "A", "B"
+        self.users_repo.list_active_internal.return_value = users
+        result = await self.service.list_onboarding_contacts(self.session)
+        self.assertEqual([c.user_id for c in result], [7])
 
     # ---------------------------------------------------------------------------
     # cooldown_days plumbing + get_published_job

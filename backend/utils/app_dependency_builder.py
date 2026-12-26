@@ -899,6 +899,7 @@ class AppDependencyBuilder:
         self.job_review_handler = JobReviewHandler(
             job_repository=self.job_repository,
             user_permissions_repository=self.user_permissions_repository,
+            users_repository=self.users_repository,
         )
         self.publish_matching_handler = PublishMatchingHandler(
             matching_storage=self.matching_storage,

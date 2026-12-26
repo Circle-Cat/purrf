@@ -76,8 +76,14 @@ class JobReviewHandlerTest(unittest.IsolatedAsyncioTestCase):
             return_value=[SimpleNamespace(user_id=21)]
         )
         self.session = AsyncMock()
+        self.users = MagicMock()
+        self.users.list_active_internal = AsyncMock(
+            return_value=[SimpleNamespace(user_id=31)]
+        )
         self.handler = JobReviewHandler(
-            job_repository=self.jobs, user_permissions_repository=self.perms
+            job_repository=self.jobs,
+            user_permissions_repository=self.perms,
+            users_repository=self.users,
         )
 
     async def _check(self, kind):
@@ -127,6 +133,19 @@ class JobReviewHandlerTest(unittest.IsolatedAsyncioTestCase):
                 self.job = job
                 with self.assertRaises(ValueError):
                     await self._check(kind)
+
+    async def test_an_onboarding_contact_who_left_blocks_approval(self):
+        self.job.pipeline_config["onboardingContactIds"] = [31]
+        self.assertEqual(
+            await self.handler.problems_at_approval(self.session, _request("initial")),
+            [],
+        )
+
+        self.job.pipeline_config["onboardingContactIds"] = [31, 32]
+        self.assertEqual(
+            await self.handler.problems_at_approval(self.session, _request("initial")),
+            ["onboarding contacts [32] no longer qualify"],
+        )
 
     async def test_an_unknown_kind_or_missing_posting_is_refused(self):
         with self.assertRaises(ValueError):

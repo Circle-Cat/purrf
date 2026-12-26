@@ -24,6 +24,7 @@ from backend.common.api_endpoints import (
     RECRUITING_JOB_REVIEW_WITHDRAW_ENDPOINT,
     RECRUITING_INTERVIEW_POOL_ENDPOINT,
     RECRUITING_JOB_OWNERS_ENDPOINT,
+    RECRUITING_ONBOARDING_CONTACTS_ENDPOINT,
 )
 
 
@@ -145,6 +146,18 @@ class RecruitingController:
                     Permission.RECRUITING_JOB_APPROVE,
                 ]
             )(self.list_job_owners),
+            methods=["GET"],
+            response_model=None,
+        )
+        self.router.add_api_route(
+            RECRUITING_ONBOARDING_CONTACTS_ENDPOINT,
+            endpoint=authenticate(
+                permissions=[
+                    Permission.RECRUITING_JOB_READ,
+                    Permission.RECRUITING_JOB_WRITE,
+                    Permission.RECRUITING_JOB_APPROVE,
+                ]
+            )(self.list_onboarding_contacts),
             methods=["GET"],
             response_model=None,
         )
@@ -315,6 +328,12 @@ class RecruitingController:
         async with self.database.session() as session:
             result = await self.job_service.list_job_owners(session)
         return api_response(message="Job owners fetched.", data=result)
+
+    async def list_onboarding_contacts(self, current_user: UserContextDto):
+        """List who a posting can tell about a candidate reaching Offer."""
+        async with self.database.session() as session:
+            result = await self.job_service.list_onboarding_contacts(session)
+        return api_response(message="Onboarding contacts fetched.", data=result)
 
     async def list_my_reviews(self, current_user: UserContextDto):
         """List the current reviewer's pending reviews."""

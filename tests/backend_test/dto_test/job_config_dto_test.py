@@ -322,6 +322,28 @@ class TestPipelineConfigDto(unittest.TestCase):
         with self.assertRaises(ValidationError):
             PipelineConfigDto.model_validate({"ownerIds": [1, 1], "stages": []})
 
+    def test_onboarding_contact_ids_default_to_nobody(self):
+        dto = PipelineConfigDto.model_validate({"ownerIds": [1], "stages": []})
+        self.assertEqual(dto.onboarding_contact_ids, [])
+
+    def test_onboarding_contact_ids_round_trip(self):
+        dto = PipelineConfigDto.model_validate({
+            "onboardingContactIds": [7, 8],
+            "stages": [],
+        })
+        self.assertEqual(
+            dto.model_dump(by_alias=True)["onboardingContactIds"], [7, 8]
+        )
+
+    def test_duplicate_onboarding_contact_ids_rejected(self):
+        with self.assertRaisesRegex(
+            ValidationError, "onboarding_contact_ids must not contain duplicates"
+        ):
+            PipelineConfigDto.model_validate({
+                "onboardingContactIds": [7, 7],
+                "stages": [],
+            })
+
     def test_offer_is_rejected_as_a_pipeline_stage(self):
         with self.assertRaises(ValidationError):
             PipelineStageDto(stage="offer", rounds=1)

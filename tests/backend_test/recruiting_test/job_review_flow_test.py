@@ -79,7 +79,9 @@ class JobReviewFlowTest(BaseRepositoryTestLib):
             logger=MagicMock(),
             handlers=[
                 JobReviewHandler(
-                    job_repository=job_repository, user_permissions_repository=perms
+                    job_repository=job_repository,
+                    user_permissions_repository=perms,
+                    users_repository=UsersRepository(),
                 )
             ],
         )
