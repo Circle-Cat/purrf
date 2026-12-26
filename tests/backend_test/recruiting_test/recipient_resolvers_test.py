@@ -237,6 +237,26 @@ class RecipientResolversTest(BaseRepositoryTestLib):
             {owner_a.user_id, owner_b.user_id},
         )
 
+    async def test_new_member_expected_goes_to_the_onboarding_contacts_only(self):
+        owner, contact, candidate = _make_user(), _make_user(), _make_user()
+        await self.insert_entities([owner, contact, candidate])
+        job = await self._make_job([owner.user_id])
+        job.pipeline_config = {
+            **job.pipeline_config,
+            "onboardingContactIds": [contact.user_id],
+        }
+        await self.session.flush()
+        application = await self._make_application(job.job_id, candidate)
+        event = _event(
+            "recruiting.new_member_expected",
+            "application",
+            application.application_id,
+        )
+
+        self.assertEqual(
+            await resolve_recipients(self.session, event), {contact.user_id}
+        )
+
     async def test_reassigned_reaches_the_assignee_written_moments_ago(self):
         """Guards the ordering rule: record_event must run after the business write."""
         owner, candidate, assignee = _make_user(), _make_user(), _make_user()

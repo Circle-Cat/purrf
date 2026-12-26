@@ -182,6 +182,10 @@ export const GLOSSARY = {
     label: "Interview pipeline",
     hint: "Pick one or more recruiters -- staff who can advance applicants through every stage of this posting -- then add the stages applicants move through, in order. A stage can require several sessions.",
   },
+  "editor.onboarding_contacts": {
+    label: "Onboarding contacts",
+    hint: "Told when a candidate reaches the offer stage, so they can follow up on the onboarding form and accounts. Leave empty if not needed.",
+  },
   "editor.screening": {
     label: "Machine screening",
     hint: "Optional conditions checked the moment an applicant applies, matched against their answers or their verified email domain. Each can reject them, or hire them outright with no human review.",

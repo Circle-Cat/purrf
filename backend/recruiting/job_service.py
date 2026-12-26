@@ -17,7 +17,7 @@ from backend.dto.job_config_dto import question_seq_floor
 from backend.dto.job_dto import JobCreateDto, JobDto, PublicJobSummaryDto
 from backend.dto.job_review_dto import ApproverDto, JobReviewDto
 from backend.common.name_utils import display_name_or_id
-from backend.common.permissions import Permission
+from backend.common.permissions import RECRUITING_PERMISSIONS, Permission
 from backend.common.recruiting_enums import (
     JobReviewKind,
     JobStatus,
@@ -138,6 +138,25 @@ class JobService:
         )
         return await self._to_approver_dtos(session, users)
 
+    async def list_onboarding_contacts(
+        self, session: AsyncSession
+    ) -> list[ApproverDto]:
+        """List who a posting can tell that a candidate reached the offer stage.
+
+        Args:
+            session (AsyncSession): Active database async session.
+
+        Returns:
+            list[ApproverDto]: One entry per active holder of
+                any recruiting permission.
+        """
+        users = (
+            await self.user_permissions_repository.get_active_users_with_any_permission(
+                session, RECRUITING_PERMISSIONS
+            )
+        )
+        return await self._to_approver_dtos(session, users)
+
     @staticmethod
     def _serialize(model) -> dict | None:
         """Dump a config sub-DTO to a camelCase JSONB dict, or None.
@@ -235,19 +254,21 @@ class JobService:
     async def _validate_assignees_and_owner(
         self, session: AsyncSession, dto: JobCreateDto
     ) -> None:
-        """Validate pre-configured assignees/owners hold the required permission.
+        """Validate the people a pipeline config names.
 
         Each stage ``default_assignee_id`` must be an active holder of
         ``recruiting.interview.evaluate``; every id in ``owner_ids`` must be an
-        active holder of ``recruiting.application.advance``. No-op when
-        pipeline_config is unset.
+        active holder of ``recruiting.application.advance``; every onboarding
+        contact must be an active holder of any recruiting permission.
+        No-op when pipeline_config is unset.
 
         Args:
             session (AsyncSession): Active database async session.
             dto (JobCreateDto): The posting payload.
 
         Raises:
-            ValueError: If any assignee/owner lacks the required permission.
+            ValueError: If any assignee, owner or onboarding contact lacks the
+                required permission.
         """
         if dto.pipeline_config is None:
             return
@@ -281,6 +302,19 @@ class JobService:
                 raise ValueError(
                     f"owner_ids {sorted(missing)} cannot advance applications"
                 )
+        contact_ids = dto.pipeline_config.onboarding_contact_ids
+        if contact_ids:
+            eligible = await (
+                self.user_permissions_repository.get_active_users_with_any_permission(
+                    session, RECRUITING_PERMISSIONS
+                )
+            )
+            missing = set(contact_ids) - {u.user_id for u in eligible}
+            if missing:
+                raise ValueError(
+                    f"onboarding_contact_ids {sorted(missing)} hold no "
+                    "recruiting permission"
+                )
 
     async def _revalidate_job_config(
         self, session: AsyncSession, job: "JobEntity"
@@ -290,7 +324,8 @@ class JobService:
 
         Raises:
             ValueError: If the effective config has no stage or no owner, or
-                a stored assignee/owner no longer holds its permission.
+                a stored assignee, owner or onboarding contact no longer
+                qualifies.
         """
         await revalidate_job_config(session, job, self.user_permissions_repository)
 
@@ -309,7 +344,8 @@ class JobService:
             JobDto: The newly created posting, including its assigned id.
 
         Raises:
-            ValueError: If a pre-configured assignee/owner lacks its permission.
+            ValueError: If a pre-configured assignee, owner or onboarding
+                contact lacks its permission.
         """
         await self._validate_assignees_and_owner(session, dto)
         job = JobEntity(
@@ -378,8 +414,8 @@ class JobService:
                 PENDING_REVIEW, PUBLISHED_PENDING_REVISION, PENDING_CLOSE, or
                 PENDING_REOPEN), the posting is CLOSED but was never
                 published, a PUBLISHED/CLOSED edit tries to change kind or
-                mentorship_role, or a pre-configured assignee/owner lacks its
-                required permission.
+                mentorship_role, or a pre-configured assignee, owner or
+                onboarding contact lacks its required permission.
         """
         job = await self._require_job(session, job_id)
         await self._validate_assignees_and_owner(session, dto)
@@ -651,9 +687,9 @@ class JobService:
         Raises:
             ValueError: If the posting is not CLOSED, was never published
                 (use delete_job instead), the config that would go live has
-                no stage or no owner or names an assignee/owner who no longer
-                holds its permission, the submitter picks themselves, or the
-                reviewer is not an active approver.
+                no stage or no owner or names an assignee, owner or onboarding
+                contact who no longer qualifies, the submitter picks
+                themselves, or the reviewer is not an active approver.
         """
         job = await self._require_job(session, job_id)
         if not job.was_published:

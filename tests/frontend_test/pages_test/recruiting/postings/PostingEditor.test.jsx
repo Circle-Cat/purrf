@@ -43,6 +43,7 @@ beforeEach(() => {
   });
   api.listInterviewPool.mockResolvedValue({ data: [] });
   api.listJobOwners.mockResolvedValue({ data: [] });
+  api.listOnboardingContacts.mockResolvedValue({ data: [] });
 });
 
 /** Render PostingEditor inside a MemoryRouter at the given path.
@@ -562,6 +563,54 @@ describe("PostingEditor", () => {
     expect(api.createJob.mock.calls[0][0].pipelineConfig.stages).toEqual([
       { stage: "tech", rounds: 1 },
     ]);
+  });
+
+  const editDraftWithContact = async () => {
+    api.listOnboardingContacts.mockResolvedValue({
+      data: [{ userId: 5, name: "Alan", email: "alan@x.com" }],
+    });
+    api.getJob.mockResolvedValue({
+      data: {
+        id: 5,
+        title: "Loaded",
+        description: "",
+        kind: "employment",
+        status: "draft",
+        cooldownDays: null,
+        formSchema: { questions: [] },
+        pipelineConfig: { ownerIds: [], onboardingContactIds: [5], stages: [] },
+      },
+    });
+    const router = createMemoryRouter(
+      [
+        { path: "/postings/:id/edit", element: <PostingEditor /> },
+        { path: "*", element: <div /> },
+      ],
+      { initialEntries: ["/postings/5/edit"] },
+    );
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByText("Alan")).toBeInTheDocument();
+  };
+
+  it("loads and saves an employment posting's onboarding contacts", async () => {
+    await editDraftWithContact();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateJob).toHaveBeenCalled());
+    expect(
+      api.updateJob.mock.calls[0][1].pipelineConfig.onboardingContactIds,
+    ).toEqual([5]);
+  });
+
+  it("drops the onboarding contacts when the draft is saved as an activity", async () => {
+    const user = userEvent.setup();
+    await editDraftWithContact();
+    await user.click(screen.getByRole("combobox", { name: "Posting type" }));
+    await user.click(screen.getByRole("option", { name: /activity/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateJob).toHaveBeenCalled());
+    const body = api.updateJob.mock.calls[0][1];
+    expect(body.kind).toBe("activity");
+    expect(body.pipelineConfig).toEqual({ ownerIds: [], stages: [] });
   });
 
   it("disables Save and shows Saving… while the create request is in flight", async () => {

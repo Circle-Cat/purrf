@@ -757,6 +757,43 @@ class NotificationRenderersTest(BaseRepositoryTestLib):
             body,
         )
 
+    async def test_new_member_expected_says_who_to_expect_and_what_to_do(self):
+        actor, candidate = _make_user("Grace", "Hopper"), _make_user("Ada", "Lovelace")
+        await self.insert_entities([actor, candidate])
+        await self.insert_entities([
+            UserEmailsEntity(
+                user_id=candidate.user_id,
+                email="ada@example.com",
+                otp_confirmed=True,
+                is_primary=True,
+            )
+        ])
+        job = await self._make_job()
+        application = await self._make_application(job.job_id, candidate)
+        event = await self._make_event(
+            "recruiting.new_member_expected",
+            "application",
+            application.application_id,
+            actor,
+        )
+
+        subject, body = await render_registry.render(self.session, event)
+
+        self.assertEqual(
+            subject,
+            "Action needed: new member expected, Ada Lovelace (Backend Engineer)",
+        )
+        self.assertTrue(
+            body.startswith(
+                "<p>Ada Lovelace has reached the offer stage for Backend Engineer.</p>"
+                "<p>Candidate: Ada Lovelace (ada@example.com)</p>"
+                "<p>Please watch for their onboarding form email over the next few "
+                "days, and set up their accounts once it arrives.</p>"
+            ),
+            body,
+        )
+        self.assertIn("Replies to this address aren't monitored", body)
+
     async def test_rendered_emails_carry_the_automated_footer(self):
         """Each renderer appends the footer itself -- nothing downstream of
         here adds one -- so a renderer that skipped it would send a body with

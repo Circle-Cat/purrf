@@ -2,7 +2,12 @@ import unittest
 from datetime import date
 from unittest.mock import AsyncMock, MagicMock
 
-from backend.common.recruiting_enums import ApplicationStage, JobKind, JobStatus
+from backend.common.recruiting_enums import (
+    ApplicationStage,
+    JobKind,
+    JobStatus,
+    PUBLICLY_VISIBLE_JOB_STATUSES,
+)
 from backend.entity.job_entity import JobEntity
 from backend.recruiting.audit_service import AuditService
 
@@ -144,6 +149,30 @@ class TestAuditService(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.earliest_application_date, date(2025, 11, 3))
         self.app_repo.get_earliest_application_date.assert_awaited_once_with(
             self.session, "Asia/Shanghai"
+        )
+
+    async def test_open_positions_count_counts_only_publicly_visible_statuses(self):
+        self.job_repo.list_all = AsyncMock(
+            return_value=[
+                self._job(1, "Published", JobStatus.PUBLISHED),
+                self._job(2, "Draft", JobStatus.DRAFT),
+                self._job(3, "Pending review", JobStatus.PENDING_REVIEW),
+                self._job(4, "Closed", JobStatus.CLOSED),
+                self._job(5, "Revision pending", JobStatus.PUBLISHED_PENDING_REVISION),
+                self._job(6, "Pending close", JobStatus.PENDING_CLOSE),
+                self._job(7, "Pending reopen", JobStatus.PENDING_REOPEN),
+            ]
+        )
+        self.app_repo.count_by_job_and_stage = AsyncMock(return_value=[])
+
+        result = await self.service.get_overview(
+            self.session, date(2026, 6, 1), date(2026, 6, 30), None
+        )
+
+        self.assertEqual(result.open_positions_count, 3)
+        self.assertEqual(
+            set(result.publicly_visible_job_statuses),
+            {s.value for s in PUBLICLY_VISIBLE_JOB_STATUSES},
         )
 
 

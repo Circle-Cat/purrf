@@ -391,3 +391,9 @@ async def _render_interview_updated(session, event):
 @register_render("recruiting.interview_cancelled")
 async def _render_interview_cancelled(session, event):
     return await _render_interview(session, event, copy._interview_cancelled)
+
+
+@register_render("recruiting.new_member_expected")
+async def _render_new_member_expected(session, event):
+    dto = await _base_dto(session, event)
+    return _with_footer(copy._new_member_expected(dto, None))
