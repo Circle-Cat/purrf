@@ -69,6 +69,7 @@ describe("PostingDetailPage", () => {
     api.listApprovers.mockResolvedValue({ data: [] });
     api.listJobOwners.mockResolvedValue({ data: [] });
     api.listInterviewPool.mockResolvedValue({ data: [] });
+    api.listOnboardingContacts.mockResolvedValue({ data: [] });
     api.listJobActivity.mockResolvedValue({ data: [] });
     api.listMyReviews.mockResolvedValue({ data: [] });
   });
@@ -89,6 +90,67 @@ describe("PostingDetailPage", () => {
     await screen.findByRole("heading", { name: "Backend Engineer" });
     await userEvent.click(screen.getByRole("link", { name: "Job Postings" }));
     expect(router.state.location.pathname).toBe("/recruiting/postings");
+  });
+
+  it("names the onboarding contacts now and as proposed", async () => {
+    const pipelineConfig = {
+      ownerIds: [],
+      stages: [],
+      onboardingContactIds: [6],
+    };
+    api.listOnboardingContacts.mockResolvedValue({
+      data: [
+        { userId: 5, name: "Alan", email: "alan@x.com" },
+        { userId: 6, name: "Grace", email: "grace@x.com" },
+      ],
+    });
+    api.getJob.mockResolvedValue({
+      data: {
+        id: 1,
+        title: "Backend Engineer",
+        description: "desc",
+        kind: "employment",
+        status: "published",
+        pipelineConfig,
+        pendingPayload: {
+          title: "Backend Engineer",
+          pipelineConfig: { ...pipelineConfig, onboardingContactIds: [5] },
+        },
+      },
+    });
+    renderAt(1);
+    await userEvent.click(
+      await screen.findByRole("tab", { name: "Configuration" }),
+    );
+    expect(
+      screen.getByText("Onboarding contacts: Grace (#6)"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Onboarding contacts: Alan (#5)"),
+    ).toBeInTheDocument();
+  });
+
+  it("names the onboarding contacts of a posting with nothing proposed", async () => {
+    api.listOnboardingContacts.mockResolvedValue({
+      data: [{ userId: 5, name: "Alan", email: "alan@x.com" }],
+    });
+    api.getJob.mockResolvedValue({
+      data: {
+        id: 1,
+        title: "Backend Engineer",
+        description: "desc",
+        kind: "employment",
+        status: "published",
+        pipelineConfig: { ownerIds: [], stages: [], onboardingContactIds: [5] },
+      },
+    });
+    renderAt(1);
+    await userEvent.click(
+      await screen.findByRole("tab", { name: "Configuration" }),
+    );
+    expect(
+      screen.getByText("Onboarding contacts: Alan (#5)"),
+    ).toBeInTheDocument();
   });
 
   it("offers no way back to a viewer Job Postings would turn away", async () => {
