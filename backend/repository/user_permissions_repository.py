@@ -172,11 +172,34 @@ class UserPermissionsRepository:
             list[UsersEntity]: Distinct active, unblocked holders, including
             super-admins.
         """
+        return await self.get_active_users_with_any_permission(
+            session, [permission_name]
+        )
+
+    async def get_active_users_with_any_permission(
+        self, session: AsyncSession, permission_names: Iterable[str]
+    ) -> list[UsersEntity]:
+        """
+        Active users who hold at least one of the given permissions, deduped.
+
+        The same rules as ``get_active_users_with_permission``: super-admins
+        are included, revoked grants and blocked users are not.
+
+        Args:
+            session (AsyncSession): The active async database session.
+            permission_names (Iterable[str]): The permissions to find holders of.
+
+        Returns:
+            list[UsersEntity]: Distinct active, unblocked holders, including
+            super-admins.
+        """
         grant_exists = (
             select(UserPermissionsEntity.user_id)
             .where(
                 UserPermissionsEntity.user_id == UsersEntity.user_id,
-                UserPermissionsEntity.permission_name == str(permission_name),
+                UserPermissionsEntity.permission_name.in_([
+                    str(name) for name in permission_names
+                ]),
                 UserPermissionsEntity.revoked_timestamp.is_(None),
             )
             .exists()

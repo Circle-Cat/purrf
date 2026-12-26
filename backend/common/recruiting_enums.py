@@ -111,6 +111,7 @@ class RecruitingEvent(StrEnum):
     REVIEW_REASSIGNED = "recruiting.review_reassigned"
     REVIEW_DECIDED = "recruiting.review_decided"
     MENTIONED = "recruiting.mentioned"
+    NEW_MEMBER_EXPECTED = "recruiting.new_member_expected"
 
     EMAIL_SENT = "recruiting.email_sent"
     EMAIL_RECEIVED = "recruiting.email_received"

@@ -3,6 +3,7 @@ import unittest
 from backend.common.permissions import (
     INTERNAL_EMPLOYEE_PERMISSIONS,
     Permission,
+    RECRUITING_PERMISSIONS,
     SERVICE_ACCOUNT_PERMISSIONS,
     SUPER_ADMIN_PERMISSIONS,
 )
@@ -27,6 +28,12 @@ class TestPermissions(unittest.TestCase):
         self.assertEqual(Permission.INQUIRIES_MANAGE.value, "inquiries.manage")
         self.assertNotIn(Permission.INQUIRIES_MANAGE, SERVICE_ACCOUNT_PERMISSIONS)
         self.assertNotIn(Permission.INQUIRIES_MANAGE, INTERNAL_EMPLOYEE_PERMISSIONS)
+
+    def test_recruiting_permissions_are_the_recruiting_ones_only(self):
+        self.assertIn(Permission.RECRUITING_JOB_READ, RECRUITING_PERMISSIONS)
+        self.assertIn(Permission.RECRUITING_INTERVIEW_EVALUATE, RECRUITING_PERMISSIONS)
+        self.assertNotIn(Permission.MENTORSHIP_APPROVE, RECRUITING_PERMISSIONS)
+        self.assertNotIn(Permission.INQUIRIES_MANAGE, RECRUITING_PERMISSIONS)
 
     def test_str_enum_value_equals_string(self):
         # StrEnum members compare/serialize as their dotted string.
