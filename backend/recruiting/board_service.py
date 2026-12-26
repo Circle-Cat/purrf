@@ -44,7 +44,10 @@ from backend.recruiting import stage_machine
 from backend.recruiting.application_email_policy import RecruitingApplicationEmailPolicy
 from backend.recruiting.candidate_names import candidate_name_of, candidate_names
 from backend.recruiting.interview_scheduling_service import SCHEDULABLE_STAGES
-from backend.recruiting.pipeline_owners import normalized_owner_ids
+from backend.recruiting.pipeline_owners import (
+    normalized_owner_ids,
+    onboarding_contact_ids,
+)
 
 _MENTION_TOKEN_RE = re.compile(r"@\[(\d+)\]")
 
@@ -1747,6 +1750,25 @@ class BoardService:
                 session=session,
                 application=application,
                 job=job,
+            )
+        # Recorded only when somebody other than the mover will get it: the
+        # timeline reports the reminder as sent, and a contact may have left
+        # since the posting was approved.
+        if (
+            dto.to_stage == ApplicationStage.OFFER
+            and await self.users_repository.filter_reachable_ids(
+                session,
+                set(onboarding_contact_ids(job.pipeline_config))
+                - {current_user.user_id},
+            )
+        ):
+            await record_event(
+                session,
+                subject_type="application",
+                subject_id=application_id,
+                actor_id=current_user.user_id,
+                event_type=RecruitingEvent.NEW_MEMBER_EXPECTED,
+                details={},
             )
         if new_interview_assignee is not None:
             # A stage move that lands on an interview stage also hands someone

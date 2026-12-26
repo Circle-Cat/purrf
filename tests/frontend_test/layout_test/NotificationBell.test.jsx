@@ -525,6 +525,12 @@ describe("NotificationBell", () => {
       "employment",
       "Ada Lovelace applied to Backend Engineer and was hired automatically",
     ],
+    [
+      "recruiting.new_member_expected",
+      {},
+      "employment",
+      "Ada Lovelace reached the offer stage for Backend Engineer. Watch for their onboarding form and set up their accounts.",
+    ],
     // The one entry written to the person it happened to, rather than to
     // staff watching a pipeline.
     [

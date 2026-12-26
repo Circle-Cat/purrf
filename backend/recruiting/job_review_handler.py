@@ -14,10 +14,13 @@ before it opens a review too.
 """
 
 from backend.approval.approval_handler import ApprovalHandler
-from backend.common.permissions import Permission
+from backend.common.permissions import RECRUITING_PERMISSIONS, Permission
 from backend.common.recruiting_enums import JobReviewKind, JobStatus, RecruitingEvent
 from backend.recruiting.job_blockers import effective_pipeline_config, submit_blockers
-from backend.recruiting.pipeline_owners import normalized_owner_ids
+from backend.recruiting.pipeline_owners import (
+    normalized_owner_ids,
+    onboarding_contact_ids,
+)
 
 JOB_REVIEW = "job_review"
 JOB_SUBJECT = "job"
@@ -46,7 +49,8 @@ async def revalidate_job_config(session, job, user_permissions_repository) -> No
     actually publish. Requires at least one pipeline stage (a human fallback
     so no submission can land outside every board lane) and at least one
     owner (someone the applications are visible to), then re-checks that
-    stored assignees/owners still hold their permissions.
+    stored assignees/owners still hold their permissions and onboarding
+    contacts still hold some recruiting permission.
 
     Args:
         session (AsyncSession): Active database async session.
@@ -55,7 +59,8 @@ async def revalidate_job_config(session, job, user_permissions_repository) -> No
 
     Raises:
         ValueError: If the effective config has no stage or no owner, or a
-            stored assignee/owner no longer holds its permission.
+            stored assignee, owner or onboarding contact no longer holds its
+            permission.
     """
     blockers = submit_blockers(job)
     if blockers:
@@ -82,6 +87,18 @@ async def revalidate_job_config(session, job, user_permissions_repository) -> No
         missing_owners = [o for o in owner_ids if o not in valid]
         if missing_owners:
             raise ValueError(f"owners {sorted(missing_owners)} no longer qualify")
+    contact_ids = onboarding_contact_ids(cfg)
+    if contact_ids:
+        eligible = (
+            await user_permissions_repository.get_active_users_with_any_permission(
+                session, RECRUITING_PERMISSIONS
+            )
+        )
+        missing_contacts = set(contact_ids) - {u.user_id for u in eligible}
+        if missing_contacts:
+            raise ValueError(
+                f"onboarding contacts {sorted(missing_contacts)} no longer qualify"
+            )
 
 
 def apply_pending_payload(job) -> None:
