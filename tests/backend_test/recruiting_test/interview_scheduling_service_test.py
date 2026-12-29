@@ -17,6 +17,7 @@ from backend.repository.application_assignment_repository import (
 from backend.repository.application_interview_repository import (
     ApplicationInterviewRepository,
 )
+from backend.repository.evaluation_repository import EvaluationRepository
 
 CANDIDATE_ID = 3
 ASSIGNEE_ID = 42
@@ -50,6 +51,8 @@ class _BaseTest(unittest.IsolatedAsyncioTestCase):
         self.interview_repo = create_autospec(
             ApplicationInterviewRepository, instance=True
         )
+        self.evaluation_repo = create_autospec(EvaluationRepository, instance=True)
+        self.evaluation_repo.get.return_value = None
         self.application_repo = MagicMock()
         self.application_repo.update = AsyncMock(
             side_effect=lambda session, entity: entity
@@ -99,6 +102,7 @@ class _BaseTest(unittest.IsolatedAsyncioTestCase):
             self.meeting_svc,
             self.mapper,
             "cal-interview",
+            self.evaluation_repo,
         )
 
         # Candidate/interviewer/recruiter are ALL fetched through
@@ -801,6 +805,29 @@ class CancelTest(_BaseTest):
         await self.service.cancel(self.session, self._ctx(), APPLICATION_ID)
         self.assertEqual(self.application.sub_status, "evaluated")
         self.application_repo.update.assert_not_awaited()
+
+    async def test_a_started_interview_waits_for_the_evaluation(self):
+        self.existing.start_at = NOW
+        self.application.sub_status = "scheduled"
+        for evaluation in (None, SimpleNamespace(is_confirmed=False)):
+            with self.subTest(evaluation=evaluation):
+                self.evaluation_repo.get.return_value = evaluation
+                with self.assertRaisesRegex(ValueError, "already started"):
+                    await self.service.cancel(self.session, self._ctx(), APPLICATION_ID)
+        # The current interviewer's own row: an earlier interviewer's
+        # submitted one must not open the cancel.
+        self.evaluation_repo.get.assert_awaited_with(
+            self.session, APPLICATION_ID, ApplicationStage.BEHAVIORAL, 1, ASSIGNEE_ID
+        )
+        self.meeting_svc.cancel.assert_not_awaited()
+        self.interview_repo.delete.assert_not_awaited()
+        self.assertEqual(self.application.sub_status, "scheduled")
+
+    async def test_a_started_interview_can_be_cancelled_once_evaluated(self):
+        self.existing.start_at = NOW
+        self.evaluation_repo.get.return_value = SimpleNamespace(is_confirmed=True)
+        await self.service.cancel(self.session, self._ctx(), APPLICATION_ID)
+        self.interview_repo.delete.assert_awaited_once_with(self.session, self.existing)
 
     async def test_no_booking_yet_is_rejected(self):
         self.interview_repo.get = AsyncMock(return_value=None)

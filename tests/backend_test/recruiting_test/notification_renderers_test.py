@@ -582,7 +582,7 @@ class NotificationRenderersTest(BaseRepositoryTestLib):
         _, body = await render_registry.render(self.session, event)
 
         self.assertIn(
-            "Grace Hopper assigned Linus Torvalds to evaluate Ada Lovelace", body
+            "Grace Hopper assigned Linus Torvalds to interview Ada Lovelace", body
         )
         self.assertNotIn("assigned you", body)
 

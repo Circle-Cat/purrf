@@ -12,6 +12,7 @@ from backend.dto.user_context_dto import UserContextDto
 from backend.notification_management.event_recorder import record_event
 from backend.recruiting import evaluation_rubric
 from backend.recruiting.candidate_names import candidate_name_of
+from backend.recruiting.interview_scheduling_service import SCHEDULABLE_STAGES
 from backend.recruiting.pipeline_owners import normalized_owner_ids
 from backend.common.permissions import Permission
 
@@ -33,6 +34,7 @@ class EvaluationService:
         job_repository,
         users_repository,
         application_submission_repository,
+        application_interview_repository,
     ):
         """
         Args:
@@ -47,6 +49,8 @@ class EvaluationService:
             application_submission_repository (ApplicationSubmissionRepository):
                 Submission data access, used to name an applicant whose
                 account has no name.
+            application_interview_repository (ApplicationInterviewRepository):
+                Booked-interview data access, read before a confirm.
         """
         self.application_repository = application_repository
         self.application_assignment_repository = application_assignment_repository
@@ -54,6 +58,7 @@ class EvaluationService:
         self.job_repository = job_repository
         self.users_repository = users_repository
         self.application_submission_repository = application_submission_repository
+        self.application_interview_repository = application_interview_repository
 
     async def submit(
         self,
@@ -69,6 +74,11 @@ class EvaluationService:
         "evaluation_confirmed" activity entry. Saving a draft (confirm=False)
         logs nothing -- the timeline only records the durable outcome.
 
+        Behavioral and tech evaluate a meeting with the candidate, so
+        confirming there waits for the round's booked interview to start. It
+        need not have ended: the interviewer may submit during the call. A
+        draft can be saved at any time.
+
         Args:
             session (AsyncSession): Active database async session.
             current_user (UserContextDto): The authenticated caller.
@@ -81,8 +91,9 @@ class EvaluationService:
         Raises:
             ValueError: If the application is missing, the caller is not the
                 current stage's assignee, the responses fail rubric
-                validation (incomplete on confirm, or malformed), or the
-                row is already confirmed.
+                validation (incomplete on confirm, or malformed), the row
+                is already confirmed, or a behavioral/tech round is confirmed
+                with no interview booked or before it starts.
         """
         application = await self.application_repository.get_by_id(
             session, application_id, for_update=True
@@ -96,6 +107,20 @@ class EvaluationService:
             raise ValueError(
                 "you are not the assignee for this application's current stage"
             )
+        if dto.confirm and application.stage in SCHEDULABLE_STAGES:
+            interview = await self.application_interview_repository.get(
+                session, application_id, application.stage, application.current_round
+            )
+            if interview is None:
+                raise ValueError(
+                    "The interview has not been booked yet. Save a draft and "
+                    "submit once the interview starts."
+                )
+            if interview.start_at > datetime.now(timezone.utc):
+                raise ValueError(
+                    "The interview has not started yet. Save a draft and submit "
+                    "once the interview starts."
+                )
         evaluation_rubric.validate_responses(
             application.stage, dto.responses, require_complete=dto.confirm
         )
