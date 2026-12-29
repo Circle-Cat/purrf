@@ -492,7 +492,8 @@ class GoogleService:
             dict: The patched event.
 
         Raises:
-            MeetingGoneError: The event is absent (404) or deleted (410).
+            MeetingGoneError: The event is absent (404), deleted (410), or
+                still answers but is cancelled.
             RuntimeError: Any other failure.
         """
         req = self.google_calendar_client.events().patch(
@@ -507,10 +508,6 @@ class GoogleService:
         )
         try:
             response = self.retry_utils.get_retry_on_transient(req.execute)
-            self.logger.info(
-                "[GoogleService] Patched Google Meeting event_id=%s", event_id
-            )
-            return response
         except HttpError as e:
             status = getattr(e.resp, "status", None)
             if status in (HTTPStatus.NOT_FOUND, HTTPStatus.GONE):
@@ -541,6 +538,14 @@ class GoogleService:
             raise RuntimeError(
                 "Unable to update Google Meeting via Calendar API"
             ) from e
+        # Calendar can keep a deleted event around as "cancelled".
+        if response.get("status") == "cancelled":
+            self.logger.error(
+                "[GoogleService] Patched event_id=%s, but it is cancelled", event_id
+            )
+            raise MeetingGoneError(f"Calendar event {event_id} is cancelled")
+        self.logger.info("[GoogleService] Patched Google Meeting event_id=%s", event_id)
+        return response
 
     async def get_meet_space_name(self, meeting_code: str) -> str:
         """

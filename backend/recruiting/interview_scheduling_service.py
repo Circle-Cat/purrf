@@ -35,8 +35,8 @@ _STAGE_TITLES = {
 _COMPANY_NAME = "Circle Cat"
 
 _MEETING_GONE_MESSAGE = (
-    "This meeting no longer exists on the calendar. Cancel it here and "
-    "schedule a new one."
+    "This meeting no longer exists on the calendar. Choose a start time in "
+    "the future to create it again."
 )
 
 _PAST_START_MESSAGE = "Choose a start time in the future."
@@ -191,51 +191,15 @@ class InterviewSchedulingService:
         await self.application_access.validate_interview_assignee(
             session, dto.assignee_id
         )
-        # Hard reject, unlike MeetingSchedulingService.resolve_attendee_emails'
-        # own "skip a missing address with a warning" default (see its
-        # docstring: "callers for whom a missing address is fatal must check
-        # that themselves"). The candidate IS that fatal case: a meeting the
-        # candidate never gets invited to is pointless, whereas a missing
-        # interviewer/recruiter address is merely degraded (they can still
-        # be reached some other way) -- so only the candidate is checked here.
-        contact_by_user_id = (
-            await self.user_emails_repository.get_contact_emails_by_user_ids(
-                session, [application.user_id]
-            )
-        )
-        if not contact_by_user_id.get(application.user_id):
-            raise ValueError("This candidate has no email address on file.")
-
-        candidate = await self.users_repository.get_user_by_user_id(
-            session, application.user_id
-        )
-        summary = _meeting_title(
-            candidate.first_name if candidate is not None else "",
-            application.stage,
-        )
         start_utc, end_utc = wall_clock_to_utc(
             dto.date, dto.start_time, dto.duration_minutes, dto.timezone
         )
         if start_utc <= datetime.now(timezone.utc):
             raise ValueError(_PAST_START_MESSAGE)
         attendee_ids = [application.user_id, dto.assignee_id, current_user.user_id]
-        try:
-            meeting = await self.meeting_scheduling_service.schedule(
-                session,
-                summary,
-                start_utc,
-                end_utc,
-                attendee_ids,
-                calendar_id=self.interview_calendar_id,
-            )
-        except Exception as e:
-            self.logger.error(
-                "[InterviewSchedulingService] Calendar booking failed for "
-                "application_id=%s: %s",
-                application_id,
-                e,
-            )
-            raise
+        meeting = await self._create_event(
+            session, application, start_utc, end_utc, attendee_ids
+        )
 
         interview = await self.application_interview_repository.create(
             session,
@@ -289,6 +253,69 @@ class InterviewSchedulingService:
             scheduled_by_name=_staff_name(scheduler),
         )
 
+    async def _create_event(
+        self,
+        session: AsyncSession,
+        application,
+        start_utc: datetime,
+        end_utc: datetime,
+        attendee_ids: list[int],
+    ) -> dict:
+        """Create the Calendar event for the application's current stage.
+
+        Args:
+            session (AsyncSession): Active database async session.
+            application (ApplicationEntity): The application being interviewed.
+            start_utc (datetime): Start, tz-aware UTC.
+            end_utc (datetime): End, tz-aware UTC.
+            attendee_ids (list[int]): Users to invite.
+
+        Returns:
+            dict: ``MeetingSchedulingService.schedule``'s result.
+
+        Raises:
+            ValueError: If the candidate has no contact email on file.
+        """
+        # Hard reject, unlike MeetingSchedulingService.resolve_attendee_emails'
+        # own "skip a missing address with a warning" default (see its
+        # docstring: "callers for whom a missing address is fatal must check
+        # that themselves"). The candidate IS that fatal case: a meeting the
+        # candidate never gets invited to is pointless, whereas a missing
+        # interviewer/recruiter address is merely degraded (they can still
+        # be reached some other way) -- so only the candidate is checked here.
+        contact_by_user_id = (
+            await self.user_emails_repository.get_contact_emails_by_user_ids(
+                session, [application.user_id]
+            )
+        )
+        if not contact_by_user_id.get(application.user_id):
+            raise ValueError("This candidate has no email address on file.")
+
+        candidate = await self.users_repository.get_user_by_user_id(
+            session, application.user_id
+        )
+        summary = _meeting_title(
+            candidate.first_name if candidate is not None else "",
+            application.stage,
+        )
+        try:
+            return await self.meeting_scheduling_service.schedule(
+                session,
+                summary,
+                start_utc,
+                end_utc,
+                attendee_ids,
+                calendar_id=self.interview_calendar_id,
+            )
+        except Exception as e:
+            self.logger.error(
+                "[InterviewSchedulingService] Calendar booking failed for "
+                "application_id=%s: %s",
+                application.application_id,
+                e,
+            )
+            raise
+
     async def update(
         self,
         session: AsyncSession,
@@ -304,6 +331,10 @@ class InterviewSchedulingService:
         A meeting that has already started can still be edited: it can move
         to a future time, or keep its start and change its length. What is
         refused is moving a meeting to a different start in the past.
+
+        When the Calendar event is gone, a new one is created at the new time.
+        Cancelling and booking again is no way out for a meeting that has
+        started, because ``cancel`` waits for its evaluation.
 
         ``scheduled_by`` is never touched here (see
         ``ApplicationInterviewRepository.update_schedule``): the recruiter on
@@ -326,7 +357,8 @@ class InterviewSchedulingService:
                 names someone other than the assignee, the assignee no
                 longer holds ``RECRUITING_INTERVIEW_EVALUATE``, the new
                 start time has passed, or the Calendar event no longer
-                exists (recoverable: cancel here, then re-schedule).
+                exists and either the kept start time has passed or the
+                candidate has no contact email.
         """
         application, _job = await self.application_access.load_owned_application(
             session, current_user, application_id, for_update=True
@@ -361,6 +393,7 @@ class InterviewSchedulingService:
         if start_utc != from_start_at and start_utc <= datetime.now(timezone.utc):
             raise ValueError(_PAST_START_MESSAGE)
         attendee_ids = [application.user_id, dto.assignee_id, interview.scheduled_by]
+        created_event_id = None
         try:
             meeting = await self.meeting_scheduling_service.update(
                 session,
@@ -371,42 +404,67 @@ class InterviewSchedulingService:
                 calendar_id=self.interview_calendar_id,
             )
         except MeetingGoneError as e:
-            self.logger.error(
+            self.logger.warning(
                 "[InterviewSchedulingService] Calendar event %s gone for "
                 "application_id=%s: %s",
                 interview.google_event_id,
                 application_id,
                 e,
             )
-            raise ValueError(_MEETING_GONE_MESSAGE) from e
+            if start_utc <= datetime.now(timezone.utc):
+                raise ValueError(_MEETING_GONE_MESSAGE) from e
+            meeting = await self._create_event(
+                session, application, start_utc, end_utc, attendee_ids
+            )
+            created_event_id = meeting["google_event_id"]
+            self.logger.info(
+                "[InterviewSchedulingService] Calendar event %s replaces %s for "
+                "application_id=%s",
+                created_event_id,
+                interview.google_event_id,
+                application_id,
+            )
 
-        interview = await self.application_interview_repository.update_schedule(
-            session,
-            interview,
-            start_at=start_utc,
-            end_at=end_utc,
-            meet_link=meeting.get("meet_link") or None,
-        )
-        await record_event(
-            session,
-            subject_type="application",
-            subject_id=application_id,
-            actor_id=current_user.user_id,
-            event_type=RecruitingEvent.INTERVIEW_UPDATED,
-            details={
-                "stage": application.stage.value,
-                "round": application.current_round,
-                "assigneeId": dto.assignee_id,
-                "startAt": start_utc.isoformat(),
-                "endAt": end_utc.isoformat(),
-                "timezone": dto.timezone,
-                "googleEventId": meeting["google_event_id"],
-                "fromStartAt": from_start_at.isoformat(),
-                "fromEndAt": from_end_at.isoformat(),
-                "fromAssigneeId": from_assignee_id,
-            },
-        )
-        await session.commit()
+        try:
+            interview = await self.application_interview_repository.update_schedule(
+                session,
+                interview,
+                start_at=start_utc,
+                end_at=end_utc,
+                meet_link=meeting.get("meet_link") or None,
+                google_event_id=meeting["google_event_id"],
+            )
+            await record_event(
+                session,
+                subject_type="application",
+                subject_id=application_id,
+                actor_id=current_user.user_id,
+                event_type=RecruitingEvent.INTERVIEW_UPDATED,
+                details={
+                    "stage": application.stage.value,
+                    "round": application.current_round,
+                    "assigneeId": dto.assignee_id,
+                    "startAt": start_utc.isoformat(),
+                    "endAt": end_utc.isoformat(),
+                    "timezone": dto.timezone,
+                    "googleEventId": meeting["google_event_id"],
+                    "fromStartAt": from_start_at.isoformat(),
+                    "fromEndAt": from_end_at.isoformat(),
+                    "fromAssigneeId": from_assignee_id,
+                },
+            )
+            await session.commit()
+        except Exception:
+            if created_event_id is not None:
+                # Its invitations are out, but no row will point to it.
+                self.logger.error(
+                    "[InterviewSchedulingService] Could not save Calendar event "
+                    "%s for application_id=%s; deleting it",
+                    created_event_id,
+                    application_id,
+                )
+                await self.delete_calendar_events([created_event_id])
+            raise
 
         assignee = await self.users_repository.get_user_by_user_id(
             session, dto.assignee_id

@@ -90,19 +90,21 @@ class ApplicationInterviewRepository:
         start_at,
         end_at,
         meet_link: str | None,
+        google_event_id: str,
     ) -> ApplicationInterviewEntity:
         """Apply a reschedule to an existing row.
 
-        ``scheduled_by`` and ``google_event_id`` are deliberately not
-        parameters: the event is patched in place, and the recruiter on the
-        invite stays whoever first booked it.
+        ``scheduled_by`` is deliberately not a parameter: the recruiter on
+        the invite stays whoever first booked it.
 
         Args:
             session (AsyncSession): The active DB session.
             entity (ApplicationInterviewEntity): The row to update.
             start_at (datetime): New start, tz-aware UTC.
             end_at (datetime): New end, tz-aware UTC.
-            meet_link (str | None): The Meet URL from the patched event.
+            meet_link (str | None): The Meet URL from the event.
+            google_event_id (str): The Calendar event id. The same one unless
+                the event was gone and had to be created again.
 
         Returns:
             ApplicationInterviewEntity: The updated row.
@@ -110,6 +112,7 @@ class ApplicationInterviewRepository:
         entity.start_at = start_at
         entity.end_at = end_at
         entity.meet_link = meet_link
+        entity.google_event_id = google_event_id
         session.add(entity)
         await session.flush()
         return entity
