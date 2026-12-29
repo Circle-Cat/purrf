@@ -394,6 +394,15 @@ class TestEvaluationService(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(application.sub_status, "scheduling")
         self.session.commit.assert_not_awaited()
 
+    async def test_submit_confirm_on_behavioral_also_needs_a_booked_interview(self):
+        application = self._arrange_tech_submit()
+        application.stage = ApplicationStage.BEHAVIORAL
+
+        with self.assertRaisesRegex(ValueError, "not been booked"):
+            await self._submit_tech()
+
+        self.evaluation_repo.upsert_draft.assert_not_awaited()
+
     async def test_submit_confirm_before_the_interview_starts_raises(self):
         self._arrange_tech_submit(starts_in=timedelta(minutes=5))
 
