@@ -142,13 +142,14 @@ class TestApplicationInterviewRepository(BaseRepositoryTestLib):
             start_at=new_start,
             end_at=new_end,
             meet_link="https://meet.google.com/xyz-wxyz-xyz",
+            google_event_id="event-2",
         )
 
         self.assertEqual(updated.start_at, new_start)
         self.assertEqual(updated.end_at, new_end)
         self.assertEqual(updated.meet_link, "https://meet.google.com/xyz-wxyz-xyz")
         self.assertEqual(updated.scheduled_by, recruiter.user_id)
-        self.assertEqual(updated.google_event_id, "event-1")
+        self.assertEqual(updated.google_event_id, "event-2")
 
     async def test_delete_removes_the_row(self):
         app, _applicant, recruiter = await self._seed_application()
