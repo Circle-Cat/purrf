@@ -1,3 +1,4 @@
+import DisabledReason from "@/components/common/DisabledReason";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,7 +33,8 @@ import { formatDateTimeRangeWithZone } from "@/utils/dateTime";
  * A meeting is booked with the round's assignee, so with nobody assigned
  * (`needsAssignee`) "Schedule meeting" is disabled and the card says why.
  *
- * `cancelBlockedReason` closes "Cancel" only and is shown as the reason.
+ * `cancelBlockedReason` closes "Cancel" only and explains why on hover or
+ * focus.
  *
  * @param {{interview: object|null, round: number, timezone: string,
  *          isTerminal?: boolean, isOwner?: boolean, busy?: boolean,
@@ -141,21 +143,18 @@ const InterviewMeetingCard = ({
               Edit
             </Button>
           )}
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={disabled || Boolean(cancelBlockedReason)}
-            title={disabledHint ?? cancelBlockedReason}
-            onClick={() => onCancel?.()}
-          >
-            Cancel
-          </Button>
-          {cancelBlockedReason && (
-            <p className="w-full text-xs text-slate-500">
-              {cancelBlockedReason}
-            </p>
-          )}
+          <DisabledReason reason={disabledHint ? null : cancelBlockedReason}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={disabled || Boolean(cancelBlockedReason)}
+              title={disabledHint}
+              onClick={() => onCancel?.()}
+            >
+              Cancel
+            </Button>
+          </DisabledReason>
         </div>
       )}
     </Card>
