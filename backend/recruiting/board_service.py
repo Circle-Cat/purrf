@@ -1807,7 +1807,7 @@ class BoardService:
         anything -- except on behavioral and tech while that round has an
         interview booked that has not ended yet. The calendar invite names the
         interviewer, so changing it means cancelling the interview first and
-        booking again. Once the interview is over the invite no longer
+        booking again, or waiting for the end once it has started. Once the interview is over the invite no longer
         matters, and a new assignee can redo the evaluation. Targets the
         application's current round (``current_round``) within its current
         stage — other rounds' assignments are untouched.
@@ -1859,7 +1859,13 @@ class BoardService:
             interview = await self.application_interview_repository.get(
                 session, application_id, application.stage, application.current_round
             )
-            if interview is not None and interview.end_at > datetime.now(timezone.utc):
+            now = datetime.now(timezone.utc)
+            if interview is not None and interview.end_at > now:
+                if interview.start_at <= now:
+                    raise ValueError(
+                        "The interview is in progress. Change the interviewer "
+                        "after its scheduled end time."
+                    )
                 raise ValueError(
                     "Cancel the booked interview before changing the interviewer."
                 )
