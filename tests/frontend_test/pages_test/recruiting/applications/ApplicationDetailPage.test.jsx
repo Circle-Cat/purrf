@@ -901,6 +901,68 @@ describe("ApplicationDetailPage — role-adaptive right column", () => {
     );
   });
 
+  const renderMeetingRubric = async (stage, interview) => {
+    authState.userId = ASSIGNEE_ID;
+    api.getApplicationDetail.mockResolvedValue({
+      data: makeDetail({ isOwner: false, stage, interview }),
+    });
+    renderEvaluatorPage();
+    await waitLoaded();
+  };
+  const interviewAt = (startAt, endAt) => ({
+    ...INTERVIEW_FIXTURE,
+    startAt,
+    endAt,
+  });
+
+  it.each(["behavioral", "tech"])(
+    "closes submitting but not drafts on %s while no interview is booked",
+    async (stage) => {
+      await renderMeetingRubric(stage, null);
+
+      expect(
+        screen.getByRole("button", { name: "Confirm & Submit" }),
+      ).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Save draft" })).toBeEnabled();
+      expect(
+        screen.getByText(/The interview isn't booked yet/),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it("closes submitting until the booked interview starts", async () => {
+    await renderMeetingRubric(
+      "tech",
+      interviewAt("2099-08-05T21:00:00Z", "2099-08-05T21:45:00Z"),
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Confirm & Submit" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText(/You can submit once the interview starts/),
+    ).toBeInTheDocument();
+  });
+
+  it("opens submitting while the interview is still running", async () => {
+    await renderMeetingRubric(
+      "tech",
+      interviewAt("2000-08-05T21:00:00Z", "2099-08-05T21:45:00Z"),
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Confirm & Submit" }),
+    ).toBeEnabled();
+  });
+
+  it("asks for no interview on recruiter screening", async () => {
+    await renderMeetingRubric("recruiter_screening", null);
+
+    expect(
+      screen.getByRole("button", { name: "Confirm & Submit" }),
+    ).toBeEnabled();
+  });
+
   it("disables Save draft and Confirm & Submit while a submission is in flight, to prevent a double-submit", async () => {
     const user = userEvent.setup();
     authState.userId = ASSIGNEE_ID;
@@ -3988,7 +4050,16 @@ describe("ApplicationDetailPage — advance-without-evaluation soft reminder", (
           },
         },
       });
-      renderOwnerAssignee({ stage: "tech", currentRound: 1 });
+      renderOwnerAssignee({
+        stage: "tech",
+        currentRound: 1,
+        interview: {
+          ...INTERVIEW_FIXTURE,
+          stage: "tech",
+          startAt: "2000-08-05T21:00:00Z",
+          endAt: "2000-08-05T21:45:00Z",
+        },
+      });
       await waitLoaded();
 
       await user.click(
@@ -3998,6 +4069,21 @@ describe("ApplicationDetailPage — advance-without-evaluation soft reminder", (
       expect(
         screen.getByRole("button", { name: "Write evaluation" }),
       ).toBeInTheDocument();
+    });
+
+    it("offers no Write evaluation while the evaluation can't be submitted yet", async () => {
+      const user = userEvent.setup();
+      renderOwnerAssignee({ stage: "tech", interview: null });
+      await waitLoaded();
+
+      await user.click(screen.getByRole("button", { name: /^Advance to/ }));
+
+      expect(
+        screen.getByText("This session has no confirmed evaluation yet."),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Write evaluation" }),
+      ).not.toBeInTheDocument();
     });
   });
 
@@ -5557,9 +5643,75 @@ describe("ApplicationDetailPage — interview meeting card & scheduling", () => 
     expect(reassign).toBeDisabled();
     expect(reassign).toHaveAttribute(
       "title",
-      "Cancel the booked interview before changing the interviewer.",
+      "The interview is in progress. Change the interviewer after its scheduled end time.",
     );
   });
+
+  it("says to cancel first when the booked meeting has not started", async () => {
+    authState.userId = OWNER_ID;
+    api.getApplicationDetail.mockResolvedValue({
+      data: makeDetail({
+        isOwner: true,
+        stage: "behavioral",
+        interview: {
+          ...INTERVIEW_FIXTURE,
+          startAt: "2099-08-05T21:00:00Z",
+          endAt: "2099-08-05T21:45:00Z",
+        },
+      }),
+    });
+    renderPage();
+    await waitLoaded();
+
+    expect(screen.getByRole("button", { name: "Reassign" })).toHaveAttribute(
+      "title",
+      "Cancel the booked interview before changing the interviewer.",
+    );
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  });
+
+  it.each([
+    ["nobody has submitted", [], false],
+    [
+      "only an earlier interviewer has submitted",
+      [confirmedEval("behavioral", 1, 4242)],
+      false,
+    ],
+    [
+      "the current interviewer has submitted",
+      [confirmedEval("behavioral")],
+      true,
+    ],
+  ])(
+    "on a started meeting where %s, Cancel being open is as expected",
+    async (_case, evaluations, open) => {
+      authState.userId = OWNER_ID;
+      api.getEvaluationsForApplication.mockResolvedValue({ data: evaluations });
+      api.getApplicationDetail.mockResolvedValue({
+        data: makeDetail({
+          isOwner: true,
+          stage: "behavioral",
+          interview: {
+            ...INTERVIEW_FIXTURE,
+            startAt: "2000-08-05T21:00:00Z",
+            endAt: "2000-08-05T21:45:00Z",
+          },
+        }),
+      });
+      renderPage();
+      await waitLoaded();
+
+      const cancel = screen.getByRole("button", { name: "Cancel" });
+      if (open) {
+        await waitFor(() => expect(cancel).toBeEnabled());
+      } else {
+        expect(cancel).toBeDisabled();
+        expect(
+          screen.getByText(/can be cancelled only after the evaluation/),
+        ).toBeInTheDocument();
+      }
+    },
+  );
 
   it("enables Reassign again once the booked meeting has ended", async () => {
     authState.userId = OWNER_ID;
@@ -5783,7 +5935,11 @@ describe("ApplicationDetailPage — interview meeting card & scheduling", () => 
         isOwner: true,
         assigneeId: ASSIGNEE_ID,
         stage: "behavioral",
-        interview: INTERVIEW_FIXTURE,
+        interview: {
+          ...INTERVIEW_FIXTURE,
+          startAt: "2099-08-05T21:00:00Z",
+          endAt: "2099-08-05T21:45:00Z",
+        },
       }),
     });
     renderPage();

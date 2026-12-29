@@ -32,9 +32,12 @@ import { formatDateTimeRangeWithZone } from "@/utils/dateTime";
  * A meeting is booked with the round's assignee, so with nobody assigned
  * (`needsAssignee`) "Schedule meeting" is disabled and the card says why.
  *
+ * `cancelBlockedReason` closes "Cancel" only and is shown as the reason.
+ *
  * @param {{interview: object|null, round: number, timezone: string,
  *          isTerminal?: boolean, isOwner?: boolean, busy?: boolean,
  *          disabledHint?: string, needsAssignee?: boolean,
+ *          cancelBlockedReason?: string,
  *          onSchedule?: function, onEdit?: function,
  *          onCancel?: function}} props
  */
@@ -47,6 +50,7 @@ const InterviewMeetingCard = ({
   busy = false,
   disabledHint,
   needsAssignee = false,
+  cancelBlockedReason,
   onSchedule,
   onEdit,
   onCancel,
@@ -141,12 +145,17 @@ const InterviewMeetingCard = ({
             type="button"
             size="sm"
             variant="outline"
-            disabled={disabled}
-            title={disabledHint}
+            disabled={disabled || Boolean(cancelBlockedReason)}
+            title={disabledHint ?? cancelBlockedReason}
             onClick={() => onCancel?.()}
           >
             Cancel
           </Button>
+          {cancelBlockedReason && (
+            <p className="w-full text-xs text-slate-500">
+              {cancelBlockedReason}
+            </p>
+          )}
         </div>
       )}
     </Card>

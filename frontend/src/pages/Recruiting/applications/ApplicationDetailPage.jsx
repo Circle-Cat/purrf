@@ -10,6 +10,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ArrowRight, Check, X } from "lucide-react";
 import { ROUTE_PATHS } from "@/constants/RoutePaths";
+import { useHasStarted } from "@/hooks/useHasStarted";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -132,6 +133,22 @@ const MEETING_STAGES = new Set(["behavioral", "tech"]);
 /** Why Reassign is off while the round's booked meeting is still ahead. */
 const REASSIGN_BLOCKED_BY_MEETING_HINT =
   "Cancel the booked interview before changing the interviewer.";
+
+/** Same, once the meeting has started and can no longer be cancelled. */
+const REASSIGN_BLOCKED_IN_PROGRESS_HINT =
+  "The interview is in progress. Change the interviewer after its scheduled end time.";
+
+/** Why a started meeting can't be cancelled before its evaluation is in. */
+const CANCEL_BLOCKED_NOT_EVALUATED =
+  "This interview has started, so it can be cancelled only after the evaluation is submitted. If it didn't take place, edit it to a new time.";
+
+/** Why submitting is closed while the round has no interview booked. */
+const SUBMIT_BLOCKED_NOT_BOOKED =
+  "The interview isn't booked yet. You can save a draft for now.";
+
+/** Why submitting is closed until the booked interview starts. */
+const SUBMIT_BLOCKED_NOT_STARTED =
+  "You can submit once the interview starts. You can save a draft for now.";
 
 /** Stages an application never advances out of once reached. */
 const TERMINAL_STAGES = new Set(["rejected", "hired"]);
@@ -1337,8 +1354,32 @@ const ApplicationDetailPage = () => {
     detail != null &&
     INTERVIEW_STAGES.has(detail.application.stage) &&
     !hasCurrentRoundEvaluation;
+  const interviewStarted = useHasStarted(detail?.interview?.startAt);
+  let submitBlockedReason;
+  if (MEETING_STAGES.has(detail?.application.stage) && !interviewStarted) {
+    submitBlockedReason = detail.interview
+      ? SUBMIT_BLOCKED_NOT_STARTED
+      : SUBMIT_BLOCKED_NOT_BOOKED;
+  }
+
+  // The current interviewer's own evaluation: one an earlier interviewer
+  // submitted doesn't free the meeting, which this one still needs to submit.
+  const cancelBlockedReason =
+    loaded &&
+    MEETING_STAGES.has(detail?.application.stage) &&
+    interviewStarted &&
+    !evaluations.some(
+      (evaluation) =>
+        evaluation.stage === detail.application.stage &&
+        evaluation.round === (detail.application.currentRound ?? 1) &&
+        evaluation.evaluatorId === detail.assigneeId &&
+        evaluation.isConfirmed,
+    )
+      ? CANCEL_BLOCKED_NOT_EVALUATED
+      : undefined;
   const showWriteEvaluation =
     needsEvalReminder &&
+    !submitBlockedReason &&
     currentUserId != null &&
     detail.assigneeId === currentUserId;
 
@@ -1928,7 +1969,9 @@ const ApplicationDetailPage = () => {
                       title={
                         operateHint ??
                         (reassignBlockedByMeeting
-                          ? REASSIGN_BLOCKED_BY_MEETING_HINT
+                          ? interviewStarted
+                            ? REASSIGN_BLOCKED_IN_PROGRESS_HINT
+                            : REASSIGN_BLOCKED_BY_MEETING_HINT
                           : undefined)
                       }
                       onClick={() => setReassignOpen(true)}
@@ -1956,6 +1999,7 @@ const ApplicationDetailPage = () => {
                   busy={interviewBusy}
                   disabledHint={operateHint}
                   needsAssignee={detail.assigneeId == null}
+                  cancelBlockedReason={cancelBlockedReason}
                   onSchedule={openScheduleInterview}
                   onEdit={openEditInterview}
                   onCancel={() => setCancelInterviewConfirmOpen(true)}
@@ -2176,6 +2220,7 @@ const ApplicationDetailPage = () => {
                       initialResponses={myEntry?.responses ?? {}}
                       readOnly={Boolean(myEntry?.isConfirmed)}
                       saving={savingEvaluation}
+                      submitBlockedReason={submitBlockedReason}
                       onSaveDraft={handleSaveDraft}
                       onConfirm={handleConfirmEvaluation}
                     />
