@@ -1,11 +1,14 @@
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, create_autospec, patch
 
+from backend.recruiting.evaluation_rubric import RUBRICS
 from backend.recruiting.evaluation_service import EvaluationService
 from backend.dto.evaluation_dto import EvaluationSubmitDto
 from backend.dto.user_context_dto import UserContextDto
 from backend.entity.application_assignment_entity import ApplicationAssignmentEntity
 from backend.entity.application_entity import ApplicationEntity
+from backend.entity.application_interview_entity import ApplicationInterviewEntity
 from backend.entity.evaluation_entity import EvaluationEntity
 from backend.entity.job_entity import JobEntity
 from backend.entity.users_entity import UsersEntity
@@ -16,6 +19,9 @@ from backend.repository.application_submission_repository import (
 )
 from backend.repository.application_assignment_repository import (
     ApplicationAssignmentRepository,
+)
+from backend.repository.application_interview_repository import (
+    ApplicationInterviewRepository,
 )
 from backend.repository.evaluation_repository import EvaluationRepository
 
@@ -38,6 +44,19 @@ INCOMPLETE_RECRUITER_SCREENING_RESPONSES = {
 }
 
 
+COMPLETE_TECH_RESPONSES = {
+    field.id: (
+        {"notes": "n"}
+        if field.value_type == "notes"
+        else {"value": 4, "notes": "n"}
+        if field.has_notes
+        else {"value": 4}
+    )
+    for section in RUBRICS[ApplicationStage.TECH]
+    for field in section.fields
+}
+
+
 class TestEvaluationService(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.app_repo = MagicMock()
@@ -53,6 +72,10 @@ class TestEvaluationService(unittest.IsolatedAsyncioTestCase):
         self.submission_repo = create_autospec(
             ApplicationSubmissionRepository, instance=True
         )
+        self.interview_repo = create_autospec(
+            ApplicationInterviewRepository, instance=True
+        )
+        self.interview_repo.get.return_value = None
         self.session = AsyncMock()
         recorder = patch(
             "backend.recruiting.evaluation_service.record_event",
@@ -67,6 +90,7 @@ class TestEvaluationService(unittest.IsolatedAsyncioTestCase):
             self.job_repo,
             self.users_repo,
             self.submission_repo,
+            self.interview_repo,
         )
 
     def _job(self, job_id=1, title="Job 1", owner_ids=None):
@@ -321,6 +345,88 @@ class TestEvaluationService(unittest.IsolatedAsyncioTestCase):
         )
         with self.assertRaises(ValueError):
             await self.service.submit(self.session, self._ctx(user_id=2), 999, dto)
+
+    def _arrange_tech_submit(self, starts_in=None):
+        """A tech round-2 submit; starts_in is None when nothing is booked."""
+        application = self._application(
+            stage=ApplicationStage.TECH, current_round=2, sub_status="scheduling"
+        )
+        self.app_repo.get_by_id = AsyncMock(return_value=application)
+        self.app_repo.update = AsyncMock()
+        self.assignment_repo.get.return_value = self._assignment(
+            stage=ApplicationStage.TECH, round=2, assignee_id=2
+        )
+        self.evaluation_repo.upsert_draft.return_value = self._evaluation(
+            stage=ApplicationStage.TECH, round=2
+        )
+        self.evaluation_repo.confirm.return_value = self._evaluation(
+            stage=ApplicationStage.TECH, round=2, is_confirmed=True
+        )
+        if starts_in is not None:
+            start_at = datetime.now(timezone.utc) + starts_in
+            self.interview_repo.get.return_value = ApplicationInterviewEntity(
+                application_id=10,
+                stage=ApplicationStage.TECH,
+                round=2,
+                start_at=start_at,
+                end_at=start_at + timedelta(minutes=45),
+            )
+        return application
+
+    async def _submit_tech(self, confirm=True):
+        return await self.service.submit(
+            self.session,
+            self._ctx(user_id=2),
+            10,
+            EvaluationSubmitDto(responses=COMPLETE_TECH_RESPONSES, confirm=confirm),
+        )
+
+    async def test_submit_confirm_without_a_booked_interview_raises(self):
+        application = self._arrange_tech_submit()
+
+        with self.assertRaisesRegex(ValueError, "not been booked"):
+            await self._submit_tech()
+
+        self.interview_repo.get.assert_awaited_once_with(
+            self.session, 10, ApplicationStage.TECH, 2
+        )
+        self.evaluation_repo.upsert_draft.assert_not_awaited()
+        self.assertEqual(application.sub_status, "scheduling")
+        self.session.commit.assert_not_awaited()
+
+    async def test_submit_confirm_on_behavioral_also_needs_a_booked_interview(self):
+        application = self._arrange_tech_submit()
+        application.stage = ApplicationStage.BEHAVIORAL
+
+        with self.assertRaisesRegex(ValueError, "not been booked"):
+            await self._submit_tech()
+
+        self.evaluation_repo.upsert_draft.assert_not_awaited()
+
+    async def test_submit_confirm_before_the_interview_starts_raises(self):
+        self._arrange_tech_submit(starts_in=timedelta(minutes=5))
+
+        with self.assertRaisesRegex(ValueError, "not started"):
+            await self._submit_tech()
+
+        self.evaluation_repo.upsert_draft.assert_not_awaited()
+        self.session.commit.assert_not_awaited()
+
+    async def test_submit_confirm_while_the_interview_is_running_succeeds(self):
+        application = self._arrange_tech_submit(starts_in=timedelta(minutes=-5))
+
+        result = await self._submit_tech()
+
+        self.assertTrue(result.is_confirmed)
+        self.assertEqual(application.sub_status, "evaluated")
+
+    async def test_submit_draft_without_a_booked_interview_succeeds(self):
+        self._arrange_tech_submit()
+
+        result = await self._submit_tech(confirm=False)
+
+        self.assertFalse(result.is_confirmed)
+        self.session.commit.assert_awaited_once()
 
     # -- get_mine --
 
