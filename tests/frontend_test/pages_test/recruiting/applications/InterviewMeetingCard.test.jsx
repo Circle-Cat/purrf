@@ -152,6 +152,20 @@ describe("InterviewMeetingCard", () => {
     expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
   });
 
+  it("closes only Cancel, with the reason shown, when cancelling is blocked", () => {
+    render(
+      <InterviewMeetingCard
+        interview={INTERVIEW}
+        round={1}
+        timezone={VIEWER_TZ}
+        cancelBlockedReason="Not evaluated yet."
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeEnabled();
+    expect(screen.getByText("Not evaluated yet.")).toBeInTheDocument();
+  });
+
   it("calls back on each action", async () => {
     const onSchedule = vi.fn();
     const onEdit = vi.fn();

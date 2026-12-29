@@ -132,11 +132,13 @@ const RubricFieldInput = ({
  * for `stage` (via `rubricFor`), owns its own in-progress draft edits as
  * local state, and only calls out to the parent on explicit "Save draft" /
  * "Confirm & Submit" actions. Does not call any API itself — the parent
- * page owns the network calls.
+ * page owns the network calls. `submitBlockedReason` closes submitting only,
+ * and is shown as the reason; drafts can still be saved.
  *
  * @param {{stage: string, initialResponses?: Object<string, {value?:
  *          boolean|number, notes?: string}>, readOnly?: boolean,
- *          saving?: boolean, onSaveDraft: (responses: object) => void,
+ *          saving?: boolean, submitBlockedReason?: string,
+ *          onSaveDraft: (responses: object) => void,
  *          onConfirm: (responses: object) => void}} props
  */
 const EvaluationRubricForm = ({
@@ -144,6 +146,7 @@ const EvaluationRubricForm = ({
   initialResponses,
   readOnly = false,
   saving = false,
+  submitBlockedReason,
   onSaveDraft,
   onConfirm,
 }) => {
@@ -187,7 +190,10 @@ const EvaluationRubricForm = ({
         </div>
       ))}
       {!readOnly && (
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {submitBlockedReason && (
+            <p className="text-sm text-slate-600">{submitBlockedReason}</p>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -198,7 +204,7 @@ const EvaluationRubricForm = ({
           </Button>
           <Button
             type="button"
-            disabled={saving}
+            disabled={saving || Boolean(submitBlockedReason)}
             onClick={() => setConfirmOpen(true)}
           >
             Confirm & Submit

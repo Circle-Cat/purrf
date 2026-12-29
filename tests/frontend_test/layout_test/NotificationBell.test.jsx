@@ -643,6 +643,51 @@ describe("NotificationBell", () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it.each([
+    [
+      "recruiting.reassigned",
+      "Grace Hopper",
+      "behavioral",
+      "Grace Hopper assigned an interviewer for Ada Lovelace — Backend Engineer. The evaluation can be submitted once the interview has started.",
+    ],
+    [
+      "recruiting.auto_assigned",
+      null,
+      "tech",
+      "You were auto-assigned to interview Ada Lovelace — Backend Engineer. You can submit your evaluation once the interview has started.",
+    ],
+    [
+      "recruiting.reassigned",
+      "Grace Hopper",
+      "board_review",
+      "Grace Hopper assigned an evaluator for Ada Lovelace — Backend Engineer",
+    ],
+  ])("words %s by %s on %s", async (eventType, actorName, stage, line) => {
+    const user = userEvent.setup();
+    api.listNotifications.mockResolvedValue({
+      data: {
+        unreadCount: 1,
+        notifications: [
+          {
+            id: 1,
+            eventType,
+            actorName,
+            applicantName: "Ada Lovelace",
+            jobTitle: "Backend Engineer",
+            details: { stage, round: 1 },
+            createdAt: "2026-08-18T00:00:00Z",
+          },
+        ],
+      },
+    });
+    renderBell();
+    await waitFor(() => expect(api.listNotifications).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole("button", { name: "Notifications" }));
+
+    expect(screen.getByText(line)).toBeInTheDocument();
+  });
+
   // -- the block-request lines -------------------------------------------
   //
   // These rows are written under subject_type "user", so they carry no job or
