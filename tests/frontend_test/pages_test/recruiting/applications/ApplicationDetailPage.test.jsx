@@ -955,6 +955,28 @@ describe("ApplicationDetailPage — role-adaptive right column", () => {
     ).toBeEnabled();
   });
 
+  it("opens submitting when the interview starts, keeping what was typed", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.setSystemTime(new Date("2030-01-01T12:00:00Z"));
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await renderMeetingRubric(
+        "tech",
+        interviewAt("2030-01-01T12:05:00Z", "2030-01-01T12:50:00Z"),
+      );
+      await user.type(screen.getAllByPlaceholderText("Notes")[0], "two sum");
+      const submit = screen.getByRole("button", { name: "Confirm & Submit" });
+      expect(submit).toBeDisabled();
+
+      act(() => vi.advanceTimersByTime(5 * 60 * 1000));
+
+      expect(submit).toBeEnabled();
+      expect(screen.getByDisplayValue("two sum")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("asks for no interview on recruiter screening", async () => {
     await renderMeetingRubric("recruiter_screening", null);
 
@@ -5678,6 +5700,21 @@ describe("ApplicationDetailPage — interview meeting card & scheduling", () => 
       false,
     ],
     [
+      "the interviewer submitted only another session",
+      [confirmedEval("behavioral", 2)],
+      false,
+    ],
+    [
+      "the interviewer submitted only another stage",
+      [confirmedEval("tech")],
+      false,
+    ],
+    [
+      "the interviewer has only a draft",
+      [{ ...confirmedEval("behavioral"), isConfirmed: false }],
+      false,
+    ],
+    [
       "the current interviewer has submitted",
       [confirmedEval("behavioral")],
       true,
@@ -5712,6 +5749,41 @@ describe("ApplicationDetailPage — interview meeting card & scheduling", () => 
       }
     },
   );
+
+  it("follows an open page through the interview's start and end", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.setSystemTime(new Date("2030-01-01T12:00:00Z"));
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      authState.userId = OWNER_ID;
+      api.getApplicationDetail.mockResolvedValue({
+        data: makeDetail({
+          isOwner: true,
+          stage: "behavioral",
+          interview: {
+            ...INTERVIEW_FIXTURE,
+            startAt: "2030-01-01T12:05:00Z",
+            endAt: "2030-01-01T12:50:00Z",
+          },
+        }),
+      });
+      renderPage();
+      await waitLoaded();
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      const confirm = screen.getByRole("button", { name: "Cancel meeting" });
+      expect(confirm).toBeEnabled();
+
+      act(() => vi.advanceTimersByTime(5 * 60 * 1000));
+      expect(confirm).toBeDisabled();
+      await user.click(screen.getByRole("button", { name: "Keep it" }));
+      expect(screen.getByRole("button", { name: "Reassign" })).toBeDisabled();
+
+      act(() => vi.advanceTimersByTime(45 * 60 * 1000));
+      expect(screen.getByRole("button", { name: "Reassign" })).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("enables Reassign again once the booked meeting has ended", async () => {
     authState.userId = OWNER_ID;

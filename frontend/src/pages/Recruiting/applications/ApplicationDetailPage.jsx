@@ -10,7 +10,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ArrowRight, Check, X } from "lucide-react";
 import { ROUTE_PATHS } from "@/constants/RoutePaths";
-import { useHasStarted } from "@/hooks/useHasStarted";
+import { useHasPassed } from "@/hooks/useHasPassed";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -1314,11 +1314,12 @@ const ApplicationDetailPage = () => {
   // The calendar invite names the interviewer, so while a booked meeting is
   // still ahead the backend refuses a reassign: cancel it first. Once it has
   // ended, a new assignee may redo the evaluation.
+  const interviewEnded = useHasPassed(detail?.interview?.endAt);
   const reassignBlockedByMeeting =
     loaded &&
     detail?.interview != null &&
     MEETING_STAGES.has(detail.application.stage) &&
-    new Date(detail.interview.endAt) > new Date();
+    !interviewEnded;
 
   // Rounds configured for the application's *current* stage (a sibling
   // field to `defaultAssigneeId` on the same per-stage job config entries
@@ -1354,7 +1355,7 @@ const ApplicationDetailPage = () => {
     detail != null &&
     INTERVIEW_STAGES.has(detail.application.stage) &&
     !hasCurrentRoundEvaluation;
-  const interviewStarted = useHasStarted(detail?.interview?.startAt);
+  const interviewStarted = useHasPassed(detail?.interview?.startAt);
   let submitBlockedReason;
   if (MEETING_STAGES.has(detail?.application.stage) && !interviewStarted) {
     submitBlockedReason = detail.interview
@@ -2592,7 +2593,8 @@ const ApplicationDetailPage = () => {
             <DialogTitle>Cancel this interview meeting?</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-slate-700">
-            The Calendar invite will be cancelled for every attendee.
+            {cancelBlockedReason ??
+              "The Calendar invite will be cancelled for every attendee."}
           </p>
           <DialogFooter>
             <Button
@@ -2605,7 +2607,7 @@ const ApplicationDetailPage = () => {
             <Button
               variant="destructive"
               onClick={handleConfirmCancelInterview}
-              disabled={interviewBusy}
+              disabled={interviewBusy || Boolean(cancelBlockedReason)}
             >
               Cancel meeting
             </Button>
