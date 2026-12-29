@@ -100,10 +100,10 @@ class TestRender(unittest.TestCase):
         )
 
         self.assertEqual(
-            subject, "Evaluation assigned: Ada Lovelace (Backend Engineer)"
+            subject, "Interviewer assigned: Ada Lovelace (Backend Engineer)"
         )
         self.assertIn(
-            "Grace Hopper assigned Linus Torvalds to evaluate Ada Lovelace for "
+            "Grace Hopper assigned Linus Torvalds to interview Ada Lovelace for "
             "Backend Engineer.",
             body,
         )
@@ -117,14 +117,14 @@ class TestRender(unittest.TestCase):
         )
 
         self.assertNotIn("assigned you", body)
-        self.assertIn("If you are the evaluator", body)
+        self.assertIn("If you are the interviewer", body)
 
     def test_assigned_to_evaluate_without_a_resolved_evaluator(self):
         _, body = notification_email_copy._assigned_to_evaluate(
             _dto(assignee_name=""), ApplicationStage.TECH
         )
 
-        self.assertIn("Grace Hopper assigned someone to evaluate", body)
+        self.assertIn("Grace Hopper assigned someone to interview", body)
 
     def test_assigned_to_evaluate_appends_the_round_only_past_the_first(self):
         _, body = notification_email_copy._assigned_to_evaluate(
@@ -139,6 +139,26 @@ class TestRender(unittest.TestCase):
         )
 
         self.assertIn("You were automatically assigned to evaluate", body)
+
+    def test_assigned_to_evaluate_says_when_a_met_stage_can_be_submitted(self):
+        for stage in (ApplicationStage.BEHAVIORAL, ApplicationStage.TECH):
+            for actor_name in ("Grace Hopper", None):
+                with self.subTest(stage=stage, actor_name=actor_name):
+                    _, body = notification_email_copy._assigned_to_evaluate(
+                        _dto(actor_name=actor_name), stage
+                    )
+                    self.assertIn("once the interview has started", body)
+
+    def test_assigned_to_evaluate_mentions_no_interview_for_a_paper_stage(self):
+        for stage in (
+            ApplicationStage.RECRUITER_SCREENING,
+            ApplicationStage.BOARD_REVIEW,
+        ):
+            with self.subTest(stage=stage):
+                _, body = notification_email_copy._assigned_to_evaluate(_dto(), stage)
+                self.assertIn("assigned Linus Torvalds to evaluate", body)
+                self.assertNotIn("interview has started", body)
+                self.assertIn("to submit your evaluation", body)
 
     def test_round_advanced_numbers_the_session_within_the_stage(self):
         subject, body = notification_email_copy._round_advanced(

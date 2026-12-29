@@ -47,6 +47,7 @@ from backend.common.recruiting_enums import (
     JobReviewKind,
     RecruitingEvent,
 )
+from backend.recruiting.interview_scheduling_service import SCHEDULABLE_STAGES
 
 _FOOTER = (
     "<p>This is an automated message from Purrf. Replies to this address "
@@ -195,15 +196,24 @@ def _candidate_line(dto) -> str:
 
 @_html_body
 def _assigned_to_evaluate(dto, stage):
+    # These stages evaluate a meeting, and assigning comes before booking it,
+    # so the reader must not be told to submit right away.
+    has_interview = stage in SCHEDULABLE_STAGES
+    task = "interview" if has_interview else "evaluate"
     if dto.actor_name is None:
         # actor_user_id was NULL: the row was written by the system when a
         # stage's configured default assignee was materialised, so there is
         # genuinely nobody to name.
         opening = (
-            f"You were automatically assigned to evaluate {dto.applicant} for "
+            f"You were automatically assigned to {task} {dto.applicant} for "
             f"{dto.job_title}, as the posting's default assignee for this stage."
         )
-        closing = "Open My Interview Evaluations in Purrf to submit your evaluation."
+        closing = (
+            "Open My Interview Evaluations in Purrf to read the application. You "
+            "can submit your evaluation once the interview has started."
+            if has_interview
+            else "Open My Interview Evaluations in Purrf to submit your evaluation."
+        )
     else:
         # Someone did assign it; their name is just unresolvable (a deleted
         # user row resolves to ""). "Someone" is truer than claiming the
@@ -213,15 +223,20 @@ def _assigned_to_evaluate(dto, stage):
         # of saying "you".
         evaluator = dto.assignee_name or "someone"
         opening = (
-            f"{dto.actor} assigned {evaluator} to evaluate {dto.applicant} for "
+            f"{dto.actor} assigned {evaluator} to {task} {dto.applicant} for "
             f"{dto.job_title}."
         )
         closing = (
-            "If you are the evaluator, open My Interview Evaluations in Purrf "
+            "If you are the interviewer, open My Interview Evaluations in Purrf "
+            "to read the application. You can submit your evaluation once the "
+            "interview has started."
+            if has_interview
+            else "If you are the evaluator, open My Interview Evaluations in Purrf "
             "to submit your evaluation."
         )
     return (
-        f"Evaluation assigned: {dto.plain.applicant} ({dto.plain.job_title})",
+        f"{'Interviewer' if has_interview else 'Evaluation'} assigned: "
+        f"{dto.plain.applicant} ({dto.plain.job_title})",
         f"<p>{opening}</p>"
         f"{_candidate_line(dto)}"
         f"<p>Stage: {stage_label(stage, dto.job_kind)}"
