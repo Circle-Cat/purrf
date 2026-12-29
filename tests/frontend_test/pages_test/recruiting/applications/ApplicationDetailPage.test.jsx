@@ -909,6 +909,14 @@ describe("ApplicationDetailPage — role-adaptive right column", () => {
     renderEvaluatorPage();
     await waitLoaded();
   };
+  /** Hover the disabled submit button's wrapper and read its tooltip. */
+  const submitHint = async () => {
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    await userEvent.hover(
+      screen.getByRole("button", { name: "Confirm & Submit" }).parentElement,
+    );
+    return screen.findByRole("tooltip");
+  };
   const interviewAt = (startAt, endAt) => ({
     ...INTERVIEW_FIXTURE,
     startAt,
@@ -924,9 +932,9 @@ describe("ApplicationDetailPage — role-adaptive right column", () => {
         screen.getByRole("button", { name: "Confirm & Submit" }),
       ).toBeDisabled();
       expect(screen.getByRole("button", { name: "Save draft" })).toBeEnabled();
-      expect(
-        screen.getByText(/The interview isn't booked yet/),
-      ).toBeInTheDocument();
+      expect(await submitHint()).toHaveTextContent(
+        "The interview isn't booked yet. You can save a draft for now.",
+      );
     },
   );
 
@@ -939,9 +947,9 @@ describe("ApplicationDetailPage — role-adaptive right column", () => {
     expect(
       screen.getByRole("button", { name: "Confirm & Submit" }),
     ).toBeDisabled();
-    expect(
-      screen.getByText(/You can submit once the interview starts/),
-    ).toBeInTheDocument();
+    expect(await submitHint()).toHaveTextContent(
+      "You can submit once the interview starts. You can save a draft for now.",
+    );
   });
 
   it("opens submitting while the interview is still running", async () => {
@@ -965,12 +973,15 @@ describe("ApplicationDetailPage — role-adaptive right column", () => {
         interviewAt("2030-01-01T12:05:00Z", "2030-01-01T12:50:00Z"),
       );
       await user.type(screen.getAllByPlaceholderText("Notes")[0], "two sum");
-      const submit = screen.getByRole("button", { name: "Confirm & Submit" });
-      expect(submit).toBeDisabled();
+      expect(
+        screen.getByRole("button", { name: "Confirm & Submit" }),
+      ).toBeDisabled();
 
       act(() => vi.advanceTimersByTime(5 * 60 * 1000));
 
-      expect(submit).toBeEnabled();
+      expect(
+        screen.getByRole("button", { name: "Confirm & Submit" }),
+      ).toBeEnabled();
       expect(screen.getByDisplayValue("two sum")).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
@@ -5743,9 +5754,10 @@ describe("ApplicationDetailPage — interview meeting card & scheduling", () => 
         await waitFor(() => expect(cancel).toBeEnabled());
       } else {
         expect(cancel).toBeDisabled();
-        expect(
-          screen.getByText(/can be cancelled only after the evaluation/),
-        ).toBeInTheDocument();
+        await userEvent.hover(cancel.parentElement);
+        expect(await screen.findByRole("tooltip")).toHaveTextContent(
+          /can be cancelled only after the evaluation/,
+        );
       }
     },
   );
