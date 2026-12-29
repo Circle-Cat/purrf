@@ -538,8 +538,7 @@ class GoogleService:
             raise RuntimeError(
                 "Unable to update Google Meeting via Calendar API"
             ) from e
-        # Calendar keeps a deleted event around as "cancelled", and a patch
-        # that lands on one does not bring it back.
+        # Calendar can keep a deleted event around as "cancelled".
         if response.get("status") == "cancelled":
             self.logger.error(
                 "[GoogleService] Patched event_id=%s, but it is cancelled", event_id

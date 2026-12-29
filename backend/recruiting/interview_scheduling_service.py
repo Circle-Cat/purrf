@@ -393,6 +393,7 @@ class InterviewSchedulingService:
         if start_utc != from_start_at and start_utc <= datetime.now(timezone.utc):
             raise ValueError(_PAST_START_MESSAGE)
         attendee_ids = [application.user_id, dto.assignee_id, interview.scheduled_by]
+        created_event_id = None
         try:
             meeting = await self.meeting_scheduling_service.update(
                 session,
@@ -415,35 +416,55 @@ class InterviewSchedulingService:
             meeting = await self._create_event(
                 session, application, start_utc, end_utc, attendee_ids
             )
+            created_event_id = meeting["google_event_id"]
+            self.logger.info(
+                "[InterviewSchedulingService] Calendar event %s replaces %s for "
+                "application_id=%s",
+                created_event_id,
+                interview.google_event_id,
+                application_id,
+            )
 
-        interview = await self.application_interview_repository.update_schedule(
-            session,
-            interview,
-            start_at=start_utc,
-            end_at=end_utc,
-            meet_link=meeting.get("meet_link") or None,
-            google_event_id=meeting["google_event_id"],
-        )
-        await record_event(
-            session,
-            subject_type="application",
-            subject_id=application_id,
-            actor_id=current_user.user_id,
-            event_type=RecruitingEvent.INTERVIEW_UPDATED,
-            details={
-                "stage": application.stage.value,
-                "round": application.current_round,
-                "assigneeId": dto.assignee_id,
-                "startAt": start_utc.isoformat(),
-                "endAt": end_utc.isoformat(),
-                "timezone": dto.timezone,
-                "googleEventId": meeting["google_event_id"],
-                "fromStartAt": from_start_at.isoformat(),
-                "fromEndAt": from_end_at.isoformat(),
-                "fromAssigneeId": from_assignee_id,
-            },
-        )
-        await session.commit()
+        try:
+            interview = await self.application_interview_repository.update_schedule(
+                session,
+                interview,
+                start_at=start_utc,
+                end_at=end_utc,
+                meet_link=meeting.get("meet_link") or None,
+                google_event_id=meeting["google_event_id"],
+            )
+            await record_event(
+                session,
+                subject_type="application",
+                subject_id=application_id,
+                actor_id=current_user.user_id,
+                event_type=RecruitingEvent.INTERVIEW_UPDATED,
+                details={
+                    "stage": application.stage.value,
+                    "round": application.current_round,
+                    "assigneeId": dto.assignee_id,
+                    "startAt": start_utc.isoformat(),
+                    "endAt": end_utc.isoformat(),
+                    "timezone": dto.timezone,
+                    "googleEventId": meeting["google_event_id"],
+                    "fromStartAt": from_start_at.isoformat(),
+                    "fromEndAt": from_end_at.isoformat(),
+                    "fromAssigneeId": from_assignee_id,
+                },
+            )
+            await session.commit()
+        except Exception:
+            if created_event_id is not None:
+                # Its invitations are out, but no row will point to it.
+                self.logger.error(
+                    "[InterviewSchedulingService] Could not save Calendar event "
+                    "%s for application_id=%s; deleting it",
+                    created_event_id,
+                    application_id,
+                )
+                await self.delete_calendar_events([created_event_id])
+            raise
 
         assignee = await self.users_repository.get_user_by_user_id(
             session, dto.assignee_id

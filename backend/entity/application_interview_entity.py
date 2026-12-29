@@ -19,7 +19,8 @@ class ApplicationInterviewEntity(Base):
     One row per (application_id, stage, round) — the same uniqueness
     `application_assignment` uses, because an interview belongs to exactly one
     assignee's round. Rescheduling updates the row in place (the Calendar
-    event is patched, keeping its Meet link); cancelling **deletes** it, with
+    event is patched, keeping its Meet link, or created again if it is gone);
+    cancelling **deletes** it, with
     the history left to `application_activity` — the same tombstone-free
     approach reject/blacklist take.
 

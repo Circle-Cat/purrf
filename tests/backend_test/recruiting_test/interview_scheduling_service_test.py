@@ -699,6 +699,39 @@ class UpdateTest(_BaseTest):
         self.interview_repo.update_schedule.assert_not_awaited()
         self.session.commit.assert_not_awaited()
 
+    async def test_a_recreated_event_is_deleted_when_saving_it_fails(self):
+        self.meeting_svc.update = AsyncMock(side_effect=MeetingGoneError("gone"))
+        self.meeting_svc.schedule = AsyncMock(
+            return_value=self._meeting_result("evt-2")
+        )
+        self.session.commit.side_effect = RuntimeError("db down")
+        with self.assertRaisesRegex(RuntimeError, "db down"):
+            await self.service.update(
+                self.session, self._ctx(), APPLICATION_ID, self._dto()
+            )
+        self.meeting_svc.cancel.assert_awaited_once_with(
+            ["evt-2"], calendar_id="cal-interview"
+        )
+
+    async def test_a_patched_event_is_kept_when_saving_fails(self):
+        self.session.commit.side_effect = RuntimeError("db down")
+        with self.assertRaisesRegex(RuntimeError, "db down"):
+            await self.service.update(
+                self.session, self._ctx(), APPLICATION_ID, self._dto()
+            )
+        self.meeting_svc.cancel.assert_not_awaited()
+
+    async def test_a_gone_event_is_not_created_again_without_a_candidate_email(self):
+        self.meeting_svc.update = AsyncMock(side_effect=MeetingGoneError("gone"))
+        self.user_emails_repo.get_contact_emails_by_user_ids = AsyncMock(
+            return_value={}
+        )
+        with self.assertRaisesRegex(ValueError, "no email address"):
+            await self.service.update(
+                self.session, self._ctx(), APPLICATION_ID, self._dto()
+            )
+        self.meeting_svc.schedule.assert_not_awaited()
+
     async def test_writes_an_interview_updated_activity_entry(self):
         await self.service.update(
             self.session, self._ctx(user_id=OWNER_ID), APPLICATION_ID, self._dto()
