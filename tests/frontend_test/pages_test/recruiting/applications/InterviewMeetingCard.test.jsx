@@ -152,7 +152,7 @@ describe("InterviewMeetingCard", () => {
     expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
   });
 
-  it("closes only Cancel, with the reason shown, when cancelling is blocked", () => {
+  it("closes only Cancel, saying why on hover, when cancelling is blocked", async () => {
     render(
       <InterviewMeetingCard
         interview={INTERVIEW}
@@ -161,9 +161,14 @@ describe("InterviewMeetingCard", () => {
         cancelBlockedReason="Not evaluated yet."
       />,
     );
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect(cancel).toBeDisabled();
     expect(screen.getByRole("button", { name: "Edit" })).toBeEnabled();
-    expect(screen.getByText("Not evaluated yet.")).toBeInTheDocument();
+    expect(screen.queryByText("Not evaluated yet.")).not.toBeInTheDocument();
+    await userEvent.hover(cancel.parentElement);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Not evaluated yet.",
+    );
   });
 
   it("calls back on each action", async () => {
