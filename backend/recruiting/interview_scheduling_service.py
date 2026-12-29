@@ -85,6 +85,7 @@ class InterviewSchedulingService:
         meeting_scheduling_service,
         recruiting_mapper,
         interview_calendar_id,
+        evaluation_repository,
     ):
         """
         Args:
@@ -113,6 +114,8 @@ class InterviewSchedulingService:
                 blacklist, and the blacklist sweep covers every application),
                 so a shared calendar would let one environment delete another
                 environment's real interviews in bulk.
+            evaluation_repository (EvaluationRepository): Scorecard data
+                access, read before cancelling a meeting that has started.
         """
         self.logger = logger
         self.application_access = application_access
@@ -124,6 +127,7 @@ class InterviewSchedulingService:
         self.meeting_scheduling_service = meeting_scheduling_service
         self.recruiting_mapper = recruiting_mapper
         self.interview_calendar_id = interview_calendar_id
+        self.evaluation_repository = evaluation_repository
 
     async def schedule(
         self,
@@ -436,14 +440,20 @@ class InterviewSchedulingService:
         graded, tidying up the calendar entry must not silently erase that
         evaluation progress.
 
+        A meeting that has started can be cancelled only once the current
+        interviewer has submitted their evaluation. Submitting needs the
+        booked meeting, and a past slot cannot be booked again, so removing it
+        earlier would leave them unable to submit.
+
         Args:
             session (AsyncSession): Active database async session.
             current_user (UserContextDto): The authenticated caller.
             application_id (int): The application whose meeting to cancel.
 
         Raises:
-            ValueError: If the application is missing/not owned, or no
-                meeting is currently booked for its current stage+round.
+            ValueError: If the application is missing/not owned, no meeting
+                is currently booked for its current stage+round, or the
+                meeting has started and its evaluation is not submitted.
         """
         application, _job = await self.application_access.load_owned_application(
             session, current_user, application_id, for_update=True
@@ -453,6 +463,13 @@ class InterviewSchedulingService:
         )
         if interview is None:
             raise ValueError("No interview meeting is scheduled for this session.")
+        if interview.start_at <= datetime.now(
+            timezone.utc
+        ) and not await self._interviewer_has_submitted(session, application):
+            raise ValueError(
+                "This interview has already started. Edit it to move it to a new "
+                "time, or cancel it after the evaluation is submitted."
+            )
         await self._delete_meeting(
             session, interview, application_id, current_user.user_id
         )
@@ -465,6 +482,27 @@ class InterviewSchedulingService:
             application.sub_status = "scheduling"
             await self.application_repository.update(session, application)
         await session.commit()
+
+    async def _interviewer_has_submitted(
+        self, session: AsyncSession, application
+    ) -> bool:
+        """Whether the current stage+round's assignee confirmed an evaluation."""
+        assignment = await self.application_assignment_repository.get(
+            session,
+            application.application_id,
+            application.stage,
+            application.current_round,
+        )
+        if assignment is None:
+            return False
+        evaluation = await self.evaluation_repository.get(
+            session,
+            application.application_id,
+            application.stage,
+            application.current_round,
+            assignment.assignee_id,
+        )
+        return evaluation is not None and evaluation.is_confirmed
 
     async def cancel_for_round(
         self,

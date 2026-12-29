@@ -1420,6 +1420,7 @@ class AppDependencyBuilder:
             self.meeting_scheduling_service,
             self.recruiting_mapper,
             interview_calendar_id,
+            self.evaluation_repository,
         )
         self.board_service = BoardService(
             self.job_repository,
