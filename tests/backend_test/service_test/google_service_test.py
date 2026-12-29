@@ -908,6 +908,22 @@ class UpdateGoogleMeetingTest(TestCase):
                 calendar_id="cal-interview",
             )
 
+    def test_a_patch_landing_on_a_cancelled_event_raises_meeting_gone(self):
+        """Google answers normally, so only the status tells nobody is invited."""
+        patch_call = self.mock_google_calendar_client.events.return_value.patch
+        patch_call.return_value.execute.return_value = {
+            "id": "evt-1",
+            "status": "cancelled",
+        }
+        with self.assertRaises(MeetingGoneError):
+            self.service.update_google_meeting(
+                "evt-1",
+                datetime(2026, 8, 7, tzinfo=timezone.utc),
+                datetime(2026, 8, 7, tzinfo=timezone.utc),
+                [],
+                calendar_id="cal-interview",
+            )
+
     def test_any_other_failure_raises_runtime_error(self):
         patch_call = self.mock_google_calendar_client.events.return_value.patch
         patch_call.return_value.execute.side_effect = RuntimeError("boom")

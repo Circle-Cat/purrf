@@ -17,6 +17,7 @@ from backend.repository.application_assignment_repository import (
 from backend.repository.application_interview_repository import (
     ApplicationInterviewRepository,
 )
+from backend.repository.evaluation_repository import EvaluationRepository
 
 CANDIDATE_ID = 3
 ASSIGNEE_ID = 42
@@ -50,6 +51,8 @@ class _BaseTest(unittest.IsolatedAsyncioTestCase):
         self.interview_repo = create_autospec(
             ApplicationInterviewRepository, instance=True
         )
+        self.evaluation_repo = create_autospec(EvaluationRepository, instance=True)
+        self.evaluation_repo.get.return_value = None
         self.application_repo = MagicMock()
         self.application_repo.update = AsyncMock(
             side_effect=lambda session, entity: entity
@@ -99,6 +102,7 @@ class _BaseTest(unittest.IsolatedAsyncioTestCase):
             self.meeting_svc,
             self.mapper,
             "cal-interview",
+            self.evaluation_repo,
         )
 
         # Candidate/interviewer/recruiter are ALL fetched through
@@ -637,29 +641,96 @@ class UpdateTest(_BaseTest):
         await self.service.update(self.session, self._ctx(), APPLICATION_ID, dto)
         self.meeting_svc.update.assert_awaited_once()
 
-    async def test_a_gone_calendar_event_surfaces_a_recoverable_message(self):
+    async def test_a_gone_calendar_event_is_created_again_at_the_new_time(self):
+        # Already started: cancelling it is refused, so Edit is the way out.
+        self.existing.start_at = datetime(2026, 7, 31, 21, 0, tzinfo=timezone.utc)
         self.meeting_svc.update = AsyncMock(side_effect=MeetingGoneError("gone"))
-        with self.assertRaises(ValueError) as ctx:
+        self.meeting_svc.schedule = AsyncMock(
+            return_value=self._meeting_result("evt-2", "https://meet.example/new")
+        )
+        dto = self._dto(day=date(2026, 8, 6), start_time="15:00")
+
+        # Someone other than whoever booked it: the booker stays invited.
+        await self.service.update(
+            self.session, self._ctx(user_id=999), APPLICATION_ID, dto
+        )
+
+        start = datetime(2026, 8, 6, 22, 0, tzinfo=timezone.utc)
+        end = datetime(2026, 8, 6, 22, 45, tzinfo=timezone.utc)
+        self.meeting_svc.schedule.assert_awaited_once_with(
+            self.session,
+            "Ana/Circle Cat, Behavioral",
+            start,
+            end,
+            [CANDIDATE_ID, ASSIGNEE_ID, OWNER_ID],
+            calendar_id="cal-interview",
+        )
+        self.assertEqual(self.existing.google_event_id, "evt-2")
+        self.assertEqual(self.existing.meet_link, "https://meet.example/new")
+        self.assertEqual(self.existing.start_at, start)
+        details = self.record_event.call_args.kwargs["details"]
+        self.assertEqual(details["googleEventId"], "evt-2")
+        self.session.commit.assert_awaited_once()
+
+    async def test_a_gone_calendar_event_is_not_created_again_in_the_past(self):
+        # The start is kept and only the length changes, which an existing
+        # event allows; a new invitation for a past time makes no sense.
+        self.existing.start_at = datetime(2026, 7, 31, 21, 0, tzinfo=timezone.utc)
+        self.meeting_svc.update = AsyncMock(side_effect=MeetingGoneError("gone"))
+        dto = self._dto(day=date(2026, 7, 31), start_time="14:00", duration_minutes=60)
+
+        with self.assertRaisesRegex(ValueError, "start time in the future"):
+            await self.service.update(self.session, self._ctx(), APPLICATION_ID, dto)
+
+        self.meeting_svc.schedule.assert_not_awaited()
+        self.interview_repo.update_schedule.assert_not_awaited()
+        self.session.commit.assert_not_awaited()
+
+    async def test_a_failed_second_creation_leaves_the_row_unchanged(self):
+        self.meeting_svc.update = AsyncMock(side_effect=MeetingGoneError("gone"))
+        self.meeting_svc.schedule = AsyncMock(side_effect=RuntimeError("google down"))
+        with self.assertRaises(RuntimeError):
+            await self.service.update(
+                self.session,
+                self._ctx(),
+                APPLICATION_ID,
+                self._dto(day=date(2026, 8, 6), start_time="09:00"),
+            )
+        self.interview_repo.update_schedule.assert_not_awaited()
+        self.session.commit.assert_not_awaited()
+
+    async def test_a_recreated_event_is_deleted_when_saving_it_fails(self):
+        self.meeting_svc.update = AsyncMock(side_effect=MeetingGoneError("gone"))
+        self.meeting_svc.schedule = AsyncMock(
+            return_value=self._meeting_result("evt-2")
+        )
+        self.session.commit.side_effect = RuntimeError("db down")
+        with self.assertRaisesRegex(RuntimeError, "db down"):
             await self.service.update(
                 self.session, self._ctx(), APPLICATION_ID, self._dto()
             )
-        self.assertIn("no longer exists on the calendar", str(ctx.exception))
+        self.meeting_svc.cancel.assert_awaited_once_with(
+            ["evt-2"], calendar_id="cal-interview"
+        )
 
-    async def test_a_gone_calendar_event_leaves_the_row_unchanged(self):
-        # A DTO with a DIFFERENT slot than `_interview_row()`'s default, so a
-        # reordering bug (writing the row before the Google call) can't hide
-        # behind "the new value happens to equal the old one".
-        original_start = self.existing.start_at
-        original_meet_link = self.existing.meet_link
-        dto = self._dto(day=date(2026, 8, 6), start_time="09:00")
+    async def test_a_patched_event_is_kept_when_saving_fails(self):
+        self.session.commit.side_effect = RuntimeError("db down")
+        with self.assertRaisesRegex(RuntimeError, "db down"):
+            await self.service.update(
+                self.session, self._ctx(), APPLICATION_ID, self._dto()
+            )
+        self.meeting_svc.cancel.assert_not_awaited()
+
+    async def test_a_gone_event_is_not_created_again_without_a_candidate_email(self):
         self.meeting_svc.update = AsyncMock(side_effect=MeetingGoneError("gone"))
-        with self.assertRaises(ValueError):
-            await self.service.update(self.session, self._ctx(), APPLICATION_ID, dto)
-        self.interview_repo.update_schedule.assert_not_awaited()
-        self.assertEqual(self.existing.start_at, original_start)
-        self.assertEqual(self.existing.meet_link, original_meet_link)
-        self.assignment_repo.upsert.assert_not_awaited()
-        self.session.commit.assert_not_awaited()
+        self.user_emails_repo.get_contact_emails_by_user_ids = AsyncMock(
+            return_value={}
+        )
+        with self.assertRaisesRegex(ValueError, "no email address"):
+            await self.service.update(
+                self.session, self._ctx(), APPLICATION_ID, self._dto()
+            )
+        self.meeting_svc.schedule.assert_not_awaited()
 
     async def test_writes_an_interview_updated_activity_entry(self):
         await self.service.update(
@@ -801,6 +872,29 @@ class CancelTest(_BaseTest):
         await self.service.cancel(self.session, self._ctx(), APPLICATION_ID)
         self.assertEqual(self.application.sub_status, "evaluated")
         self.application_repo.update.assert_not_awaited()
+
+    async def test_a_started_interview_waits_for_the_evaluation(self):
+        self.existing.start_at = NOW
+        self.application.sub_status = "scheduled"
+        for evaluation in (None, SimpleNamespace(is_confirmed=False)):
+            with self.subTest(evaluation=evaluation):
+                self.evaluation_repo.get.return_value = evaluation
+                with self.assertRaisesRegex(ValueError, "already started"):
+                    await self.service.cancel(self.session, self._ctx(), APPLICATION_ID)
+        # The current interviewer's own row: an earlier interviewer's
+        # submitted one must not open the cancel.
+        self.evaluation_repo.get.assert_awaited_with(
+            self.session, APPLICATION_ID, ApplicationStage.BEHAVIORAL, 1, ASSIGNEE_ID
+        )
+        self.meeting_svc.cancel.assert_not_awaited()
+        self.interview_repo.delete.assert_not_awaited()
+        self.assertEqual(self.application.sub_status, "scheduled")
+
+    async def test_a_started_interview_can_be_cancelled_once_evaluated(self):
+        self.existing.start_at = NOW
+        self.evaluation_repo.get.return_value = SimpleNamespace(is_confirmed=True)
+        await self.service.cancel(self.session, self._ctx(), APPLICATION_ID)
+        self.interview_repo.delete.assert_awaited_once_with(self.session, self.existing)
 
     async def test_no_booking_yet_is_rejected(self):
         self.interview_repo.get = AsyncMock(return_value=None)
