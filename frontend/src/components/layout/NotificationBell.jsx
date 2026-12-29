@@ -68,6 +68,9 @@ const leaveAsk = (details) => {
   return when ? `${what}, ${when}` : what;
 };
 
+/** Recruiting stages that meet the candidate, so evaluating waits for that. */
+const INTERVIEW_MEETING_STAGES = new Set(["behavioral", "tech"]);
+
 /**
  * The line shown for a notification nothing else words: an event type the
  * bell has no case for, or a case that cannot word this one. Never blank.
@@ -195,8 +198,14 @@ const wordOf = (n) => {
     // Told to the posting owners as well as the evaluator, so it cannot say
     // "you".
     case "recruiting.reassigned":
+      if (INTERVIEW_MEETING_STAGES.has(n.details?.stage)) {
+        return `${actor} assigned an interviewer for ${n.applicantName} — ${n.jobTitle}. The evaluation can be submitted once the interview has started.`;
+      }
       return `${actor} assigned an evaluator for ${n.applicantName} — ${n.jobTitle}`;
     case "recruiting.auto_assigned":
+      if (INTERVIEW_MEETING_STAGES.has(n.details?.stage)) {
+        return `You were auto-assigned to interview ${n.applicantName} — ${n.jobTitle}. You can submit your evaluation once the interview has started.`;
+      }
       return `You were auto-assigned to evaluate ${n.applicantName} — ${n.jobTitle}`;
     case "recruiting.mentioned":
       return `${actor} mentioned you in a comment on ${n.applicantName} — ${n.jobTitle}`;

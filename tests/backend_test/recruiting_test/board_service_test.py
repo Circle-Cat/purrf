@@ -2735,7 +2735,9 @@ class TestBoardService(unittest.IsolatedAsyncioTestCase):
         self.user_permissions_repo.get_active_users_with_permission = AsyncMock(
             return_value=[self._user(user_id=42)]
         )
-        self.interview_repo.get.return_value = SimpleNamespace(end_at=end_at)
+        self.interview_repo.get.return_value = SimpleNamespace(
+            start_at=end_at - timedelta(minutes=45), end_at=end_at
+        )
         return await self.service.reassign(
             self.session, self._ctx(user_id=2), 10, ReassignDto(assignee_id=42)
         )
@@ -2756,6 +2758,14 @@ class TestBoardService(unittest.IsolatedAsyncioTestCase):
         )
         self.assignment_repo.upsert.assert_not_awaited()
         self.session.commit.assert_not_awaited()
+
+    async def test_reassign_waits_for_the_end_of_a_running_interview(self):
+        """A started interview can't be cancelled, so it must not be advised."""
+        with self.assertRaisesRegex(ValueError, "after its scheduled end time"):
+            await self._reassign_tech_with_interview_ending(
+                datetime.now(timezone.utc) + timedelta(minutes=10)
+            )
+        self.assignment_repo.upsert.assert_not_awaited()
 
     async def test_reassign_allows_a_new_assignee_once_the_interview_is_over(self):
         await self._reassign_tech_with_interview_ending(

@@ -38,11 +38,11 @@ export const GLOSSARY = {
   },
   "stage.behavioral": {
     label: "Behavioral",
-    hint: "A behavioral interview round. Your interviewer will be in touch to arrange a time.",
+    hint: "A behavioral interview round. A recruiter will be in touch to arrange a time.",
   },
   "stage.tech": {
     label: "Tech",
-    hint: "A technical interview round. Your interviewer will be in touch to arrange a time.",
+    hint: "A technical interview round. A recruiter will be in touch to arrange a time.",
   },
   "stage.board_review": {
     label: "Board review",

@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import DisabledReason from "@/components/common/DisabledReason";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -132,11 +133,13 @@ const RubricFieldInput = ({
  * for `stage` (via `rubricFor`), owns its own in-progress draft edits as
  * local state, and only calls out to the parent on explicit "Save draft" /
  * "Confirm & Submit" actions. Does not call any API itself — the parent
- * page owns the network calls.
+ * page owns the network calls. `submitBlockedReason` closes submitting only,
+ * and explains why on hover or focus; drafts can still be saved.
  *
  * @param {{stage: string, initialResponses?: Object<string, {value?:
  *          boolean|number, notes?: string}>, readOnly?: boolean,
- *          saving?: boolean, onSaveDraft: (responses: object) => void,
+ *          saving?: boolean, submitBlockedReason?: string,
+ *          onSaveDraft: (responses: object) => void,
  *          onConfirm: (responses: object) => void}} props
  */
 const EvaluationRubricForm = ({
@@ -144,6 +147,7 @@ const EvaluationRubricForm = ({
   initialResponses,
   readOnly = false,
   saving = false,
+  submitBlockedReason,
   onSaveDraft,
   onConfirm,
 }) => {
@@ -196,13 +200,15 @@ const EvaluationRubricForm = ({
           >
             Save draft
           </Button>
-          <Button
-            type="button"
-            disabled={saving}
-            onClick={() => setConfirmOpen(true)}
-          >
-            Confirm & Submit
-          </Button>
+          <DisabledReason reason={submitBlockedReason}>
+            <Button
+              type="button"
+              disabled={saving || Boolean(submitBlockedReason)}
+              onClick={() => setConfirmOpen(true)}
+            >
+              Confirm & Submit
+            </Button>
+          </DisabledReason>
         </div>
       )}
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
