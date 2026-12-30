@@ -6,7 +6,7 @@ from unittest import IsolatedAsyncioTestCase, main
 from unittest.mock import AsyncMock, MagicMock
 
 from backend.leave.leave_balance_service import LeaveBalanceService
-from backend.common.leave_enums import LeaveEntryType
+from backend.common.leave_enums import LeaveEntryType, LeaveRegion
 
 
 def _ledger_entry(
@@ -17,6 +17,8 @@ def _ledger_entry(
     hours=Decimal("8.00"),
     note="Weekly Accrual",
     end_date=None,
+    leave_request_id=None,
+    request_hours=None,
 ):
     """Helper to construct a mock ledger line."""
     entry = MagicMock()
@@ -24,7 +26,10 @@ def _ledger_entry(
     entry.user_id = user_id
     entry.effective_date = effective_date
     entry.end_date = end_date or effective_date
-    entry.entry_type = entry_type
+    entry.entry_type = str(entry_type)
+    entry.region = "CN"
+    entry.leave_request_id = leave_request_id
+    entry.request_hours = request_hours
     entry.hours = hours
     entry.note = note
     return entry
@@ -34,7 +39,10 @@ class LeaveBalanceServiceTest(IsolatedAsyncioTestCase):
     def setUp(self):
         self.logger = MagicMock()
         self.repository = MagicMock()
-        self.repository.balance = AsyncMock(return_value=Decimal("80.00"))
+        self.request_service = MagicMock()
+        self.request_service.held = AsyncMock(
+            return_value=(LeaveRegion.CN, Decimal("80.00"))
+        )
         self.repository.list_lines = AsyncMock(return_value=[])
         self.repository.count_lines = AsyncMock(return_value=0)
         self.repository.list_user_ids = AsyncMock(return_value=[])
@@ -58,11 +66,12 @@ class LeaveBalanceServiceTest(IsolatedAsyncioTestCase):
             users_repository=self.users_repository,
             user_emails_repository=self.user_emails_repository,
             ldap_service=self.ldap_service,
+            leave_request_service=self.request_service,
         )
 
     async def test_get_leave_balance_returns_formatted_dto_with_ledger_entries(self):
         """Fetch total balance and complete ledger history, verifying numeric formatting and structure."""
-        self.repository.balance.return_value = Decimal("80.00")
+        self.request_service.held.return_value = (LeaveRegion.CN, Decimal("80.00"))
         self.repository.list_lines.return_value = [
             _ledger_entry(
                 effective_date=datetime.date(2026, 3, 1),
@@ -74,7 +83,7 @@ class LeaveBalanceServiceTest(IsolatedAsyncioTestCase):
 
         balance_dto = await self.service.get_leave_balance(self.session, user_id=1)
 
-        self.repository.balance.assert_awaited_once_with(self.session, 1)
+        self.request_service.held.assert_awaited_once_with(self.session, 1)
         self.repository.list_lines.assert_awaited_once_with(self.session, 1)
 
         self.assertEqual(balance_dto.balanceHours, "80.00")
@@ -89,7 +98,7 @@ class LeaveBalanceServiceTest(IsolatedAsyncioTestCase):
         self,
     ):
         """A user without any ledger records must yield 0.00 hours and an empty entries list."""
-        self.repository.balance.return_value = Decimal("0.00")
+        self.request_service.held.return_value = (LeaveRegion.CN, Decimal("0.00"))
         self.repository.list_lines.return_value = []
 
         balance_dto = await self.service.get_leave_balance(self.session, user_id=99)
@@ -105,7 +114,7 @@ class LeaveBalanceServiceTest(IsolatedAsyncioTestCase):
 
     async def test_numeric_rounding_and_precision_formatting_boundaries(self):
         """Verify multi-decimal floats or integer Decimals correctly format to two decimal places."""
-        self.repository.balance.return_value = Decimal("37.5")
+        self.request_service.held.return_value = (LeaveRegion.CN, Decimal("37.5"))
         self.repository.list_lines.return_value = [
             _ledger_entry(hours=Decimal("7.666")),
             _ledger_entry(hours=Decimal("0")),
@@ -124,12 +133,12 @@ class LeaveBalanceServiceTest(IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.service.get_leave_balance(self.session, user_id=-1)
 
-        self.repository.balance.assert_not_awaited()
+        self.request_service.held.assert_not_awaited()
         self.repository.list_lines.assert_not_awaited()
 
     async def test_repository_exception_propagates_without_session_commit(self):
         """Database connection or query errors from repository must bubble up safely."""
-        self.repository.balance.side_effect = RuntimeError("Database connection lost")
+        self.request_service.held.side_effect = RuntimeError("Database connection lost")
 
         with self.assertRaises(RuntimeError):
             await self.service.get_leave_balance(self.session, user_id=1)
@@ -179,13 +188,27 @@ class LeaveBalanceServiceTest(IsolatedAsyncioTestCase):
         }
 
         page_dto = await self.service.list_ledger(
-            self.session, user_id=None, page=1, page_size=50
+            self.session,
+            user_id=None,
+            region=LeaveRegion.US,
+            page=1,
+            page_size=50,
         )
 
         self.repository.list_lines.assert_awaited_once_with(
-            self.session, None, limit=50, offset=0
+            self.session,
+            None,
+            include_unposted=True,
+            region=LeaveRegion.US,
+            limit=50,
+            offset=0,
         )
-        self.repository.count_lines.assert_awaited_once_with(self.session, None)
+        self.repository.count_lines.assert_awaited_once_with(
+            self.session, None, include_unposted=True, region=LeaveRegion.US
+        )
+        self.repository.list_user_ids.assert_awaited_once_with(
+            self.session, region=LeaveRegion.US
+        )
 
         self.assertEqual(page_dto.page, 1)
         self.assertEqual(page_dto.page_size, 50)
@@ -243,7 +266,12 @@ class LeaveBalanceServiceTest(IsolatedAsyncioTestCase):
         )
 
         self.repository.list_lines.assert_awaited_once_with(
-            self.session, 10, limit=10, offset=10
+            self.session,
+            10,
+            include_unposted=True,
+            region=None,
+            limit=10,
+            offset=10,
         )
         self.assertEqual(
             [(p.user_id, p.name, p.ldap) for p in page_dto.people],
@@ -276,8 +304,29 @@ class LeaveBalanceServiceTest(IsolatedAsyncioTestCase):
 
         self.assertEqual([p.ldap for p in page_dto.people], ["ann.lee"])
 
+    async def test_leave_without_a_ledger_row_shows_its_length(self):
+        self.repository.list_lines.return_value = [
+            _ledger_entry(
+                leave_ledger_id=None,
+                leave_request_id=31,
+                entry_type="unpaid",
+                hours=Decimal("0"),
+                request_hours=Decimal("16"),
+                note=None,
+            )
+        ]
+
+        page_dto = await self.service.list_ledger(self.session)
+
+        (row,) = page_dto.entries
+        self.assertIsNone(row.leave_ledger_id)
+        self.assertEqual(row.leave_request_id, 31)
+        self.assertEqual(row.entry_type, "unpaid")
+        self.assertEqual(row.hours, "0.00")
+        self.assertEqual(row.request_hours, "16.00")
+
     async def test_a_requests_line_carries_its_last_day(self):
-        self.repository.balance.return_value = Decimal("-24.00")
+        self.request_service.held.return_value = (LeaveRegion.CN, Decimal("-24.00"))
         self.repository.list_lines.return_value = [
             _ledger_entry(
                 effective_date=datetime.date(2026, 12, 30),
@@ -293,6 +342,7 @@ class LeaveBalanceServiceTest(IsolatedAsyncioTestCase):
         (line,) = balance_dto.entries
         self.assertEqual(line.effectiveDate, "2026-12-30")
         self.assertEqual(line.endDate, "2027-01-02")
+        self.assertEqual(line.region, "CN")
         self.assertEqual(line.hours, "-24.00")
 
 

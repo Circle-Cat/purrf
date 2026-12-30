@@ -384,4 +384,14 @@ describe("FileLeaveDialog", () => {
 
     expect(screen.queryByText(refusal)).not.toBeInTheDocument();
   });
+
+  it("offers no part day in the United States and counts in days", async () => {
+    open({ region: "US" });
+    setDates("2027-08-12", "2027-08-12");
+
+    expect(screen.queryByLabelText("From (optional)")).toBeNull();
+    expect(
+      await screen.findByText(/Aug 12, 2027 · 3 days/),
+    ).toBeInTheDocument();
+  });
 });

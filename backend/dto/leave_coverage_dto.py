@@ -27,10 +27,13 @@ class LeaveCoverageDto(BaseDto):
     cannot say somebody can afford leave that filing would then flag.
 
     ``used_hours`` covers this calendar year only, and is shown as an amount
-    spent even though the ledger stores it negative.
+    spent even though the ledger stores it negative. In the United States the
+    other two are this calendar year's as well.
     """
 
     is_covered: bool
+    # Whose rules, weekend, holidays and time zone apply to them.
+    region: str
     available_hours: str | None
     pending_hours: str | None
     used_hours: str | None
@@ -53,6 +56,7 @@ class LeaveCoverageDto(BaseDto):
         """
         return cls(
             is_covered=standing.is_covered,
+            region=standing.region.value,
             available_hours=_hours(standing.available),
             pending_hours=_hours(standing.pending),
             used_hours=_hours(standing.used),

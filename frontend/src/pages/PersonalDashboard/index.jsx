@@ -122,7 +122,7 @@ const PersonalDashboard = () => {
 
   const { isEnabled: isLeaveEnabled } = useLeaveEnabled();
   // Whether the feature applies to the viewer at all.
-  const { isCovered, availableHours, pendingHours, usedHours } =
+  const { isCovered, region, availableHours, pendingHours, usedHours } =
     useLeaveStanding({ enabled: isLeaveEnabled });
 
   return (
@@ -204,6 +204,7 @@ const PersonalDashboard = () => {
       {isLeaveEnabled && (
         <TimeOffCard
           isCovered={isCovered}
+          region={region}
           availableHours={availableHours}
           pendingHours={pendingHours}
           usedHours={usedHours}

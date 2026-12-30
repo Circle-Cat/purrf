@@ -4,6 +4,7 @@ py_test(
     name = "employment_profile_test",
     srcs = ["employment_profile_test.py"],
     deps = [
+        "//backend/common:leave_enums",
         "//backend/leave:employment_profile",
     ],
 )
@@ -82,6 +83,7 @@ py_test(
     deps = [
         "//backend/common:leave_enums",
         "//backend/leave:leave_adjustment_service",
+        "//backend/repository:repositories",
     ],
 )
 
@@ -89,6 +91,7 @@ py_test(
     name = "leave_admin_controller_test",
     srcs = ["leave_admin_controller_test.py"],
     deps = [
+        "//backend/common:leave_enums",
         "//backend/leave:leave_admin_controller",
         "@pypi//fastapi",
         "@pypi//httpx",
@@ -109,6 +112,7 @@ py_test(
     deps = [
         "//backend/common:leave_enums",
         "//backend/entity:entities",
+        "//backend/leave:annual_allowance",
         "//backend/leave:leave_engine_service",
     ],
 )
@@ -160,6 +164,7 @@ py_test(
         "//backend/common:permissions",
         "//backend/dto",
         "//backend/entity:entities",
+        "//backend/leave:annual_allowance",
         "//backend/leave:leave_participants",
         "//backend/leave:leave_request_handler",
         "//backend/leave:leave_request_service",
@@ -232,6 +237,7 @@ py_test(
         "//backend/common:leave_enums",
         "//backend/common:mentorship_enums",
         "//backend/entity:entities",
+        "//backend/leave:annual_allowance",
         "//backend/leave:leave_request_handler",
         "//backend/leave:leave_request_service",
         "//backend/leave:notifications",
@@ -254,5 +260,21 @@ py_test(
         "//backend/leave:leave_participants",
         "//backend/repository:repositories",
         "//tests/backend_test/repository_test:base_repository_test_lib",
+    ],
+)
+
+py_test(
+    name = "annual_grant_service_test",
+    srcs = ["annual_grant_service_test.py"],
+    env_inherit = ["DATABASE_URL"],
+    deps = [
+        "//backend/common:leave_enums",
+        "//backend/common:mentorship_enums",
+        "//backend/entity:entities",
+        "//backend/leave:annual_grant_service",
+        "//backend/leave:leave_participants",
+        "//backend/repository:repositories",
+        "//tests/backend_test/repository_test:base_repository_test_lib",
+        "@pypi//sqlalchemy",
     ],
 )

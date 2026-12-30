@@ -19,9 +19,9 @@ class TestLeaveHolidayEntity(unittest.TestCase):
         self.assertEqual(holiday.name, "National Day")
         self.assertTrue(holiday.is_exchangeable)
 
-    def test_year_and_date_are_unique_together_with_year_leading(self):
-        """The leading column matters: "has 2027 been entered?" is answered by
-        an existence lookup on this index."""
+    def test_a_date_is_entered_once_per_region_with_region_and_year_leading(self):
+        """The leading columns matter: "has 2027 been entered for this region?"
+        is answered by an existence lookup on this index."""
         unique = [
             constraint
             for constraint in LeaveHolidayEntity.__table__.constraints
@@ -30,7 +30,7 @@ class TestLeaveHolidayEntity(unittest.TestCase):
 
         self.assertEqual(len(unique), 1)
         self.assertEqual(
-            [column.name for column in unique[0].columns], ["year", "date"]
+            [column.name for column in unique[0].columns], ["region", "year", "date"]
         )
 
     def test_a_check_constraint_ties_the_redundant_year_to_the_date(self):
@@ -43,10 +43,8 @@ class TestLeaveHolidayEntity(unittest.TestCase):
         self.assertEqual(len(checks), 1)
         self.assertIn("EXTRACT(YEAR FROM date)", checks[0])
 
-    def test_the_table_has_no_region_column(self):
-        """Admission rejects anyone outside China, so the dimension has one
-        value. Reintroducing it costs a backfill and a new unique index."""
-        self.assertNotIn("region", LeaveHolidayEntity.__table__.c)
+    def test_every_holiday_belongs_to_a_region(self):
+        self.assertFalse(LeaveHolidayEntity.__table__.c.region.nullable)
 
 
 if __name__ == "__main__":

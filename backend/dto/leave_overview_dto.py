@@ -4,7 +4,8 @@ from backend.dto.base_dto import BaseDto
 
 
 class LeaveHeldDto(BaseDto):
-    """One person the engine pays, and the balance they are holding.
+    """One person leave covers, and the balance they are holding: this year's
+    allowance in the United States.
 
     Hours are strings fixed to two decimals for the same reason they are
     everywhere else in this feature: the encoder turns a Decimal into a float
@@ -17,6 +18,7 @@ class LeaveHeldDto(BaseDto):
     user_id: int
     ldap: str
     name: str | None
+    region: str
     level: str | None
     annual_hours: int
     balance_hours: str
@@ -74,6 +76,7 @@ class LeaveOverviewDto(BaseDto):
                     user_id=held.user_id,
                     ldap=held.ldap,
                     name=held.name,
+                    region=held.region.value,
                     level=held.level,
                     annual_hours=held.annual_hours,
                     balance_hours=f"{Decimal(held.balance):.2f}",

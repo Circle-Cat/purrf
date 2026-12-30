@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { getLeaveCoverage } from "@/api/leaveApi";
+import { LEAVE_REGION } from "@/constants/LeaveRequest";
 
 const NOTHING = {
   isCovered: false,
+  region: LEAVE_REGION.CN,
   availableHours: null,
   pendingHours: null,
   usedHours: null,
@@ -37,7 +39,7 @@ const NOTHING = {
  * dropping to "loading" or "not covered" would take the card off the screen.
  *
  * @param {{enabled?: boolean}} [options]
- * @returns {{isCovered: boolean, availableHours: string|null,
+ * @returns {{isCovered: boolean, region: string, availableHours: string|null,
  *   pendingHours: string|null, usedHours: string|null,
  *   approverName: string|null, approverLdap: string|null,
  *   approverProblem: string|null, isLoading: boolean,
@@ -79,6 +81,8 @@ export const useLeaveStanding = ({ enabled = true } = {}) => {
   const usable = enabled && !isLoading && !loadError;
   return {
     isCovered: usable && Boolean(standing.isCovered),
+    // Whose rules, weekend and time zone apply to the viewer.
+    region: usable ? standing.region : LEAVE_REGION.CN,
     availableHours: usable ? standing.availableHours : null,
     pendingHours: usable ? standing.pendingHours : null,
     usedHours: usable ? standing.usedHours : null,

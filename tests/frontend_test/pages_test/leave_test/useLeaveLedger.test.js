@@ -57,7 +57,7 @@ describe("useLeaveLedger", () => {
     expect(result.current.totalEntries).toBe(0);
   });
 
-  it("refetches automatically when userId, page, or pageSize parameters change", async () => {
+  it("refetches automatically when userId, region, page, or pageSize parameters change", async () => {
     getLeaveLedger.mockResolvedValue({
       data: { entries: [], totalEntries: 0 },
     });
@@ -79,6 +79,17 @@ describe("useLeaveLedger", () => {
     await waitFor(() => {
       expect(getLeaveLedger).toHaveBeenCalledWith({
         userId: 42,
+        page: 2,
+        pageSize: 20,
+      });
+    });
+
+    rerender({ userId: 42, region: "US", page: 2, pageSize: 20 });
+
+    await waitFor(() => {
+      expect(getLeaveLedger).toHaveBeenCalledWith({
+        userId: 42,
+        region: "US",
         page: 2,
         pageSize: 20,
       });

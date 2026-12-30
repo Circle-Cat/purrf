@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from backend.common.mentorship_enums import CommunicationMethod
 from backend.common.leave_enums import (
     LeaveEntryType,
+    LeaveRegion,
     LeaveRequestStatus,
     LeaveRequestType,
 )
@@ -780,6 +781,174 @@ class TestLedgerLines(BaseRepositoryTestLib):
         user_ids = await self.repository.list_user_ids(self.session)
 
         self.assertEqual(user_ids, sorted([self.user.user_id, other.user_id]))
+
+    async def _unposted(self, status, leave_type, day):
+        await self.insert_entities([
+            LeaveRequestEntity(
+                user_id=self.user.user_id,
+                region=LeaveRegion.US,
+                type=leave_type,
+                start_date=day,
+                end_date=day,
+                hours=Decimal("8.00"),
+                status=status,
+                approver_user_id=self.user.user_id,
+                is_overdraft=False,
+                is_late_notice=False,
+            )
+        ])
+
+    async def test_only_approved_leave_without_ledger_rows_is_added(self):
+        day = datetime.date(2026, 9, 1)
+        for status in LeaveRequestStatus:
+            await self._unposted(status, LeaveRequestType.UNPAID, day)
+        await self._unposted(LeaveRequestStatus.APPROVED, LeaveRequestType.SICK, day)
+        await self.insert_entities([self._accrual(day)])
+
+        lines = await self.repository.list_lines(
+            self.session, self.user.user_id, include_unposted=True
+        )
+
+        self.assertEqual(
+            [(line.entry_type, line.region) for line in lines],
+            [("weekly_accrual", "CN"), ("sick", "US"), ("unpaid", "US")],
+        )
+        self.assertIsNone(lines[0].request_hours)
+        self.assertIsNone(lines[1].leave_ledger_id)
+        self.assertEqual(lines[1].hours, Decimal("0.00"))
+        self.assertEqual(lines[1].request_hours, Decimal("8.00"))
+        self.assertEqual(
+            await self.repository.count_lines(
+                self.session, self.user.user_id, include_unposted=True
+            ),
+            3,
+        )
+        self.assertEqual(
+            len(await self.repository.list_lines(self.session, self.user.user_id)), 1
+        )
+        self.assertEqual(
+            await self.repository.count_lines(self.session, self.user.user_id), 1
+        )
+
+    async def test_a_region_lists_only_its_own_lines_and_people(self):
+        day = datetime.date(2026, 9, 1)
+        china_only = _make_user()
+        await self.insert_entities([china_only])
+        await self._unposted(LeaveRequestStatus.APPROVED, LeaveRequestType.UNPAID, day)
+        await self.insert_entities([
+            self._accrual(day),
+            LeaveLedgerEntity(
+                user_id=self.user.user_id,
+                region=LeaveRegion.US,
+                entry_type=LeaveEntryType.MANUAL_ADJUSTMENT,
+                hours=Decimal("8.00"),
+                effective_date=day,
+            ),
+            LeaveLedgerEntity(
+                user_id=china_only.user_id,
+                entry_type=LeaveEntryType.MANUAL_ADJUSTMENT,
+                hours=Decimal("4.00"),
+                effective_date=day,
+            ),
+        ])
+        expected = {
+            LeaveRegion.CN: (
+                ["manual_adjustment", "weekly_accrual"],
+                [self.user.user_id, china_only.user_id],
+            ),
+            LeaveRegion.US: (["manual_adjustment", "unpaid"], [self.user.user_id]),
+        }
+
+        for region, (entry_types, user_ids) in expected.items():
+            with self.subTest(region=region):
+                lines = await self.repository.list_lines(
+                    self.session, include_unposted=True, region=region
+                )
+                count = await self.repository.count_lines(
+                    self.session, include_unposted=True, region=region
+                )
+
+                self.assertEqual([line.entry_type for line in lines], entry_types)
+                self.assertEqual({line.region for line in lines}, {region.value})
+                self.assertEqual(count, len(entry_types))
+                self.assertEqual(
+                    await self.repository.list_user_ids(self.session, region=region),
+                    sorted(user_ids),
+                )
+
+    async def test_somebody_with_only_unpaid_leave_is_offered_in_the_filter(self):
+        await self._unposted(
+            LeaveRequestStatus.APPROVED,
+            LeaveRequestType.UNPAID,
+            datetime.date(2026, 9, 1),
+        )
+
+        self.assertIn(
+            self.user.user_id, await self.repository.list_user_ids(self.session)
+        )
+
+    async def test_an_allowance_year_leaves_the_china_balance_out(self):
+        """Somebody who moved keeps the hours China granted them on the ledger;
+        none of that may be spent as United States leave."""
+
+        def entry(entry_type, hours, day, **extra):
+            return LeaveLedgerEntity(
+                user_id=self.user.user_id,
+                entry_type=entry_type,
+                hours=Decimal(hours),
+                effective_date=day,
+                **extra,
+            )
+
+        us = {"region": LeaveRegion.US}
+        grant, adjustment = (
+            LeaveEntryType.ANNUAL_GRANT,
+            LeaveEntryType.MANUAL_ADJUSTMENT,
+        )
+        await self._request_days([datetime.date(2027, 2, 2)])
+        await self.insert_entities([
+            entry(LeaveEntryType.WEEKLY_ACCRUAL, "3.00", datetime.date(2027, 1, 5)),
+            entry(adjustment, "5.00", datetime.date(2027, 3, 3)),
+            entry(grant, "48.00", datetime.date(2027, 1, 1), **us),
+            entry(adjustment, "16.00", datetime.date(2027, 3, 2), **us),
+            entry(grant, "48.00", datetime.date(2028, 1, 1), **us),
+        ])
+
+        year = await self.repository.allowance_year(
+            self.session, self.user.user_id, 2027
+        )
+
+        self.assertEqual(year.granted, Decimal("48.00"))
+        self.assertEqual(year.other, Decimal("16.00"))
+        self.assertEqual(year.used, Decimal("0.00"))
+
+        # 3 accrued, 5 adjusted, one 8-hour day taken.
+        user_id = self.user.user_id
+        self.assertEqual(
+            await self.repository.balance(self.session, user_id), Decimal("0.00")
+        )
+        self.assertEqual(
+            await self.repository.balances_by_user_ids(self.session, [user_id]),
+            {user_id: Decimal("0.00")},
+        )
+        self.assertEqual(
+            await self.repository.latest_region(self.session, user_id), LeaveRegion.US
+        )
+
+    async def test_an_adjustment_is_listed_under_its_own_region(self):
+        await self.insert_entities([
+            LeaveLedgerEntity(
+                user_id=self.user.user_id,
+                entry_type=LeaveEntryType.MANUAL_ADJUSTMENT,
+                hours=Decimal("-16.00"),
+                effective_date=datetime.date(2027, 3, 2),
+                region=LeaveRegion.US,
+            )
+        ])
+
+        lines = await self.repository.list_lines(self.session, self.user.user_id)
+
+        self.assertEqual([line.region for line in lines], ["US"])
 
     async def test_leave_across_new_year_counts_in_each_year(self):
         await self._request_days([

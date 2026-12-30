@@ -118,20 +118,26 @@ export async function getLeavePolicy() {
  * A year nobody has entered answers with an empty list rather than a 404:
  * absent is a normal state for a year that has not been planned yet.
  *
+ * @param {string} region - Whose calendar, one of LEAVE_REGION.
  * @param {number} year - The calendar year.
  * @returns {Promise<object>} The API envelope; `data` is that year's holidays.
  */
-export async function getLeaveHolidays(year) {
-  return await request.get(API_ENDPOINTS.LEAVE_HOLIDAYS_YEAR(year));
+export async function getLeaveHolidays(region, year) {
+  return await request.get(API_ENDPOINTS.LEAVE_HOLIDAYS_YEAR(year), {
+    params: { region },
+  });
 }
 
 /**
  * Fetches the years that have any company holidays entered.
  *
+ * @param {string} region - Whose calendar, one of LEAVE_REGION.
  * @returns {Promise<object>} The API envelope; `data` is the list of years.
  */
-export async function getLeaveHolidayYears() {
-  return await request.get(API_ENDPOINTS.LEAVE_HOLIDAY_YEARS);
+export async function getLeaveHolidayYears(region) {
+  return await request.get(API_ENDPOINTS.LEAVE_HOLIDAY_YEARS, {
+    params: { region },
+  });
 }
 
 /**
@@ -141,15 +147,18 @@ export async function getLeaveHolidayYears() {
  * rows rather than an entity -- it has no id, so there is nothing to address --
  * and anything absent from the payload is deleted.
  *
+ * @param {string} region - Whose calendar, one of LEAVE_REGION.
  * @param {number} year - The calendar year being replaced.
  * @param {Array<{name: string, startDate: string, endDate: string,
  *                isExchangeable: boolean}>} segments - The whole year.
  * @returns {Promise<object>} The API envelope; `data` is the stored year.
  */
-export async function replaceLeaveHolidays(year, segments) {
-  return await request.put(API_ENDPOINTS.LEAVE_HOLIDAYS_YEAR(year), {
-    segments,
-  });
+export async function replaceLeaveHolidays(region, year, segments) {
+  return await request.put(
+    API_ENDPOINTS.LEAVE_HOLIDAYS_YEAR(year),
+    { segments },
+    { params: { region } },
+  );
 }
 
 /**
@@ -195,18 +204,25 @@ export async function getMyLeaveLedger() {
 }
 
 /**
- * Fetches the company-wide leave ledger entries with optional person filtering and pagination.
+ * Fetches the company-wide leave ledger entries with optional person and region
+ * filtering, and pagination.
  *
  * Designed for administrators (requires LEAVE_ADMIN permission).
  * Hours are returned as server-formatted strings and should not be calculated locally.
  *
  * @param {object} params - The query parameters.
  * @param {number|null} [params.userId] - Optional user ID to filter by. Omitted if null/undefined.
+ * @param {string} [params.region] - Optional region to filter by, one of LEAVE_REGION.
  * @param {number} [params.page=1] - Page number (1-based).
  * @param {number} [params.pageSize=50] - Number of items per page.
  * @returns {Promise<object>} The API envelope; `data` contains `entries`, `page`, `pageSize`, and `totalEntries`.
  */
-export async function getLeaveLedger({ userId, page = 1, pageSize = 50 } = {}) {
+export async function getLeaveLedger({
+  userId,
+  region,
+  page = 1,
+  pageSize = 50,
+} = {}) {
   const params = {
     page,
     pageSize,
@@ -214,6 +230,9 @@ export async function getLeaveLedger({ userId, page = 1, pageSize = 50 } = {}) {
 
   if (userId !== null && userId !== undefined) {
     params.userId = userId;
+  }
+  if (region) {
+    params.region = region;
   }
 
   return await request.get(API_ENDPOINTS.LEAVE_LEDGER, { params });

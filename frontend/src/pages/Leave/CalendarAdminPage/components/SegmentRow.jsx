@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
  * Exchangeable is one checkbox for the whole run, not a choice per day: a
  * holiday either can be traded or it cannot. Which days of it somebody trades
  * is their own decision at request time, and the calendar does not record it.
+ * It is offered only where holidays can be traded at all.
  *
  * Native date inputs, whose values are already the `YYYY-MM-DD` strings the API
  * takes, so nothing here constructs a Date.
@@ -21,6 +22,7 @@ import { Label } from "@/components/ui/label";
  *   index: number,
  *   segment: object,
  *   isSaving: boolean,
+ *   canBeExchanged?: boolean,
  *   onEdit: (index: number, field: string, value: any) => void,
  *   onRemove: (index: number) => void,
  *   problems?: string[],
@@ -30,6 +32,7 @@ const SegmentRow = ({
   index,
   segment,
   isSaving,
+  canBeExchanged = true,
   onEdit,
   onRemove,
   problems = [],
@@ -71,17 +74,19 @@ const SegmentRow = ({
         onChange={(event) => onEdit(index, "endDate", event.target.value)}
       />
     </div>
-    <div className="flex items-center gap-2 pb-2">
-      <Checkbox
-        id={`segment-exchangeable-${index}`}
-        checked={Boolean(segment.isExchangeable)}
-        disabled={isSaving}
-        onCheckedChange={(checked) =>
-          onEdit(index, "isExchangeable", Boolean(checked))
-        }
-      />
-      <Label htmlFor={`segment-exchangeable-${index}`}>Exchangeable</Label>
-    </div>
+    {canBeExchanged && (
+      <div className="flex items-center gap-2 pb-2">
+        <Checkbox
+          id={`segment-exchangeable-${index}`}
+          checked={Boolean(segment.isExchangeable)}
+          disabled={isSaving}
+          onCheckedChange={(checked) =>
+            onEdit(index, "isExchangeable", Boolean(checked))
+          }
+        />
+        <Label htmlFor={`segment-exchangeable-${index}`}>Exchangeable</Label>
+      </div>
+    )}
     <Button
       variant="outline"
       disabled={isSaving}

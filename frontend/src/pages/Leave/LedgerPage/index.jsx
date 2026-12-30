@@ -2,7 +2,9 @@ import React from "react";
 import BalanceHistoryRow from "@/pages/Leave/components/BalanceHistoryRow";
 import { useLeaveLedger } from "@/pages/Leave/hooks/useLeaveLedger";
 import { Button } from "@/components/ui/button";
-import { LEAVE_CALENDAR_ZONE_LABEL } from "@/pages/Leave/utils/leaveDates";
+import RegionSelect from "@/pages/Leave/components/RegionSelect";
+import { LEAVE_REGION } from "@/constants/LeaveRequest";
+import { calendarZoneLabel } from "@/pages/Leave/utils/leaveDates";
 
 const PAGE_SIZE = 50;
 
@@ -20,14 +22,17 @@ const formatOptionLabel = (p) => {
  * LedgerPage / LedgerTab
  *
  * Renders the administrator's leave balance ledger tab:
+ * - Region select, since each region has its own unit and calendar
  * - Person Select dropdown (All employees vs specific user)
  * - Balance history rows list
  * - Prev / Next Pager
  */
 export default function LedgerPage({
   userId = null,
+  region = LEAVE_REGION.CN,
   page = 1,
   onUserChange,
+  onRegionChange,
   onPageChange,
 }) {
   // The filter lists everyone with ledger history, from the server, so people
@@ -41,6 +46,7 @@ export default function LedgerPage({
     people = [],
   } = useLeaveLedger({
     userId,
+    region,
     page,
     pageSize: PAGE_SIZE,
   });
@@ -69,9 +75,14 @@ export default function LedgerPage({
 
   return (
     <div className="space-y-4 py-4">
-      {/* 1. Person Select Filter */}
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
+      {/* 1. Region and Person Filters */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <RegionSelect
+            id="ledger-region"
+            value={region}
+            onChange={onRegionChange}
+          />
           <label htmlFor="ledger-person-select" className="text-sm font-medium">
             Filter by person:
           </label>
@@ -94,7 +105,7 @@ export default function LedgerPage({
         </div>
 
         <div className="text-sm text-muted-foreground">
-          {LEAVE_CALENDAR_ZONE_LABEL}
+          {calendarZoneLabel(region)}
         </div>
       </div>
 
@@ -119,7 +130,7 @@ export default function LedgerPage({
           <ul className="divide-y">
             {entries.map((entry) => (
               <BalanceHistoryRow
-                key={entry.leaveLedgerId}
+                key={entry.leaveLedgerId ?? `request-${entry.leaveRequestId}`}
                 entry={entry}
                 showPerson={true}
               />

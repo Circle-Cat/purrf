@@ -4,9 +4,10 @@ import { getLeaveLedger } from "@/api/leaveApi";
 /**
  * Fetches and manages state for the leave balance history ledger.
  *
- * Automatically refetches whenever `userId`, `page`, or `pageSize` changes.
+ * Automatically refetches whenever `userId`, `region`, `page`, or `pageSize`
+ * changes.
  *
- * @param {{ userId?: number | string | null, page?: number, pageSize?: number }} [options]
+ * @param {{ userId?: number | string | null, region?: string, page?: number, pageSize?: number }} [options]
  * @returns {{
  *   entries: Array,
  *   totalEntries: number,
@@ -18,6 +19,7 @@ import { getLeaveLedger } from "@/api/leaveApi";
  */
 export const useLeaveLedger = ({
   userId = null,
+  region,
   page = 1,
   pageSize = 50,
 } = {}) => {
@@ -34,7 +36,7 @@ export const useLeaveLedger = ({
       setIsLoading(true);
       setLoadError(false);
 
-      return getLeaveLedger({ userId, page, pageSize })
+      return getLeaveLedger({ userId, region, page, pageSize })
         .then(({ data }) => {
           if (isCancelled?.()) return;
 
@@ -55,7 +57,7 @@ export const useLeaveLedger = ({
           setIsLoading(false);
         });
     },
-    [userId, page, pageSize],
+    [userId, region, page, pageSize],
   );
 
   useEffect(() => {

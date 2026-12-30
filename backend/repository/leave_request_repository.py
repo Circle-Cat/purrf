@@ -2,10 +2,14 @@ import datetime
 from collections.abc import Iterable
 from decimal import Decimal
 
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.common.leave_enums import LeaveRequestStatus, LeaveRequestType
+from backend.common.leave_enums import (
+    LeaveRegion,
+    LeaveRequestStatus,
+    LeaveRequestType,
+)
 from backend.entity.leave_request_entity import LeaveRequestEntity
 
 # A day already claimed by one of these cannot be claimed again. Rejected and
@@ -118,6 +122,54 @@ class LeaveRequestRepository:
             .order_by(LeaveRequestEntity.leave_request_id)
         )
         return list(result.scalars().all())
+
+    @staticmethod
+    def is_approved_without_ledger_rows():
+        """Approved leave that moves no balance, so the ledger never shows it."""
+        return and_(
+            LeaveRequestEntity.status == LeaveRequestStatus.APPROVED,
+            LeaveRequestEntity.type.in_([
+                LeaveRequestType.SICK,
+                LeaveRequestType.UNPAID,
+            ]),
+        )
+
+    async def list_pending_paid(
+        self, session: AsyncSession, user_id: int, region: LeaveRegion
+    ) -> list[LeaveRequestEntity]:
+        """One person's paid requests still waiting under one region's rules.
+
+        Args:
+            session: Active async session.
+            user_id: Whose requests.
+            region: The rules they were filed under.
+
+        Returns:
+            The requests, oldest first.
+        """
+        result = await session.execute(
+            select(LeaveRequestEntity)
+            .where(
+                LeaveRequestEntity.user_id == user_id,
+                LeaveRequestEntity.region == region,
+                LeaveRequestEntity.type == LeaveRequestType.PAID,
+                LeaveRequestEntity.status == LeaveRequestStatus.PENDING,
+            )
+            .order_by(LeaveRequestEntity.leave_request_id)
+        )
+        return list(result.scalars().all())
+
+    async def latest_region(
+        self, session: AsyncSession, user_id: int
+    ) -> LeaveRegion | None:
+        """The region of this person's newest request, or None without one."""
+        result = await session.execute(
+            select(LeaveRequestEntity.region)
+            .where(LeaveRequestEntity.user_id == user_id)
+            .order_by(LeaveRequestEntity.leave_request_id.desc())
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
 
     async def sum_pending_paid_hours_by_user_ids(
         self, session: AsyncSession, user_ids: list[int]

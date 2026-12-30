@@ -60,8 +60,8 @@ class TestLeaveLedgerEntity(unittest.TestCase):
 
 
 class TestLeaveEntryType(unittest.TestCase):
-    def test_the_entry_types_are_exactly_the_six_the_design_settled_on(self):
-        """The set is closed: a seventh value is an enum migration, not an edit
+    def test_the_entry_types_are_exactly_the_ones_the_design_settled_on(self):
+        """The set is closed: another value is an enum migration, not an edit
         here."""
         self.assertEqual(
             {entry.value for entry in LeaveEntryType},
@@ -71,6 +71,7 @@ class TestLeaveEntryType(unittest.TestCase):
                 "exchange_credit",
                 "manual_adjustment",
                 "carryover_forfeit",
+                "annual_grant",
                 "level_change",
             },
         )

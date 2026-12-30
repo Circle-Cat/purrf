@@ -97,6 +97,11 @@ class LeaveRequestDto(BaseDto):
     They are filled in only while a request is still waiting. Once it has been
     decided the ledger has already moved, so "where would this land" has no
     answer, and a number there would be read as the balance today.
+    ``balance_year`` names the year they belong to in the United States, where
+    each year has its own allowance; None in China.
+
+    ``region`` is whose weekend, holidays and time zone the request was filed
+    under.
 
     ``workdays`` and ``days_not_counted`` explain the hours: how many days the
     request takes hours from, and the weekend days and company holidays inside
@@ -109,6 +114,7 @@ class LeaveRequestDto(BaseDto):
     user_id: int
     employee_name: str | None
     employee_ldap: str | None
+    region: str
     type: str
     status: str
     start_date: datetime.date
@@ -129,6 +135,7 @@ class LeaveRequestDto(BaseDto):
     required_notice_workdays: int | None
     balance_before: str | None
     balance_after: str | None
+    balance_year: int | None
 
     @classmethod
     def of(
@@ -140,6 +147,7 @@ class LeaveRequestDto(BaseDto):
         required_notice_workdays: int | None = None,
         balance_before: Decimal | None = None,
         balance_after: Decimal | None = None,
+        balance_year: int | None = None,
         is_overdraft: bool | None = None,
         workdays: int | None = None,
         days_not_counted: list[LeaveDayNotCountedDto] | None = None,
@@ -157,6 +165,7 @@ class LeaveRequestDto(BaseDto):
                 of it, or None where none was owed.
             balance_before: Their balance now, for a request still waiting.
             balance_after: Where approving it would leave that balance.
+            balance_year: The allowance year those two are from, or None.
             is_overdraft: The overdraft mark to show, when it has been worked
                 out again; the stored one otherwise.
             workdays: Days the request takes hours from, or None.
@@ -176,6 +185,7 @@ class LeaveRequestDto(BaseDto):
             user_id=request.user_id,
             employee_name=employee_name,
             employee_ldap=employee_ldap,
+            region=request.region.value,
             type=request.type.value,
             status=request.status.value,
             start_date=request.start_date,
@@ -202,4 +212,5 @@ class LeaveRequestDto(BaseDto):
             required_notice_workdays=required_notice_workdays,
             balance_before=_hours(balance_before),
             balance_after=_hours(balance_after),
+            balance_year=balance_year,
         )

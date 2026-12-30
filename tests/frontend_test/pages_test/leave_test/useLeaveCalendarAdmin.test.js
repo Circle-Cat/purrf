@@ -43,7 +43,7 @@ describe("useLeaveCalendarAdmin", () => {
     const { result } = renderHook(() => useLeaveCalendarAdmin());
 
     await waitFor(() => expect(result.current.year).toBe(2026));
-    expect(api.getLeaveHolidays).toHaveBeenCalledWith(2026);
+    expect(api.getLeaveHolidays).toHaveBeenCalledWith("CN", 2026);
   });
 
   it("offers next year even before it holds anything", async () => {
@@ -91,9 +91,10 @@ describe("useLeaveCalendarAdmin", () => {
     });
 
     const sent = api.replaceLeaveHolidays.mock.calls[0];
-    expect(sent[0]).toBe(2026);
-    expect(sent[1]).toHaveLength(2);
-    expect(sent[1][0]).toEqual({
+    expect(sent[0]).toBe("CN");
+    expect(sent[1]).toBe(2026);
+    expect(sent[2]).toHaveLength(2);
+    expect(sent[2][0]).toEqual({
       name: "National Day",
       startDate: "2026-10-01",
       endDate: "2026-10-03",
@@ -110,7 +111,7 @@ describe("useLeaveCalendarAdmin", () => {
       await result.current.save();
     });
 
-    expect(api.replaceLeaveHolidays.mock.calls[0][1]).toEqual([]);
+    expect(api.replaceLeaveHolidays.mock.calls[0][2]).toEqual([]);
   });
 
   it("re-reads after saving rather than trusting the local rows", async () => {
@@ -174,7 +175,7 @@ describe("useLeaveCalendarAdmin", () => {
     await waitFor(() => expect(result.current.year).toBe(2026));
     await waitFor(() => expect(result.current.segments).toHaveLength(1));
     expect(result.current.loadError).toBe(false);
-    expect(api.getLeaveHolidays).toHaveBeenCalledWith(2026);
+    expect(api.getLeaveHolidays).toHaveBeenCalledWith("CN", 2026);
   });
 
   it("retries the year when only the year failed", async () => {
@@ -186,5 +187,69 @@ describe("useLeaveCalendarAdmin", () => {
 
     await waitFor(() => expect(result.current.segments).toHaveLength(1));
     expect(api.getLeaveHolidayYears).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops the old region's rows and saves only under the new one", async () => {
+    const { result } = renderHook(() => useLeaveCalendarAdmin());
+    await waitFor(() => expect(result.current.segments).toHaveLength(1));
+    act(() => result.current.edit(0, "name", "Edited"));
+    api.getLeaveHolidays.mockResolvedValue(
+      envelope({ segments: [segment({ name: "Independence Day" })] }),
+    );
+
+    act(() => result.current.setRegion("US"));
+
+    expect(result.current.segments).toEqual([]);
+    expect(result.current.isDirty).toBe(false);
+    await waitFor(() =>
+      expect(result.current.segments[0]?.name).toBe("Independence Day"),
+    );
+    expect(api.getLeaveHolidayYears).toHaveBeenLastCalledWith("US");
+    await act(() => result.current.save());
+    expect(api.replaceLeaveHolidays.mock.calls[0].slice(0, 2)).toEqual([
+      "US",
+      2026,
+    ]);
+  });
+
+  it("leaves a year the new region does not offer", async () => {
+    api.getLeaveHolidayYears.mockImplementation((region) =>
+      Promise.resolve(
+        envelope(
+          region === "CN"
+            ? { years: [2026], currentYear: 2027, nextYear: 2028 }
+            : { years: [], currentYear: 2027, nextYear: 2028 },
+        ),
+      ),
+    );
+    const { result } = renderHook(() => useLeaveCalendarAdmin());
+    await waitFor(() => expect(result.current.year).toBe(2027));
+    act(() => result.current.setYear(2026));
+
+    act(() => result.current.setRegion("US"));
+
+    await waitFor(() => expect(result.current.year).toBe(2027));
+    expect(api.getLeaveHolidays).toHaveBeenLastCalledWith("US", 2027);
+  });
+
+  it("ignores a slow answer for the region that was left", async () => {
+    let answerChina;
+    api.getLeaveHolidays.mockImplementation((region) =>
+      region === "CN"
+        ? new Promise((resolve) => {
+            answerChina = resolve;
+          })
+        : Promise.resolve(
+            envelope({ segments: [segment({ name: "Independence Day" })] }),
+          ),
+    );
+    const { result } = renderHook(() => useLeaveCalendarAdmin());
+    await waitFor(() => expect(answerChina).toBeDefined());
+
+    act(() => result.current.setRegion("US"));
+    await waitFor(() => expect(result.current.segments).toHaveLength(1));
+    await act(async () => answerChina(envelope({ segments: [segment()] })));
+
+    expect(result.current.segments[0].name).toBe("Independence Day");
   });
 });

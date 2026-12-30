@@ -6,6 +6,7 @@ from backend.common.api_endpoints import (
     LEAVE_POLICY_ENDPOINT,
 )
 from backend.common.fast_api_response_wrapper import api_response
+from backend.common.leave_enums import LeaveRegion
 from backend.common.permissions import Permission
 from backend.dto.leave_holiday_dto import LeaveCalendarReplaceRequestDto
 from backend.dto.user_context_dto import UserContextDto
@@ -62,10 +63,10 @@ class LeaveCalendarController:
             response_model=None,
         )
 
-    async def get_year(self, year: int):
+    async def get_year(self, year: int, region: LeaveRegion = LeaveRegion.CN):
         """Return one year of company holidays, grouped into segments."""
         async with self.database.session() as session:
-            calendar = await self.leave_calendar_service.get_year(session, year)
+            calendar = await self.leave_calendar_service.get_year(session, year, region)
         return api_response(message="Company holidays fetched.", data=calendar)
 
     async def replace_year(
@@ -73,6 +74,7 @@ class LeaveCalendarController:
         year: int,
         payload: LeaveCalendarReplaceRequestDto,
         current_user: UserContextDto,
+        region: LeaveRegion = LeaveRegion.CN,
     ):
         """Replace one year of company holidays with the segments given.
 
@@ -81,19 +83,19 @@ class LeaveCalendarController:
         """
         async with self.database.session() as session:
             calendar = await self.leave_calendar_service.replace_year(
-                session, year, payload.segments
+                session, year, payload.segments, region
             )
         return api_response(message="Company holidays saved.", data=calendar)
 
-    async def list_years(self):
+    async def list_years(self, region: LeaveRegion = LeaveRegion.CN):
         """Return the years holding holidays, plus this year and next."""
         async with self.database.session() as session:
-            years = await self.leave_calendar_service.list_years(session)
+            years = await self.leave_calendar_service.list_years(session, region)
         return api_response(message="Company holiday years fetched.", data=years)
 
-    async def get_policy(self):
+    async def get_policy(self, region: LeaveRegion = LeaveRegion.CN):
         """Return the read-only leave constants. Reads nothing: they are code."""
         return api_response(
             message="Leave policy fetched.",
-            data=self.leave_calendar_service.get_policy(),
+            data=self.leave_calendar_service.get_policy(region),
         )

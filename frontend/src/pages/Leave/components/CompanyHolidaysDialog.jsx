@@ -9,11 +9,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { LEAVE_REGION } from "@/constants/LeaveRequest";
 import { getLeaveHolidayYears, getLeaveHolidays } from "@/api/leaveApi";
 import {
-  LEAVE_CALENDAR_ZONE_LABEL,
-  LEAVE_WORKWEEK_LABEL,
+  calendarZoneLabel,
   formatBusinessRange,
+  workweekLabel,
 } from "@/pages/Leave/utils/leaveDates";
 
 /**
@@ -29,9 +30,13 @@ import {
  * A year nobody has entered answers with an empty list rather than an error:
  * absent is a normal state for a year that has not been planned yet.
  *
- * @param {{isOpen: boolean, onClose: () => void}} props
+ * @param {{isOpen: boolean, onClose: () => void, region?: string}} props
  */
-const CompanyHolidaysDialog = ({ isOpen, onClose }) => {
+const CompanyHolidaysDialog = ({
+  isOpen,
+  onClose,
+  region = LEAVE_REGION.CN,
+}) => {
   const [years, setYears] = useState([]);
   const [year, setYear] = useState(null);
   const [segments, setSegments] = useState([]);
@@ -40,7 +45,7 @@ const CompanyHolidaysDialog = ({ isOpen, onClose }) => {
 
   const loadYears = useCallback(() => {
     setLoadError(false);
-    getLeaveHolidayYears()
+    getLeaveHolidayYears(region)
       .then(({ data }) => {
         // The two years the page must offer whether or not they hold rows.
         const offered = Array.from(
@@ -54,24 +59,27 @@ const CompanyHolidaysDialog = ({ isOpen, onClose }) => {
         setYear((previous) => previous ?? data?.currentYear ?? null);
       })
       .catch(() => setLoadError(true));
-  }, []);
+  }, [region]);
 
   useEffect(() => {
     if (isOpen) loadYears();
   }, [isOpen, loadYears]);
 
-  const loadYear = useCallback((wanted) => {
-    if (wanted === null || wanted === undefined) return;
-    setIsLoading(true);
-    setLoadError(false);
-    getLeaveHolidays(wanted)
-      .then(({ data }) => setSegments(data?.segments ?? []))
-      .catch(() => {
-        setLoadError(true);
-        setSegments([]);
-      })
-      .finally(() => setIsLoading(false));
-  }, []);
+  const loadYear = useCallback(
+    (wanted) => {
+      if (wanted === null || wanted === undefined) return;
+      setIsLoading(true);
+      setLoadError(false);
+      getLeaveHolidays(region, wanted)
+        .then(({ data }) => setSegments(data?.segments ?? []))
+        .catch(() => {
+          setLoadError(true);
+          setSegments([]);
+        })
+        .finally(() => setIsLoading(false));
+    },
+    [region],
+  );
 
   useEffect(() => {
     if (isOpen) loadYear(year);
@@ -102,7 +110,7 @@ const CompanyHolidaysDialog = ({ isOpen, onClose }) => {
               </select>
             </div>
             <span className="text-xs text-muted-foreground">
-              {LEAVE_CALENDAR_ZONE_LABEL} · {LEAVE_WORKWEEK_LABEL}
+              {calendarZoneLabel(region)} · {workweekLabel(region)}
             </span>
           </div>
 

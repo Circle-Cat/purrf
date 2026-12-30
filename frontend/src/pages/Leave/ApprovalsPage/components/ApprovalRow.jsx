@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  LEAVE_REGION,
   LEAVE_REQUEST_STATUS,
   LEAVE_STATUS_LABELS,
   LEAVE_TYPE_EFFECT,
@@ -13,22 +14,24 @@ import {
   AUTO_APPROVED_LABEL,
 } from "@/constants/LeaveRequest";
 import RequestSpan from "@/pages/Leave/components/RequestSpan";
+import { formatAmount } from "@/pages/Leave/utils/leaveDates";
 
 /**
  * One request in an approver's list.
  *
  * The type is a badge carrying what it does to the balance: an exchange adds
- * hours, paid leave takes them away, and sick leave moves the balance not at
- * all. That is the question an approver is answering, so it is on the badge
+ * hours, paid leave takes them away, and sick and unpaid leave move the balance
+ * not at all. That is the question an approver is answering, so it is on the badge
  * rather than left to the reader to remember which type is which.
  *
  * A request still waiting also carries where the balance would land if it were
  * approved, next to where it stands now. That pair is the thing being decided,
  * so it is on the row rather than a page away -- and it is computed on the
- * server, so it cannot disagree with the ledger row an approval writes.
+ * server, so it cannot disagree with the ledger row an approval writes. In the
+ * United States each year has its own days, so the pair names its year.
  *
  * Hours arrive as a string fixed to two decimals and are rendered as they
- * arrived. Nothing here adds, rounds or reformats them: the server is the only
+ * arrived, or as days in the United States. Nothing here adds them up: the server is the only
  * place leave arithmetic happens, and a second implementation in the browser
  * would disagree with the ledger without saying so.
  *
@@ -54,6 +57,10 @@ const ApprovalRow = ({ row, isDecidable, isDeciding, onDecide }) => {
   // already moved and there is no "would" left to show.
   const hasBalanceHint =
     row.balanceBefore !== null && row.balanceBefore !== undefined;
+  const balance = (hours) =>
+    row.region === LEAVE_REGION.US
+      ? formatAmount(hours, row.region)
+      : `${hours}h`;
   const landsBelowZero = Number(row.balanceAfter) < 0;
 
   return (
@@ -90,9 +97,8 @@ const ApprovalRow = ({ row, isDecidable, isDeciding, onDecide }) => {
           )}
         {row.isLateNotice && (
           <p className="mt-1 text-sm text-amber-700">
-            {/* Working days, not calendar days: the working week runs Tuesday
-                to Saturday, so six working days is about eight days on a
-                calendar. Saying "days" would read as the looser number. The
+            {/* Working days, not calendar days: six working days is about
+                eight days on a calendar. Saying "days" would read as the looser number. The
                 count comes from the server -- deriving it here would put the
                 notice rule in a second place. */}
             {`Submitted with less than ${row.requiredNoticeWorkdays} working days' notice`}
@@ -124,17 +130,19 @@ const ApprovalRow = ({ row, isDecidable, isDeciding, onDecide }) => {
         {hasBalanceHint && (
           <div className="text-right tabular-nums">
             <p className="m-0 text-xs uppercase tracking-wide text-muted-foreground">
-              Balance after
+              {row.balanceYear
+                ? `Balance after (${row.balanceYear})`
+                : "Balance after"}
             </p>
             <p
               className={`m-0 text-xl font-semibold ${
                 landsBelowZero ? "text-rose-600" : ""
               }`}
             >
-              {row.balanceAfter}h
+              {balance(row.balanceAfter)}
             </p>
             <p className="m-0 text-xs text-muted-foreground">
-              {`from ${row.balanceBefore}h`}
+              {`from ${balance(row.balanceBefore)}`}
               {row.balanceAfter === row.balanceBefore && " · unchanged"}
             </p>
           </div>

@@ -4,6 +4,7 @@ import datetime
 from unittest import IsolatedAsyncioTestCase, main
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from backend.common.leave_enums import LeaveRegion
 from backend.dto.leave_holiday_dto import LeaveHolidaySegmentInputDto
 from backend.entity.leave_holiday_entity import LeaveHolidayEntity
 from backend.leave.leave_calendar_service import LeaveCalendarService
@@ -84,13 +85,26 @@ class LeaveCalendarServiceTest(IsolatedAsyncioTestCase):
             [_segment(datetime.date(2026, 2, 17), datetime.date(2026, 2, 18))],
         )
 
-        written = self.repository.replace_year.await_args.args[2]
+        written = self.repository.replace_year.await_args.args[3]
         self.assertEqual(
             [row.date for row in written],
             [datetime.date(2026, 2, 17), datetime.date(2026, 2, 18)],
         )
         self.session.commit.assert_awaited_once()
         self.assertEqual(result.total_days, 2)
+
+    async def test_saving_the_united_states_year_touches_only_its_calendar(self):
+        day = datetime.date(2027, 9, 6)
+        await self.service.replace_year(
+            self.session, 2027, [_segment(day, day, "Labor Day")], LeaveRegion.US
+        )
+
+        _, region, year, rows = self.repository.replace_year.await_args.args
+        self.assertEqual((region, year), (LeaveRegion.US, 2027))
+        self.assertEqual([row.region for row in rows], [LeaveRegion.US])
+        self.repository.list_by_year.assert_awaited_once_with(
+            self.session, LeaveRegion.US, 2027
+        )
 
     async def test_what_comes_back_is_read_from_storage_not_from_the_request(self):
         """Read back after writing, so the admin sees what was actually stored

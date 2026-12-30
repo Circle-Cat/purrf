@@ -16,10 +16,15 @@ from datetime import datetime
 from enum import Enum
 from zoneinfo import ZoneInfo
 
+from backend.common.leave_enums import LeavePlan, LeaveRegion
+
 FULL_TIME_EMPLOYEE_TYPE = "Full-time Employee"
-CHINA_OFFICE_LOCATION_PREFIX = "CN-"
 
 BUSINESS_TIMEZONE = ZoneInfo("Asia/Shanghai")
+US_TIMEZONE = ZoneInfo("America/Los_Angeles")
+
+# "US" on its own rather than inside another word, as in "US-CA-SFO".
+_US_OFFICE_PATTERN = re.compile(r"(?<![A-Za-z])USA?(?![A-Za-z])", re.I)
 
 _SWE_JOB_TITLE_PATTERN = re.compile(r"^software\s+engineer\s*\(\s*(l[1-4])\s*\)$")
 _LEVEL_SHAPED_JOB_TITLE_PATTERN = re.compile(r"^software\s+engineer\s*\(", re.I)
@@ -30,6 +35,20 @@ ANNUAL_HOURS_BY_LEVEL = {
     "L3": 80,
     "L4": 80,
 }
+
+
+REGION_BY_PLAN = {
+    LeavePlan.CN_FULL_TIME: LeaveRegion.CN,
+    LeavePlan.US: LeaveRegion.US,
+}
+
+
+def plan_of(cached_profile: dict) -> LeavePlan:
+    """The rules a cached employment profile puts somebody under.
+
+    A profile cached without a plan belongs to a China full-timer.
+    """
+    return LeavePlan(cached_profile.get("plan") or LeavePlan.CN_FULL_TIME)
 
 
 class ProfileProblem(str, Enum):
@@ -56,26 +75,54 @@ class EmploymentProfile:
     # good. A payload missing the field counts as enabled: stopping accrual by
     # accident is invisible in a balance, and over-paying is not.
     account_enabled: bool = True
+    plan: LeavePlan = LeavePlan.CN_FULL_TIME
     problems: tuple[ProfileProblem, ...] = field(default=())
 
 
-def is_in_leave_scope(raw: dict) -> bool:
-    """Whether the leave system covers this person, on the Azure evidence alone.
+def ldap_of(raw: dict) -> str:
+    """The lowercased ldap in a Graph payload's ``mail``, or an empty string."""
+    mail = raw.get("mail") or ""
+    return (mail.split("@")[0] if "@" in mail else mail).lower()
 
-    ``users.is_internal`` is the third admission condition and belongs to the
-    purrf row, so the caller checks it; this function never sees it.
+
+def leave_plan(raw: dict) -> LeavePlan | None:
+    """The leave rules one person falls under, on their Azure record alone.
+
+    Their office decides the region: one in the United States is the United
+    States whatever the employment type, and any other is China, which covers
+    full-time employees only.
 
     Args:
         raw: A flattened Graph user payload.
 
     Returns:
-        True when they are a full-time employee based in China.
+        The plan, or None when leave does not cover them. A blank office is
+        None: nothing says whose weekend and holidays would apply.
     """
-    if raw.get("employeeType") != FULL_TIME_EMPLOYEE_TYPE:
-        return False
+    office_location = (raw.get("officeLocation") or "").strip()
+    if not office_location:
+        return None
+    if _US_OFFICE_PATTERN.search(office_location):
+        return LeavePlan.US
+    if raw.get("employeeType") == FULL_TIME_EMPLOYEE_TYPE:
+        return LeavePlan.CN_FULL_TIME
+    return None
 
-    office_location = raw.get("officeLocation") or ""
-    return office_location.startswith(CHINA_OFFICE_LOCATION_PREFIX)
+
+def is_in_leave_scope(raw: dict, employee_ldaps: frozenset[str]) -> bool:
+    """Whether the leave system covers this person.
+
+    ``users.is_internal`` is a further condition and belongs to the purrf row,
+    so the caller checks it; this function never sees it.
+
+    Args:
+        raw: A flattened Graph user payload.
+        employee_ldaps: Lowercased members of the ``Employees`` group.
+
+    Returns:
+        True when they are in the group and a plan applies to them.
+    """
+    return ldap_of(raw) in employee_ldaps and leave_plan(raw) is not None
 
 
 def parse_level(job_title: str | None) -> tuple[str | None, bool]:
@@ -111,36 +158,42 @@ def build_employment_profile(raw: dict) -> EmploymentProfile:
         The derived profile. Problems are reported on it rather than raised, so
         one bad row never aborts a whole sync.
     """
-    mail = raw.get("mail") or ""
-    ldap = (mail.split("@")[0] if "@" in mail else mail).lower()
+    plan = leave_plan(raw) or LeavePlan.CN_FULL_TIME
+    is_us = plan is LeavePlan.US
+    timezone = US_TIMEZONE if is_us else BUSINESS_TIMEZONE
 
-    level, malformed_job_title = parse_level(raw.get("jobTitle"))
-    hire_date = _as_date(raw.get("employeeHireDate"))
-    leave_date = _as_date(raw.get("employeeLeaveDateTime"))
+    # Nothing in the United States accrues, so neither the title nor the hire
+    # date is needed there and a gap in them is not a problem.
+    level, malformed_job_title = (
+        (None, False) if is_us else parse_level(raw.get("jobTitle"))
+    )
+    hire_date = _as_date(raw.get("employeeHireDate"), timezone)
+    leave_date = _as_date(raw.get("employeeLeaveDateTime"), timezone)
     manager_ldap = raw.get("managerLdap")
 
     problems = []
     if malformed_job_title:
         problems.append(ProfileProblem.UNPARSEABLE_JOB_TITLE)
-    if not hire_date:
+    if not hire_date and not is_us:
         problems.append(ProfileProblem.MISSING_HIRE_DATE)
     if not manager_ldap:
         problems.append(ProfileProblem.MISSING_MANAGER)
 
     return EmploymentProfile(
-        ldap=ldap,
+        ldap=ldap_of(raw),
         level=level,
         annual_hours=ANNUAL_HOURS_BY_LEVEL.get(level, 0),
         hire_date=hire_date,
         leave_date=leave_date,
         manager_ldap=manager_ldap,
         account_enabled=raw.get("accountEnabled") is not False,
+        plan=plan,
         problems=tuple(problems),
     )
 
 
-def _as_date(raw_value: str | None) -> str | None:
-    """Reduces a Graph timestamp to its Beijing calendar date.
+def _as_date(raw_value: str | None, timezone: ZoneInfo) -> str | None:
+    """Reduces a Graph timestamp to its calendar date in ``timezone``.
 
     Azure stores these as instants, and a Beijing midnight arrives as 16:00 the
     previous day in UTC. Truncating the string would put every such hire date a
@@ -159,4 +212,4 @@ def _as_date(raw_value: str | None) -> str | None:
     if moment.tzinfo is None:
         return moment.date().isoformat()
 
-    return moment.astimezone(BUSINESS_TIMEZONE).date().isoformat()
+    return moment.astimezone(timezone).date().isoformat()

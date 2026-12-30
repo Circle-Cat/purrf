@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from backend.common.leave_enums import LeaveRegion
 from backend.common.permissions import Permission
 from backend.dto.leave_adjustment_dto import (
     LeaveAdjustmentRequestDto,
@@ -126,11 +127,14 @@ class TestLeaveAdminController(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(_route_permissions(route), [Permission.LEAVE_ADMIN])
 
     async def test_ledger_delegates_to_balance_service(self):
-        await self.controller.ledger(user_id=7, page=2, page_size=20)
+        await self.controller.ledger(
+            user_id=7, region=LeaveRegion.US, page=2, page_size=20
+        )
 
         self.balance_service.list_ledger.assert_awaited_once_with(
             self.session,
             user_id=7,
+            region=LeaveRegion.US,
             page=2,
             page_size=20,
         )
@@ -159,6 +163,21 @@ class TestLeaveAdminController(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.balance_service.list_ledger.assert_awaited_once()
+
+    def test_ledger_reads_the_region_and_refuses_an_unknown_one(self):
+        self.balance_service.list_ledger.return_value = {}
+        client = self._client()
+
+        known = client.get("/leave/ledger?region=US")
+        unknown = client.get("/leave/ledger?region=FR")
+
+        self.assertEqual(known.status_code, HTTPStatus.OK)
+        self.assertEqual(unknown.status_code, HTTPStatus.UNPROCESSABLE_ENTITY)
+        self.balance_service.list_ledger.assert_awaited_once()
+        self.assertEqual(
+            self.balance_service.list_ledger.await_args.kwargs["region"],
+            LeaveRegion.US,
+        )
 
     def test_ledger_refuses_a_user_id_below_one(self):
         # Without the bound an id of 0 read as somebody with no history.
