@@ -9,6 +9,7 @@ vi.mock("@/api/leaveApi");
 const row = (overrides = {}) => ({
   requestId: 1,
   userId: 10,
+  region: "CN",
   employeeName: "Ann Employee",
   employeeLdap: "aemployee",
   requiredNoticeWorkdays: 6,
@@ -159,6 +160,53 @@ describe("LeaveApprovalsPanel", () => {
     await waitFor(() =>
       expect(screen.getByText(/Shanghai/)).toBeInTheDocument(),
     );
+  });
+
+  it("shows one region at a time and says what waits in the other", async () => {
+    api.getLeaveApprovals.mockResolvedValue(
+      envelope([
+        row({ requestId: 1, employeeName: "Ann Employee" }),
+        row({ requestId: 2, employeeName: "Uma Stone", region: "US" }),
+        row({ requestId: 3, employeeName: "Vic Stone", region: "US" }),
+      ]),
+    );
+
+    render(<LeaveApprovalsPanel />);
+
+    expect(await screen.findByText("Ann Employee")).toBeInTheDocument();
+    expect(screen.queryByText("Uma Stone")).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "2 waiting in United States" }),
+    );
+
+    expect(screen.getByText("Uma Stone")).toBeInTheDocument();
+    expect(screen.queryByText("Ann Employee")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Dates in America/Los_Angeles"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "1 waiting in China" }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens where something is waiting and stays there once it is decided", async () => {
+    const china = row({ requestId: 1, status: "rejected" });
+    const us = { requestId: 2, employeeName: "Uma Stone", region: "US" };
+    api.getLeaveApprovals
+      .mockResolvedValueOnce(envelope([china, row(us)]))
+      .mockResolvedValue(envelope([china, row({ ...us, status: "approved" })]));
+    api.decideLeaveRequest.mockResolvedValue(envelope({}));
+
+    render(<LeaveApprovalsPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, approve" }));
+
+    expect(
+      await screen.findByText("Nothing is waiting on you."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Region")).toHaveValue("US");
+    expect(screen.getByText("Uma Stone")).toBeInTheDocument();
   });
 
   it("marks sick leave that was approved automatically", async () => {

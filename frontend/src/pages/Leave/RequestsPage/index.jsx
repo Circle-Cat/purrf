@@ -12,13 +12,13 @@ import {
   isWithdrawable,
   useMyLeaveRequests,
 } from "@/pages/Leave/hooks/useMyLeaveRequests";
-import { LEAVE_CALENDAR_ZONE_LABEL } from "@/pages/Leave/utils/leaveDates";
+import { calendarZoneLabel } from "@/pages/Leave/utils/leaveDates";
 
 /**
  * LeaveRequestsPage
  *
  * Everything the signed-in employee has asked for, and where a new request
- * starts: paid leave, sick leave or working a holiday for paid leave hours.
+ * starts.
  * Filing it here puts it straight into the list it joins, which reloads with
  * the figures the server worked out.
  *
@@ -33,6 +33,7 @@ const LeaveRequestsPage = () => {
   const { isEnabled, isReady } = useLeaveEnabled();
   const {
     isCovered,
+    region,
     isLoading: isCoverageLoading,
     loadError: coverageLoadError,
     reload: reloadCoverage,
@@ -100,7 +101,7 @@ const LeaveRequestsPage = () => {
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h2 className="m-0 text-lg font-medium">My Leave</h2>
         <span className="text-sm text-muted-foreground">
-          {LEAVE_CALENDAR_ZONE_LABEL}
+          {calendarZoneLabel(region)}
         </span>
       </div>
 
@@ -155,6 +156,7 @@ const LeaveRequestsPage = () => {
         saveError={saveError}
         onClose={() => setIsFiling(false)}
         onSubmit={file}
+        region={region}
         approverName={approverName}
         approverLdap={approverLdap}
         approverProblem={approverProblem}

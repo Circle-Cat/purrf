@@ -220,4 +220,40 @@ describe("BalanceHistoryRow", () => {
 
     expect(screen.getByText("User 42 — unavailable")).toBeInTheDocument();
   });
+
+  it("shows the length of leave that moves no balance, and says so", () => {
+    render(
+      <BalanceHistoryRow
+        entry={entry({
+          leaveLedgerId: null,
+          entryType: "unpaid",
+          region: "US",
+          hours: "0.00",
+          requestHours: "16.00",
+          note: null,
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Unpaid leave")).toBeInTheDocument();
+    expect(screen.getByText("2 days")).toBeInTheDocument();
+    expect(screen.getByText("Balance unchanged")).toBeInTheDocument();
+  });
+
+  it("names what was cleared at year end in the United States", () => {
+    render(
+      <BalanceHistoryRow
+        entry={entry({
+          entryType: "carryover_forfeit",
+          region: "US",
+          hours: "-16.00",
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByText("Unused days cleared at year end"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("-2 days")).toBeInTheDocument();
+  });
 });

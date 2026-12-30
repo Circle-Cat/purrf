@@ -43,7 +43,7 @@ describe("CompanyHolidaysDialog", () => {
       expect(screen.getByText("National Day")).toBeInTheDocument(),
     );
     expect(api.getLeaveHolidayYears).toHaveBeenCalledTimes(2);
-    expect(api.getLeaveHolidays).toHaveBeenCalledWith(2026);
+    expect(api.getLeaveHolidays).toHaveBeenCalledWith("CN", 2026);
   });
 
   it("retries the year when only the year failed", async () => {

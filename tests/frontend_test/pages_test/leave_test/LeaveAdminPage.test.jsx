@@ -39,6 +39,7 @@ describe("LeaveAdminPage", () => {
           userId: 42,
           name: "Alice Smith",
           ldap: "asmith",
+          region: "CN",
           annualHours: 160,
           balanceHours: "40.00",
           pendingHours: "0.00",
@@ -224,6 +225,7 @@ describe("LeaveAdminPage", () => {
     await waitFor(() => {
       expect(api.getLeaveLedger).toHaveBeenCalledWith({
         userId: 42,
+        region: "CN",
         page: 1,
         pageSize: 50,
       });
@@ -233,6 +235,55 @@ describe("LeaveAdminPage", () => {
       const select = screen.getByLabelText(/Filter by Person/i);
       expect(select).toHaveValue("42");
     });
+  });
+
+  it("opens somebody's history in the region their balance was read in", async () => {
+    useLeaveBalances.mockReturnValue({
+      ...useLeaveBalances(),
+      people: [
+        {
+          userId: 43,
+          name: "Uma Stone",
+          ldap: "ustone",
+          region: "US",
+          annualHours: 48,
+          balanceHours: "32.00",
+          pendingHours: "0.00",
+          availableHours: "32.00",
+          level: null,
+          problems: [],
+        },
+      ],
+    });
+    renderPage();
+
+    expect(screen.queryByText("Uma Stone")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Region"), {
+      target: { value: "US" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "View history" }));
+
+    await waitFor(() =>
+      expect(api.getLeaveLedger).toHaveBeenLastCalledWith({
+        userId: 43,
+        region: "US",
+        page: 1,
+        pageSize: 50,
+      }),
+    );
+
+    fireEvent.change(screen.getByLabelText("Region"), {
+      target: { value: "CN" },
+    });
+
+    await waitFor(() =>
+      expect(api.getLeaveLedger).toHaveBeenLastCalledWith({
+        userId: null,
+        region: "CN",
+        page: 1,
+        pageSize: 50,
+      }),
+    );
   });
 
   it("shows an approver only the approvals, open by default", async () => {

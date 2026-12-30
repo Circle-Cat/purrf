@@ -3,13 +3,22 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import AdjustBalanceDialog from "@/pages/Leave/BalancesPage/components/AdjustBalanceDialog";
+import RegionSelect from "@/pages/Leave/components/RegionSelect";
 import { Badge } from "@/components/ui/badge";
 import {
   PROFILE_PROBLEMS,
   byProblem,
   negativeByLevel,
 } from "@/pages/Leave/BalancesPage/problems";
+import { LEAVE_REGION, LEAVE_REGION_LABELS } from "@/constants/LeaveRequest";
+import { formatAmount } from "@/pages/Leave/utils/leaveDates";
 import { useLeaveBalances } from "@/pages/Leave/hooks/useLeaveBalances";
+
+/** What somebody is entitled to in a year, and by which rule. */
+const entitlement = (person) =>
+  person.region === LEAVE_REGION.US
+    ? `${formatAmount(person.annualHours, person.region)} a year`
+    : `${person.level ?? "No level"} · ${person.annualHours} h a year`;
 
 /** Each way of being left out, and what it takes to fix it. */
 const EXCLUSION_GROUPS = [
@@ -52,11 +61,23 @@ const EXCLUSION_GROUPS = [
  *
  * Correcting a balance is done from a row, so the person is already chosen.
  *
+ * People are listed one region at a time. Somebody left out has no region here,
+ * so the exclusion groups and the directory total cover both.
+ *
+ * @param {{
+ *   region?: string,
+ *   onRegionChange?: (region: string) => void,
+ *   onViewHistory?: (userId: number) => void,
+ * }} props
  * @returns {JSX.Element}
  */
-const LeaveBalancesPage = ({ onViewHistory }) => {
+const LeaveBalancesPage = ({
+  region = LEAVE_REGION.CN,
+  onRegionChange,
+  onViewHistory,
+}) => {
   const {
-    people,
+    people: everyone,
     excluded,
     profileCount,
     isLoading,
@@ -71,6 +92,8 @@ const LeaveBalancesPage = ({ onViewHistory }) => {
 
   const [adjusting, setAdjusting] = useState(null);
 
+  const people = everyone.filter((person) => person.region === region);
+
   // Grouped for reading, not recomputed: every figure and flag below is one
   // the server sent on the row it belongs to.
   const problemGroups = byProblem(people);
@@ -83,6 +106,12 @@ const LeaveBalancesPage = ({ onViewHistory }) => {
 
   return (
     <div className="space-y-5">
+      <RegionSelect
+        id="balances-region"
+        value={region}
+        onChange={onRegionChange}
+      />
+
       {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
 
       {!isLoading && loadError && (
@@ -99,14 +128,18 @@ const LeaveBalancesPage = ({ onViewHistory }) => {
           <Card className="border-gray-200 shadow-sm">
             <CardHeader>
               <CardTitle className="text-lg font-semibold">
-                {`Accruing: ${people.length} of ${profileCount} directory profiles`}
+                {`${LEAVE_REGION_LABELS[region]} — ${people.length}`}
               </CardTitle>
+              <p className="m-0 text-sm text-muted-foreground">
+                {`Covered: ${everyone.length} of ${profileCount} directory profiles, both regions together`}
+              </p>
             </CardHeader>
             <CardContent>
               {people.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  Nobody is accruing. If that is unexpected, the nightly sync
-                  may not have run.
+                  {everyone.length === 0
+                    ? "Nobody is covered. If that is unexpected, the nightly sync may not have run."
+                    : `Nobody in ${LEAVE_REGION_LABELS[region]} is covered.`}
                 </p>
               ) : (
                 <ul className="divide-y divide-gray-100">
@@ -123,7 +156,7 @@ const LeaveBalancesPage = ({ onViewHistory }) => {
                           </span>
                         </p>
                         <p className="m-0 text-sm text-muted-foreground">
-                          {`${person.level ?? "No level"} · ${person.annualHours} h a year`}
+                          {entitlement(person)}
                         </p>
                         {(person.problems ?? []).length > 0 && (
                           <div className="mt-1 flex flex-wrap gap-1">
@@ -146,13 +179,13 @@ const LeaveBalancesPage = ({ onViewHistory }) => {
                                 : ""
                             }`}
                           >
-                            {`${person.balanceHours} h`}
+                            {formatAmount(person.balanceHours, person.region)}
                           </span>
 
                           {person.pendingHours !== "0.00" && (
                             <p className="m-0 text-xs tabular-nums">
                               <span className="text-muted-foreground">
-                                {`${person.pendingHours} h pending · `}
+                                {`${formatAmount(person.pendingHours, person.region)} pending · `}
                               </span>
                               <span
                                 className={
@@ -161,7 +194,7 @@ const LeaveBalancesPage = ({ onViewHistory }) => {
                                     : "text-muted-foreground"
                                 }
                               >
-                                {`${person.availableHours} h available`}
+                                {`${formatAmount(person.availableHours, person.region)} available`}
                               </span>
                             </p>
                           )}
@@ -243,7 +276,7 @@ const LeaveBalancesPage = ({ onViewHistory }) => {
                       {group
                         .map(
                           (person) =>
-                            `${person.name || person.ldap || `User ${person.userId}`} ${person.balanceHours} h`,
+                            `${person.name || person.ldap || `User ${person.userId}`} ${formatAmount(person.balanceHours, person.region)}`,
                         )
                         .join(" · ")}
                     </p>
@@ -253,6 +286,11 @@ const LeaveBalancesPage = ({ onViewHistory }) => {
             </Card>
           )}
 
+          {EXCLUSION_GROUPS.some(({ key }) => excluded[key]?.length > 0) && (
+            <p className="m-0 text-sm text-muted-foreground">
+              Left out, both regions together:
+            </p>
+          )}
           {EXCLUSION_GROUPS.map(({ key, label, fix }) =>
             (excluded[key] ?? []).length === 0 ? null : (
               <Card key={key} className="border-gray-200 shadow-sm">

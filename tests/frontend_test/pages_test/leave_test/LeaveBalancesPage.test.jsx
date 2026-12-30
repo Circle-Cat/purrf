@@ -16,6 +16,7 @@ const person = (overrides = {}) => ({
   userId: 10,
   ldap: "ann",
   name: "Ann Employee",
+  region: "CN",
   level: "L3",
   annualHours: 80,
   balanceHours: "72.00",
@@ -38,11 +39,14 @@ const overview = (overrides = {}) => ({
   ...overrides,
 });
 
-const renderPage = () =>
+const renderPage = (props = {}) =>
   render(
     <MemoryRouter initialEntries={["/leave/balances"]}>
       <Routes>
-        <Route path="/leave/balances" element={<LeaveBalancesPage />} />
+        <Route
+          path="/leave/balances"
+          element={<LeaveBalancesPage {...props} />}
+        />
         <Route path="/dashboard/me" element={<p>Personal dashboard</p>} />
       </Routes>
     </MemoryRouter>,
@@ -66,7 +70,7 @@ describe("LeaveBalancesPage", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(/Accruing: 1 of 5 directory profiles/),
+        screen.getByText(/Covered: 1 of 5 directory profiles/),
       ).toBeInTheDocument(),
     );
   });
@@ -457,5 +461,96 @@ describe("LeaveBalancesPage", () => {
     const negativeAvailable = screen.getByText(/-4\.00 h available/);
     expect(negativeAvailable).toBeInTheDocument();
     expect(negativeAvailable).toHaveClass("text-rose-600");
+  });
+
+  it("lists one region at a time beside the total for both", async () => {
+    api.getLeaveBalances.mockResolvedValue(
+      envelope(
+        overview({
+          people: [
+            person(),
+            person({ userId: 11, name: "Uma Stone", region: "US" }),
+          ],
+          profileCount: 3,
+        }),
+      ),
+    );
+
+    renderPage({ region: "US" });
+
+    expect(await screen.findByText("Uma Stone")).toBeInTheDocument();
+    expect(screen.queryByText("Ann Employee")).not.toBeInTheDocument();
+    expect(screen.getByText("United States — 1")).toBeInTheDocument();
+    expect(screen.getByText(/Covered: 2 of 3/)).toBeInTheDocument();
+  });
+
+  it("says a region is empty without blaming the sync", async () => {
+    renderPage({ region: "US" });
+
+    expect(
+      await screen.findByText("Nobody in United States is covered."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows and corrects somebody in the United States in days only", async () => {
+    api.getLeaveBalances.mockResolvedValue(
+      envelope(
+        overview({
+          people: [
+            person({
+              region: "US",
+              level: null,
+              annualHours: 48,
+              balanceHours: "32.00",
+            }),
+          ],
+        }),
+      ),
+    );
+    api.adjustLeaveBalance.mockResolvedValue(
+      envelope({
+        userId: 10,
+        hours: "-8.00",
+        effectiveDate: "2026-08-20",
+        note: "",
+        balanceHours: "24.00",
+      }),
+    );
+
+    renderPage({ region: "US" });
+
+    expect(await screen.findByText("6 days a year")).toBeInTheDocument();
+    expect(screen.getByText("4 days")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Correct" }));
+
+    const write = (days) => {
+      fireEvent.change(screen.getByLabelText("Days"), {
+        target: { value: days },
+      });
+      fireEvent.change(screen.getByLabelText("Effective date"), {
+        target: { value: "2026-08-20" },
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Write the correction" }),
+      );
+    };
+
+    write("-0.5");
+    fireEvent.click(screen.getByRole("button", { name: "Yes, write it" }));
+    expect(screen.getByText(/Give a whole number of days/)).toBeInTheDocument();
+    expect(api.adjustLeaveBalance).not.toHaveBeenCalled();
+
+    write("-1");
+    expect(
+      screen.getByText(/Write -1 day to Ann Employee/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, write it" }));
+
+    expect(
+      await screen.findByText("Wrote -1 day dated 2026-08-20."),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/balance is now 3 days/)).toBeInTheDocument();
+    expect(api.adjustLeaveBalance.mock.calls[0][0].hours).toBe("-8.00");
+    expect(screen.queryByText(/hours?\b| h\b/i)).not.toBeInTheDocument();
   });
 });
