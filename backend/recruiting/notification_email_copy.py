@@ -210,7 +210,8 @@ def _assigned_to_evaluate(dto, stage):
         )
         closing = (
             "Open My Interview Evaluations in Purrf to read the application. You "
-            "can submit your evaluation once the interview has started."
+            "can submit your evaluation once the interview has started. Please "
+            "submit it within 24 hours after the interview ends."
             if has_interview
             else "Open My Interview Evaluations in Purrf to submit your evaluation."
         )
@@ -229,7 +230,8 @@ def _assigned_to_evaluate(dto, stage):
         closing = (
             "If you are the interviewer, open My Interview Evaluations in Purrf "
             "to read the application. You can submit your evaluation once the "
-            "interview has started."
+            "interview has started. Please submit it within 24 hours after the "
+            "interview ends."
             if has_interview
             else "If you are the evaluator, open My Interview Evaluations in Purrf "
             "to submit your evaluation."
@@ -672,6 +674,13 @@ def _evaluation_confirmed(dto, stage):
     )
 
 
+# The posting owners get these emails too, so it says whom it is for.
+_EVALUATION_DUE = (
+    "<p>If you are the interviewer, please submit your evaluation within 24 "
+    "hours after the interview ends.</p>"
+)
+
+
 @_html_body
 def _interview_scheduled(dto, stage):
     return (
@@ -680,6 +689,7 @@ def _interview_scheduled(dto, stage):
         f"{dto.job_title}, on {_format_utc(dto.start_at)}.</p>"
         f"{_candidate_line(dto)}"
         f"<p>Stage: {stage_label(stage, dto.job_kind)}{_round_suffix(dto.round)}.</p>"
+        f"{_EVALUATION_DUE}"
         "<p>Open the Applications Board in Purrf to see it.</p>",
     )
 
@@ -692,6 +702,7 @@ def _interview_updated(dto, stage):
         f"{dto.job_title} to {_format_utc(dto.start_at)}.</p>"
         f"{_candidate_line(dto)}"
         f"<p>Stage: {stage_label(stage, dto.job_kind)}{_round_suffix(dto.round)}.</p>"
+        f"{_EVALUATION_DUE}"
         "<p>Open the Applications Board in Purrf to see it.</p>",
     )
 
