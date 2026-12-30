@@ -24,36 +24,51 @@ from backend.common.constants import (
     MicrosoftAccountStatus,
     MicrosoftGroups,
 )
-from backend.common.leave_enums import LeaveEntryType
+from backend.common.leave_enums import LeaveEntryType, LeavePlan, LeaveRegion
 from backend.common.permissions import AZURE_MANAGER_GRANT_SOURCE, Permission
 from backend.entity.leave_ledger_entity import LeaveLedgerEntity
 from backend.leave.coverage_report import CoverageReport, build_coverage_report
 from backend.leave.leave_clock import business_today
 from backend.leave.employment_profile import (
+    REGION_BY_PLAN,
     build_employment_profile,
     is_in_leave_scope,
+    plan_of,
 )
 
 LEAVE_EMPLOYMENT_KEY = "leave:employment"
 
 # Written by MicrosoftMemberSyncService earlier in the same cron run, so reading
-# it costs no Graph request. Only the active half matters -- nobody chases data
-# on someone who has already left.
+# them costs no Graph request.
 EMPLOYEES_GROUP_KEY = LDAP_KEY_TEMPLATE.format(
     account_status=MicrosoftAccountStatus.ACTIVE.value,
+    group=MicrosoftGroups.EMPLOYEES.value,
+)
+DISABLED_EMPLOYEES_KEY = LDAP_KEY_TEMPLATE.format(
+    account_status=MicrosoftAccountStatus.TERMINATED.value,
     group=MicrosoftGroups.EMPLOYEES.value,
 )
 
 
 @dataclass(frozen=True)
 class _EntitlementChange:
-    """Somebody whose annual entitlement moved between two nights."""
+    """Somebody whose annual entitlement moved between two nights.
+
+    The level fields hold the region instead when that is what changed.
+    """
 
     ldap: str
     old_level: str
     new_level: str
     old_annual_hours: int
     new_annual_hours: int
+    region: LeaveRegion = LeaveRegion.CN
+
+
+PLAN_LABELS = {
+    LeavePlan.CN_FULL_TIME: "China",
+    LeavePlan.US: "United States",
+}
 
 
 class EmploymentSyncService:
@@ -70,6 +85,7 @@ class EmploymentSyncService:
         participant_resolver,
         user_permissions_repository,
         leave_request_repository,
+        annual_grant_service,
     ):
         """Initializes the service.
 
@@ -85,6 +101,8 @@ class EmploymentSyncService:
                 managers' LEAVE_APPROVE grants.
             leave_request_repository (LeaveRequestRepository): Whether a
                 former manager still has a request waiting on them.
+            annual_grant_service (AnnualGrantService): Yearly leave in the
+                United States.
         """
         self.logger = logger
         self.redis_client = redis_client
@@ -95,6 +113,7 @@ class EmploymentSyncService:
         self.participant_resolver = participant_resolver
         self.user_permissions_repository = user_permissions_repository
         self.leave_request_repository = leave_request_repository
+        self.annual_grant_service = annual_grant_service
 
     async def sync_employment_profiles_to_redis(self) -> CoverageReport:
         """Refreshes cached employment profiles and reports field completeness.
@@ -110,24 +129,35 @@ class EmploymentSyncService:
         graph_users = await self.microsoft_service.get_all_microsoft_members()
         raw_users = [_flatten(user) for user in graph_users]
 
-        in_scope = [raw for raw in raw_users if is_in_leave_scope(raw)]
+        employee_ldaps = self._read_employee_ldaps()
+        in_scope = [raw for raw in raw_users if is_in_leave_scope(raw, employee_ldaps)]
         self.logger.info(
             f"Fetched {len(raw_users)} directory users, {len(in_scope)} in leave scope."
         )
 
-        report = build_coverage_report(self._read_employee_ldaps(), raw_users)
+        report = build_coverage_report(employee_ldaps, raw_users)
         self._log_report(report)
 
         await self._write_profiles(in_scope)
         await self._sync_approver_grants(in_scope)
+        await self.annual_grant_service.settle(_current_us_ldaps(in_scope))
         return report
 
     def _read_employee_ldaps(self) -> frozenset[str]:
-        """Reads active `employees` group membership out of Redis."""
-        members = self.retry_utils.get_retry_on_transient(
-            self.redis_client.hgetall, EMPLOYEES_GROUP_KEY
+        """Reads `employees` group membership out of Redis.
+
+        Disabled accounts count while they are still in the group: a leaver's
+        last days are paid by the run after their account is closed, which
+        needs their profile. No active member at all is a failed read, and
+        comes back empty so that nothing is written on it.
+        """
+        active, disabled = (
+            self.retry_utils.get_retry_on_transient(self.redis_client.hgetall, key)
+            for key in (EMPLOYEES_GROUP_KEY, DISABLED_EMPLOYEES_KEY)
         )
-        return frozenset(members or {})
+        if not active:
+            return frozenset()
+        return frozenset(ldap.lower() for ldap in {**active, **(disabled or {})})
 
     async def _write_profiles(self, in_scope: list[dict]) -> None:
         """Writes changed profiles and drops anyone no longer in scope.
@@ -161,6 +191,7 @@ class EmploymentSyncService:
             profile = build_employment_profile(raw)
             latest[profile.ldap] = json.dumps(
                 {
+                    "plan": profile.plan.value,
                     "level": profile.level,
                     "annual_hours": profile.annual_hours,
                     "hire_date": profile.hire_date,
@@ -173,6 +204,8 @@ class EmploymentSyncService:
             )
 
         await self._record_entitlement_changes(_entitlement_changes(cached, latest))
+
+        self._warn_of_late_arrivals(cached, latest)
 
         pipe = self.redis_client.pipeline()
         changes_made = False
@@ -197,6 +230,30 @@ class EmploymentSyncService:
             self.retry_utils.execute_pipeline(pipe)
         else:
             self.logger.info("Employment profiles unchanged, skipping write.")
+
+    def _warn_of_late_arrivals(self, cached: dict, latest: dict) -> None:
+        """Names people new to China leave who were hired before this year.
+
+        The weekly run pays them from 1 January, which is right for somebody it
+        had been missing and wrong for somebody whose leave was already settled
+        elsewhere; only an administrator can tell.
+        """
+        year_start = business_today().replace(month=1, day=1).isoformat()
+        late = []
+        for ldap in sorted(set(latest) - set(cached)):
+            profile = json.loads(latest[ldap])
+            if (
+                cached
+                and plan_of(profile) is LeavePlan.CN_FULL_TIME
+                and (profile["hire_date"] or year_start) < year_start
+            ):
+                late.append(ldap)
+        if late:
+            self.logger.warning(
+                "New to leave though hired before this year, so accrual pays them "
+                "from 1 January: %s. Check their balance.",
+                ", ".join(late),
+            )
 
     async def _sync_approver_grants(self, in_scope: list[dict]) -> None:
         """Keeps LEAVE_APPROVE on the Azure managers of the people leave covers.
@@ -305,6 +362,7 @@ class EmploymentSyncService:
                     note=f"{change.old_level} -> {change.new_level}",
                     annual_hours_before=change.old_annual_hours,
                     annual_hours_after=change.new_annual_hours,
+                    region=change.region,
                 )
                 for change in changes
                 if change.ldap in resolved.by_ldap
@@ -360,8 +418,15 @@ class EmploymentSyncService:
         if report.unknown_eligibility:
             self.logger.error(
                 f"{len(report.unknown_eligibility)} employees have blank admission "
-                f"fields, so the leave system is leaving them out. A China full-timer "
-                f"could be hiding here: {report.unknown_eligibility}"
+                f"fields, so the leave system is leaving them out: "
+                f"{report.unknown_eligibility}"
+            )
+
+        if report.not_in_employees_group:
+            self.logger.warning(
+                "China full-timers outside the Employees group, whom leave does "
+                "not cover: %s",
+                ", ".join(report.not_in_employees_group),
             )
 
 
@@ -404,6 +469,18 @@ def _as_text(value) -> str | None:
     return value if isinstance(value, str) else value.isoformat()
 
 
+def _current_us_ldaps(in_scope: list[dict]) -> list[str]:
+    """Who is under the United States rules and has not left."""
+    today = business_today(LeaveRegion.US).isoformat()
+    return [
+        profile.ldap
+        for profile in (build_employment_profile(raw) for raw in in_scope)
+        if profile.plan is LeavePlan.US
+        and profile.account_enabled
+        and not (profile.leave_date and profile.leave_date <= today)
+    ]
+
+
 def _entitlement_changes(cached: dict, latest: dict) -> list[_EntitlementChange]:
     """Finds whose annual entitlement moved between the two nights.
 
@@ -423,6 +500,10 @@ def _entitlement_changes(cached: dict, latest: dict) -> list[_EntitlementChange]
     A move between L2, L3 and L4 also produces nothing: they share an
     entitlement, so there is no proportion to split.
 
+    A move between China and the United States is always recorded, whatever the
+    levels: accrual stops or starts that day, and the row marks where the one
+    balance ends and the other begins.
+
     Args:
         cached: Last night's profiles, ldap to JSON text.
         latest: Tonight's, in the same shape.
@@ -438,6 +519,20 @@ def _entitlement_changes(cached: dict, latest: dict) -> list[_EntitlementChange]
             before = json.loads(cached[ldap])
             after = json.loads(latest[ldap])
         except (TypeError, ValueError):
+            continue
+
+        old_plan, new_plan = plan_of(before), plan_of(after)
+        if old_plan is not new_plan:
+            changes.append(
+                _EntitlementChange(
+                    ldap=ldap,
+                    old_level=PLAN_LABELS[old_plan],
+                    new_level=PLAN_LABELS[new_plan],
+                    old_annual_hours=int(before.get("annual_hours") or 0),
+                    new_annual_hours=int(after.get("annual_hours") or 0),
+                    region=REGION_BY_PLAN[new_plan],
+                )
+            )
             continue
 
         if before.get("level") is None or after.get("level") is None:

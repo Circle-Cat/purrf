@@ -188,6 +188,7 @@ from backend.repository.code_weekly_stats_repository import (
     CodeWeeklyStatsRepository,
 )
 from backend.leave.annual_allowance import AnnualAllowance
+from backend.leave.annual_grant_service import AnnualGrantService
 from backend.leave.leave_request_handler import LeaveRequestHandler
 from backend.leave.leave_request_service import LeaveRequestService
 from backend.leave.leave_request_controller import LeaveRequestController
@@ -577,6 +578,13 @@ class AppDependencyBuilder:
             user_emails_repository=self.user_emails_repository,
             users_repository=self.users_repository,
         )
+        self.annual_grant_service = AnnualGrantService(
+            logger=self.logger,
+            database=self.database,
+            leave_ledger_repository=self.leave_ledger_repository,
+            leave_request_repository=self.leave_request_repository,
+            participant_resolver=self.leave_participant_resolver,
+        )
         self.employment_sync_service = EmploymentSyncService(
             logger=self.logger,
             redis_client=self.redis_client,
@@ -587,6 +595,7 @@ class AppDependencyBuilder:
             participant_resolver=self.leave_participant_resolver,
             user_permissions_repository=self.user_permissions_repository,
             leave_request_repository=self.leave_request_repository,
+            annual_grant_service=self.annual_grant_service,
         )
         self.microsoft_chat_history_sync_service = MicrosoftChatHistorySyncService(
             logger=self.logger,
@@ -1538,6 +1547,11 @@ class AppDependencyBuilder:
             self.database,
         )
         self.leave_holiday_repository = LeaveHolidayRepository()
+        self.annual_allowance = AnnualAllowance(
+            leave_ledger_repository=self.leave_ledger_repository,
+            leave_request_repository=self.leave_request_repository,
+            leave_holiday_repository=self.leave_holiday_repository,
+        )
         self.leave_calendar_service = LeaveCalendarService(
             logger=self.logger,
             leave_holiday_repository=self.leave_holiday_repository,
@@ -1557,6 +1571,7 @@ class AppDependencyBuilder:
             leave_ledger_repository=self.leave_ledger_repository,
             users_repository=self.users_repository,
             leave_request_repository=self.leave_request_repository,
+            annual_allowance=self.annual_allowance,
         )
         self.leave_job_controller = LeaveJobController(
             self.leave_engine_service,
@@ -1660,11 +1675,6 @@ class AppDependencyBuilder:
             app_origins=app_origin_set(os.getenv(APP_ORIGINS)),
         )
 
-        self.annual_allowance = AnnualAllowance(
-            leave_ledger_repository=self.leave_ledger_repository,
-            leave_request_repository=self.leave_request_repository,
-            leave_holiday_repository=self.leave_holiday_repository,
-        )
         self.leave_request_handler = LeaveRequestHandler(
             leave_request_repository=self.leave_request_repository,
             leave_ledger_repository=self.leave_ledger_repository,

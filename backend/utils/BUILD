@@ -176,6 +176,7 @@ py_library(
         "//backend/internal_activity_service:summary_service",
         "//backend/internal_activity_service:task_analytics_service",
         "//backend/leave:annual_allowance",
+        "//backend/leave:annual_grant_service",
         "//backend/leave:employment_sync_service",
         "//backend/leave:leave_admin_controller",
         "//backend/leave:leave_balance_controller",

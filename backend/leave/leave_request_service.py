@@ -1552,7 +1552,8 @@ class LeaveRequestService:
         if profile is None:
             raise ValueError(
                 "The leave system does not cover this account. It covers "
-                "full-time employees based in China."
+                "full-time employees in China and employees in the United "
+                "States."
             )
         return profile
 

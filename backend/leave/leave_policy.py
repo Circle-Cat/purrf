@@ -17,7 +17,11 @@ from zoneinfo import ZoneInfo
 
 from backend.common.leave_enums import LeaveRegion, LeaveRequestType
 from backend.dto.leave_holiday_dto import LeavePolicyDto
-from backend.leave.employment_profile import ANNUAL_HOURS_BY_LEVEL, BUSINESS_TIMEZONE
+from backend.leave.employment_profile import (
+    ANNUAL_HOURS_BY_LEVEL,
+    BUSINESS_TIMEZONE,
+    US_TIMEZONE,
+)
 
 
 @dataclass(frozen=True)
@@ -47,7 +51,7 @@ REGION_RULES = {
         whole_days_only=False,
     ),
     LeaveRegion.US: RegionRules(
-        timezone=ZoneInfo("America/Los_Angeles"),
+        timezone=US_TIMEZONE,
         weekend_weekdays=(5, 6),
         weekend_labels=("Saturday", "Sunday"),
         request_types=frozenset({LeaveRequestType.PAID, LeaveRequestType.UNPAID}),

@@ -13,6 +13,18 @@ py_library(
     srcs = ["coverage_report.py"],
     deps = [
         ":employment_profile",
+        "//backend/common:leave_enums",
+    ],
+)
+
+py_library(
+    name = "annual_grant_service",
+    srcs = ["annual_grant_service.py"],
+    deps = [
+        ":annual_allowance",
+        ":leave_clock",
+        "//backend/common:leave_enums",
+        "//backend/entity:entities",
     ],
 )
 
@@ -142,6 +154,8 @@ py_library(
     name = "leave_engine_service",
     srcs = ["leave_engine_service.py"],
     deps = [
+        ":annual_allowance",
+        ":employment_profile",
         ":leave_accrual",
         ":leave_clock",
         ":leave_participants",

@@ -24,8 +24,10 @@ from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.common.leave_enums import LeaveEntryType
+from backend.common.leave_enums import LeaveEntryType, LeaveRegion
 from backend.entity.leave_ledger_entity import LeaveLedgerEntity
+from backend.leave.annual_allowance import ANNUAL_GRANT_HOURS
+from backend.leave.employment_profile import REGION_BY_PLAN, plan_of
 from backend.leave.leave_accrual import (
     NO_HOURS,
     LevelChange,
@@ -49,7 +51,9 @@ class _Participant:
     ldap: str
     user_id: int
     annual_hours: int
-    hire_date: datetime.date
+    # None only in the United States, where nothing accrues from it.
+    hire_date: datetime.date | None
+    region: LeaveRegion = LeaveRegion.CN
     # Reporting only. The accrual reads the annual figure, never the label:
     # a level that cannot be parsed still accrues on whatever hours it has.
     level: str | None = None
@@ -57,6 +61,17 @@ class _Participant:
     # lists: these people are paid every week and are still broken, so nothing
     # about the run itself mentions them.
     problems: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class _Eligible:
+    """A parsed profile, before it is matched to an account."""
+
+    annual_hours: int
+    hire_date: datetime.date | None
+    region: LeaveRegion
+    level: str | None
+    problems: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -103,7 +118,10 @@ class AnnualCloseReport:
 
 @dataclass(frozen=True)
 class _Held:
-    """One person the engine pays, and the balance they are holding."""
+    """One person leave covers, and the balance they are holding.
+
+    In the United States the balance is this year's allowance.
+    """
 
     ldap: str
     user_id: int
@@ -112,6 +130,7 @@ class _Held:
     annual_hours: int
     balance: Decimal
     pending: Decimal = NO_HOURS
+    region: LeaveRegion = LeaveRegion.CN
     # Kept on the row rather than gathered into its own list: these people are
     # already here, and a second list would be two places to read.
     problems: tuple[str, ...] = ()
@@ -143,6 +162,7 @@ class LeaveEngineService:
         leave_ledger_repository,
         users_repository,
         leave_request_repository,
+        annual_allowance,
     ):
         """
         Args:
@@ -153,6 +173,7 @@ class LeaveEngineService:
             leave_ledger_repository (LeaveLedgerRepository): Ledger access.
             users_repository (UsersRepository): Names, for the overview.
             leave_request_repository (LeaveRequestRepository): Pending paid hours.
+            annual_allowance (AnnualAllowance): Balances in the United States.
         """
         self.logger = logger
         self.redis_client = redis_client
@@ -161,6 +182,7 @@ class LeaveEngineService:
         self.leave_ledger_repository = leave_ledger_repository
         self.users_repository = users_repository
         self.leave_request_repository = leave_request_repository
+        self.annual_allowance = annual_allowance
 
     async def run_weekly_accrual(
         self, session: AsyncSession, today: datetime.date | None = None
@@ -258,6 +280,8 @@ class LeaveEngineService:
         cap = None if MAX_CARRYOVER_HOURS is None else Decimal(MAX_CARRYOVER_HOURS)
         forfeits = []
         for participant in participants:
+            if participant.region is LeaveRegion.US:
+                continue
             balance = await self.leave_ledger_repository.balance(
                 session, participant.user_id, on_or_before=closing_day
             )
@@ -350,20 +374,42 @@ class LeaveEngineService:
             for person in people_rows
         }
 
+        us_year = (today or business_today(LeaveRegion.US)).year
+        allowances = {
+            participant.user_id: await self.annual_allowance.year(
+                session, participant.user_id, us_year
+            )
+            for participant in participants
+            if participant.region is LeaveRegion.US
+        }
+
+        def held(participant: _Participant) -> tuple[int, Decimal, Decimal]:
+            """The yearly hours, balance and hours held by waiting requests."""
+            allowance = allowances.get(participant.user_id)
+            if allowance is not None:
+                return int(ANNUAL_GRANT_HOURS), allowance.remaining, allowance.pending
+            return (
+                participant.annual_hours,
+                # Absent rows mean nothing granted yet, which is a balance of
+                # zero rather than an unknown one: the engine has them.
+                balances.get(participant.user_id, NO_HOURS),
+                pending_by_user.get(participant.user_id, NO_HOURS),
+            )
+
         people = [
             _Held(
                 ldap=participant.ldap,
                 user_id=participant.user_id,
                 name=name_by_id.get(participant.user_id),
                 level=participant.level,
-                annual_hours=participant.annual_hours,
-                # Absent rows mean nothing granted yet, which is a balance of
-                # zero rather than an unknown one: the engine has them.
-                balance=balances.get(participant.user_id, NO_HOURS),
-                pending=pending_by_user.get(participant.user_id, NO_HOURS),
+                annual_hours=annual_hours,
+                balance=balance,
+                pending=pending,
+                region=participant.region,
                 problems=participant.problems,
             )
             for participant in participants
+            for annual_hours, balance, pending in [held(participant)]
         ]
         people.sort(key=lambda held: ((held.name or "").casefold(), held.ldap))
         return LeaveOverview(
@@ -405,7 +451,7 @@ class LeaveEngineService:
             )
 
         left, no_hire_date, unreadable = [], [], []
-        eligible: dict[str, tuple[int, datetime.date, str | None, tuple]] = {}
+        eligible: dict[str, _Eligible] = {}
         for ldap in sorted(profiles):
             try:
                 profile = json.loads(profiles[ldap])
@@ -418,19 +464,21 @@ class LeaveEngineService:
                     left.append(ldap)
                     continue
                 hire_date = _profile_date(profile.get("hire_date"))
+                region = REGION_BY_PLAN[plan_of(profile)]
             except ValueError:
                 unreadable.append(ldap)
                 continue
 
-            if hire_date is None:
+            if hire_date is None and region is LeaveRegion.CN:
                 no_hire_date.append(ldap)
                 continue
 
-            eligible[ldap] = (
-                int(profile.get("annual_hours") or 0),
-                hire_date,
-                profile.get("level"),
-                tuple(profile.get("problems") or ()),
+            eligible[ldap] = _Eligible(
+                annual_hours=int(profile.get("annual_hours") or 0),
+                hire_date=hire_date,
+                region=region,
+                level=profile.get("level"),
+                problems=tuple(profile.get("problems") or ()),
             )
 
         resolved = await self.participant_resolver.resolve(session, sorted(eligible))
@@ -441,10 +489,7 @@ class LeaveEngineService:
             _Participant(
                 ldap=ldap,
                 user_id=resolved.by_ldap[ldap],
-                annual_hours=eligible[ldap][0],
-                hire_date=eligible[ldap][1],
-                level=eligible[ldap][2],
-                problems=eligible[ldap][3],
+                **vars(eligible[ldap]),
             )
             for ldap in sorted(eligible)
             if ldap in resolved.by_ldap
@@ -496,8 +541,12 @@ class LeaveEngineService:
         Every level change on record is passed, including any made after
         ``as_of``: the annual close settles a year that has ended, and a
         promotion picked up since says what that year was at, where the cached
-        profile only says what it is now.
+        profile only says what it is now. Somebody in the United States is owed
+        only what they had accrued in China before they moved, and nothing when
+        there is no hire date to count that from.
         """
+        if participant.hire_date is None:
+            return NO_HOURS
         granted = await self.leave_ledger_repository.sum_weekly_accrual(
             session, participant.user_id, year
         )

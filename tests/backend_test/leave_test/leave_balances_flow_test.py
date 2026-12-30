@@ -76,6 +76,7 @@ class LeaveBalancesFlowTest(BaseRepositoryTestLib):
             leave_ledger_repository=LeaveLedgerRepository(),
             users_repository=UsersRepository(),
             leave_request_repository=LeaveRequestRepository(),
+            annual_allowance=MagicMock(),
         )
 
     async def _overview_for(
