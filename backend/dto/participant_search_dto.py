@@ -76,6 +76,10 @@ class ParticipantRowDto(PersonRowDto):
     exemption_request: MentorshipApprovalDto | None = None
     # The marks the person got in this row's round.
     marks: MarkCountsDto = Field(default_factory=MarkCountsDto)
+    # The rounds the person registered for other than this row's, and the
+    # latest of them.
+    rounds_taken_part: int = 0
+    last_round_name: str | None = None
 
 
 class ParticipantSearchDto(BaseDto):
