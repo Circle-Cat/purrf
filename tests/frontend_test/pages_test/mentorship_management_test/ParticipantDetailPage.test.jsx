@@ -342,15 +342,25 @@ describe("ParticipantDetailPage", () => {
   });
 
   it("shows the new problem and the exemption control after an earlier exemption", async () => {
-    useFeatureFlags.mockReturnValue({ [FEATURE_FLAGS.MATCHING_RUN]: true });
+    useFeatureFlags.mockReturnValue({
+      [FEATURE_FLAGS.MATCHING_RUN]: true,
+    });
     getParticipantDetail.mockResolvedValue({
       data: detailOf({
         exempted: true,
+        marks: {
+          noShow: 0,
+          redFlag: 1,
+        },
         registration: registrationOf({
           approvalStatus: "signed_up",
           pairs: [],
           exemptionFindings: [
-            { reason: "red_flag", roundId: 7, roundName: "Fall 2026" },
+            {
+              reason: "red_flag",
+              roundId: 7,
+              roundName: "Fall 2026",
+            },
           ],
         }),
       }),
@@ -368,9 +378,19 @@ describe("ParticipantDetailPage", () => {
   });
 
   it("does not call a person cleared when a mark came after their exemption", async () => {
+    const marks = {
+      noShow: 1,
+      redFlag: 0,
+    };
+
     getParticipantDetail.mockResolvedValue({
       data: detailOf({
         exempted: true,
+        marks,
+        registration: registrationOf({
+          exempted: true,
+          marks,
+        }),
         notes: [
           noteOf({
             noteId: 2,
@@ -392,12 +412,23 @@ describe("ParticipantDetailPage", () => {
       await screen.findByText("Exempted earlier this round"),
     ).toBeInTheDocument();
     expect(screen.queryByText(/^Exempted$/)).not.toBeInTheDocument();
+
+    const heading = screen.getByRole("heading", {
+      name: "Alice Chen",
+    });
+    expect(
+      within(heading.parentElement).getByText("No show"),
+    ).toBeInTheDocument();
   });
 
   it("keeps the plain Exempted when the only mark came before the exemption", async () => {
     getParticipantDetail.mockResolvedValue({
       data: detailOf({
         exempted: true,
+        marks: {
+          noShow: 0,
+          redFlag: 0,
+        },
         notes: [
           noteOf({
             noteId: 2,
@@ -418,25 +449,45 @@ describe("ParticipantDetailPage", () => {
     expect(await screen.findByText("Exempted")).toBeInTheDocument();
   });
 
-  it("counts this round's marks in the header from the notes", async () => {
+  it("shows the backend-provided mark counts in the header", async () => {
+    const marks = {
+      noShow: 2,
+      redFlag: 1,
+    };
+
     getParticipantDetail.mockResolvedValue({
       data: detailOf({
+        marks,
+        registration: registrationOf({
+          marks,
+        }),
         notes: [
-          noteOf({ noteId: 3, tag: "no_show", pairId: 80 }),
-          noteOf({ noteId: 2, tag: "no_show", pairId: 80 }),
-          noteOf({ noteId: 1, tag: "red_flag" }),
+          noteOf({
+            noteId: 3,
+            tag: "no_show",
+            pairId: 80,
+          }),
+          noteOf({
+            noteId: 2,
+            tag: "no_show",
+            pairId: 80,
+          }),
+          noteOf({
+            noteId: 1,
+            tag: "red_flag",
+          }),
         ],
       }),
     });
     renderPage();
 
-    const heading = await screen.findByRole("heading", { name: "Alice Chen" });
-    expect(
-      within(heading.parentElement).getByText("No show \u00d72"),
-    ).toBeInTheDocument();
-    expect(
-      within(heading.parentElement).getByText("Red flag"),
-    ).toBeInTheDocument();
+    const heading = await screen.findByRole("heading", {
+      name: "Alice Chen",
+    });
+    const header = within(heading.parentElement);
+
+    expect(header.getByText("No show ×2")).toBeInTheDocument();
+    expect(header.getByText("Red flag")).toBeInTheDocument();
     expect(screen.getAllByText("with Bob Smith")).toHaveLength(2);
   });
 

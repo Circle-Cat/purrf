@@ -710,10 +710,17 @@ const ParticipantSearchCard = ({ onApprovalsChanged }) => {
               ) : (
                 "—"
               )}
-              <MarkBadges
-                noShow={row.marks?.noShow}
-                redFlag={row.marks?.redFlag}
-              />
+              {row.exempted &&
+              !(
+                (row.marks?.noShow ?? 0) > 0 || (row.marks?.redFlag ?? 0) > 0
+              ) ? (
+                <Badge variant="secondary">Exempted</Badge>
+              ) : (
+                <MarkBadges
+                  noShow={row.marks?.noShow}
+                  redFlag={row.marks?.redFlag}
+                />
+              )}
             </span>
           ),
           account: accountCell(row),
