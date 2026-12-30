@@ -8,7 +8,7 @@ import { useMyLeaveLedger } from "@/pages/Leave/hooks/useMyLeaveLedger";
 import { useLeaveEnabled } from "@/pages/Leave/hooks/useLeaveEnabled";
 import {
   formatBusinessDate,
-  LEAVE_CALENDAR_ZONE_LABEL,
+  calendarZoneLabel,
 } from "@/pages/Leave/utils/leaveDates";
 
 vi.mock("@/api/leaveApi");
@@ -66,6 +66,37 @@ describe("BalanceHistoryPage", () => {
     renderPage();
 
     expect(screen.getByText("Redirected")).toBeInTheDocument();
+  });
+
+  it("totals this year alone in the United States, in days", () => {
+    vi.mocked(useLeaveStanding).mockReturnValue({
+      isCovered: true,
+      region: "US",
+      isLoading: false,
+    });
+    vi.mocked(useMyLeaveLedger).mockReturnValue({
+      data: {
+        balanceHours: "32.00",
+        entries: [
+          {
+            effectiveDate: "2027-01-01",
+            endDate: "2027-01-01",
+            entryType: "annual_grant",
+            region: "US",
+            hours: "48.00",
+          },
+        ],
+      },
+      isLoading: false,
+      loadError: null,
+      load: vi.fn(),
+    });
+
+    renderPage();
+
+    expect(screen.getByText("Balance this year")).toBeInTheDocument();
+    expect(screen.getByText("4 days")).toBeInTheDocument();
+    expect(screen.queryByText("Total on record")).not.toBeInTheDocument();
   });
 
   it("shows an empty-state sentence when entries are empty", async () => {
@@ -223,7 +254,7 @@ describe("BalanceHistoryPage", () => {
     expect(screen.getByText("custom_future_type")).toBeInTheDocument();
   });
 
-  it("renders the timezone once in the footer using LEAVE_CALENDAR_ZONE_LABEL and formats dates", async () => {
+  it("renders the timezone once in the footer and formats dates", async () => {
     vi.mocked(useMyLeaveLedger).mockReturnValue({
       data: {
         balanceHours: "10.00",
@@ -248,7 +279,7 @@ describe("BalanceHistoryPage", () => {
       screen.getByText(formatBusinessDate("2026-10-01")),
     ).toBeInTheDocument();
 
-    expect(screen.getByText(LEAVE_CALENDAR_ZONE_LABEL)).toBeInTheDocument();
+    expect(screen.getByText(calendarZoneLabel("CN"))).toBeInTheDocument();
   });
 
   it("renders 'Leave isn't tracked for your account.' and no balance when isCovered is false", async () => {

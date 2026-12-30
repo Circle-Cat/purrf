@@ -1,10 +1,13 @@
+import { LEAVE_REGION } from "@/constants/LeaveRequest";
+
 /**
- * Rendering for the dates and times a leave request carries.
+ * Rendering for the dates, times and lengths a leave request carries.
  *
- * A business date is a Beijing calendar day with no time in it. Nothing here
+ * A business date is a calendar day in the employee's region, with no time in
+ * it. Nothing here
  * constructs a Date: passing `2026-10-01` through the browser's clock renders
- * it as 30 September for anybody west of UTC, and the leave calendar is one
- * calendar for the whole company rather than each viewer's own.
+ * it as 30 September for anybody west of UTC, and a leave calendar belongs to
+ * a region rather than to each viewer.
  *
  * For the same reason none of this uses `resolveViewerTimezone()`. That helper
  * is right for a meeting, which happens at an instant, and wrong for a holiday,
@@ -26,25 +29,66 @@ const MONTHS = [
   "Dec",
 ];
 
+const ZONES = {
+  [LEAVE_REGION.CN]: "Asia/Shanghai",
+  [LEAVE_REGION.US]: "America/Los_Angeles",
+};
+
 /**
  * Label for the one place per view that says which calendar these dates are on.
  *
  * The zone is named in IANA form, the way `utils/dateTime.js` prints one, so
  * every zone the app shows reads the same. An offset would also go stale the
- * moment a zone changed its rules -- Asia/Shanghai has no daylight saving
- * today, but the name stays right either way.
+ * moment a zone changed its rules or moved to daylight saving time.
+ *
+ * @param {string} region One of LEAVE_REGION.
+ * @returns {string}
  */
-export const LEAVE_CALENDAR_ZONE_LABEL = "Dates in Asia/Shanghai";
+export const calendarZoneLabel = (region) =>
+  `Dates in ${ZONES[region] ?? ZONES[LEAVE_REGION.CN]}`;
 
 /**
  * The working week, shown beside each leave calendar so nobody has to work out
- * why a Saturday counts and a Monday does not.
+ * which days count.
  *
- * Written out rather than fetched: it mirrors `WEEKEND_WEEKDAYS` in
+ * Written out rather than fetched: it mirrors `REGION_RULES` in
  * `backend/leave/leave_policy.py`, and changing one means changing the other.
+ *
+ * @param {string} region One of LEAVE_REGION.
+ * @returns {string}
  */
-export const LEAVE_WORKWEEK_LABEL =
-  "Working days are Tuesday to Saturday. Sunday and Monday are days off.";
+export const workweekLabel = (region) =>
+  region === LEAVE_REGION.US
+    ? "Working days are Monday to Friday. Saturday and Sunday are days off."
+    : "Working days are Tuesday to Saturday. Sunday and Monday are days off.";
+
+const HOURS_PER_DAY = 8;
+
+/**
+ * Renders a length of leave in the unit its region counts in: whole days in
+ * the United States, hours as the server sent them in China.
+ *
+ * @param {string|number} hours
+ * @param {string} region One of LEAVE_REGION.
+ * @returns {string} e.g. `2 days` or `16.00 h`.
+ */
+export const formatAmount = (hours, region) => {
+  if (region !== LEAVE_REGION.US) return `${hours} h`;
+  const days = Number((Number(hours) / HOURS_PER_DAY).toFixed(2));
+  return `${days} ${Math.abs(days) === 1 ? "day" : "days"}`;
+};
+
+/**
+ * Reads a signed whole number of days as the hours the server keeps.
+ *
+ * @param {string} days As typed, e.g. `-1`.
+ * @returns {string} e.g. `-8.00`, or an empty string for anything else.
+ */
+export const daysToHours = (days) => {
+  const typed = days.trim();
+  if (!/^[+-]?\d+$/.test(typed) || Number(typed) === 0) return "";
+  return (Number(typed) * HOURS_PER_DAY).toFixed(2);
+};
 
 const parts = (iso) => {
   const [year, month, day] = iso.split("-");

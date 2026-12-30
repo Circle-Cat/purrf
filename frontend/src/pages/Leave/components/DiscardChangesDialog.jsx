@@ -11,7 +11,7 @@ import {
  * DiscardChangesDialog
  *
  * Asks before unsaved holiday calendar edits are thrown away, by changing the
- * year or leaving the tab. Closing it any other way keeps the edits.
+ * region or year or leaving the tab. Closing it any other way keeps the edits.
  *
  * @param {{isOpen: boolean, onStay: () => void, onDiscard: () => void}} props
  * @returns {JSX.Element}

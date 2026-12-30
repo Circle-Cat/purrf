@@ -102,7 +102,7 @@ describe("LeaveCalendarAdminPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
 
     expect(screen.getByDisplayValue("Golden Week")).toBeInTheDocument();
-    expect(api.getLeaveHolidays).not.toHaveBeenCalledWith(2027);
+    expect(api.getLeaveHolidays).not.toHaveBeenCalledWith("CN", 2027);
   });
 
   it("moves to the other year once the edits are given up", async () => {
@@ -115,7 +115,7 @@ describe("LeaveCalendarAdminPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
 
     await waitFor(() =>
-      expect(api.getLeaveHolidays).toHaveBeenCalledWith(2027),
+      expect(api.getLeaveHolidays).toHaveBeenCalledWith("CN", 2027),
     );
   });
 
@@ -133,7 +133,7 @@ describe("LeaveCalendarAdminPage", () => {
       screen.queryByText("Discard unsaved changes?"),
     ).not.toBeInTheDocument();
     await waitFor(() =>
-      expect(api.getLeaveHolidays).toHaveBeenCalledWith(2027),
+      expect(api.getLeaveHolidays).toHaveBeenCalledWith("CN", 2027),
     );
   });
 
@@ -209,7 +209,9 @@ describe("LeaveCalendarAdminPage", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Save the year" }));
 
-    expect(screen.getByText("Replace all of 2026?")).toBeInTheDocument();
+    expect(
+      screen.getByText("Replace all of 2026 for China?"),
+    ).toBeInTheDocument();
     expect(
       screen.getByText(/Anything you removed is deleted/),
     ).toBeInTheDocument();
@@ -244,7 +246,7 @@ describe("LeaveCalendarAdminPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Replace 2026" }));
 
     await waitFor(() => expect(api.replaceLeaveHolidays).toHaveBeenCalled());
-    expect(api.replaceLeaveHolidays.mock.calls[0][1]).toEqual([
+    expect(api.replaceLeaveHolidays.mock.calls[0][2]).toEqual([
       {
         name: "Golden Week",
         startDate: "2026-10-01",
@@ -293,5 +295,41 @@ describe("LeaveCalendarAdminPage", () => {
 
     const boxes = screen.getAllByLabelText("Exchangeable");
     expect(boxes).toHaveLength(1);
+  });
+
+  it("switches region, where nothing can be exchanged", async () => {
+    renderPage();
+    await screen.findByLabelText("Exchangeable");
+
+    fireEvent.change(screen.getByLabelText("Region"), {
+      target: { value: "US" },
+    });
+
+    await waitFor(() =>
+      expect(api.getLeaveHolidays).toHaveBeenLastCalledWith("US", 2026),
+    );
+    await screen.findByDisplayValue("National Day");
+    expect(screen.queryByLabelText("Exchangeable")).toBeNull();
+    expect(
+      screen.getByText(/Dates in America\/Los_Angeles/),
+    ).toBeInTheDocument();
+  });
+
+  it("asks before unsaved changes are lost to another region", async () => {
+    renderPage();
+    fireEvent.change(await screen.findByDisplayValue("National Day"), {
+      target: { value: "Edited" },
+    });
+
+    fireEvent.change(screen.getByLabelText("Region"), {
+      target: { value: "US" },
+    });
+
+    expect(screen.getByText("Discard unsaved changes?")).toBeInTheDocument();
+    expect(api.getLeaveHolidays).not.toHaveBeenCalledWith("US", 2026);
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    await waitFor(() =>
+      expect(api.getLeaveHolidays).toHaveBeenCalledWith("US", 2026),
+    );
   });
 });

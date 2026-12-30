@@ -2,6 +2,7 @@
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.common.leave_enums import LeaveRegion
 from backend.dto.leave_holiday_dto import (
     LeaveCalendarYearDto,
     LeaveHolidaySegmentInputDto,
@@ -30,7 +31,12 @@ class LeaveCalendarService:
         self.logger = logger
         self.leave_holiday_repository = leave_holiday_repository
 
-    async def get_year(self, session: AsyncSession, year: int) -> LeaveCalendarYearDto:
+    async def get_year(
+        self,
+        session: AsyncSession,
+        year: int,
+        region: LeaveRegion = LeaveRegion.CN,
+    ) -> LeaveCalendarYearDto:
         """One year of holidays, grouped into the segments the page shows.
 
         A year nobody has entered reads as empty rather than missing: the page
@@ -40,32 +46,38 @@ class LeaveCalendarService:
         Args:
             session: Active async session.
             year: The year to read.
+            region: Whose calendar.
 
         Returns:
             Its segments and its day total.
         """
-        holidays = await self.leave_holiday_repository.list_by_year(session, year)
+        holidays = await self.leave_holiday_repository.list_by_year(
+            session, region, year
+        )
         return LeaveCalendarYearDto(
             year=year,
             segments=group_into_segments(holidays),
             total_days=len(holidays),
         )
 
-    async def list_years(self, session: AsyncSession) -> LeaveHolidayYearsDto:
+    async def list_years(
+        self, session: AsyncSession, region: LeaveRegion = LeaveRegion.CN
+    ) -> LeaveHolidayYearsDto:
         """Which years hold rows, plus this year and next.
 
-        This year comes from the Beijing calendar day, not from the browser and
+        This year comes from the region's calendar day, not from the browser and
         not from the pod's UTC date. It is the only place in this slice that
         touches a clock.
 
         Args:
             session: Active async session.
+            region: Whose calendar.
 
         Returns:
             The entered years and the two the page must always offer.
         """
-        years = await self.leave_holiday_repository.list_years(session)
-        this_year = business_today().year
+        years = await self.leave_holiday_repository.list_years(session, region)
+        this_year = business_today(region).year
         return LeaveHolidayYearsDto(
             years=years, current_year=this_year, next_year=this_year + 1
         )
@@ -75,6 +87,7 @@ class LeaveCalendarService:
         session: AsyncSession,
         year: int,
         segments: list[LeaveHolidaySegmentInputDto],
+        region: LeaveRegion = LeaveRegion.CN,
     ) -> LeaveCalendarYearDto:
         """Replaces one year's holidays with the segments given.
 
@@ -90,6 +103,7 @@ class LeaveCalendarService:
             session: Active async session.
             year: The year being replaced.
             segments: Its complete segment list.
+            region: Whose calendar. The other region's is untouched.
 
         Returns:
             The year as stored.
@@ -98,16 +112,21 @@ class LeaveCalendarService:
             ValueError: The payload is empty or malformed. See
                 :func:`backend.leave.leave_calendar_segments.expand_segments`.
         """
-        holidays = expand_segments(year, segments)
-        await self.leave_holiday_repository.replace_year(session, year, holidays)
+        holidays = expand_segments(year, segments, region)
+        await self.leave_holiday_repository.replace_year(
+            session, region, year, holidays
+        )
         await session.commit()
-        return await self.get_year(session, year)
+        return await self.get_year(session, year, region)
 
-    def get_policy(self) -> LeavePolicyDto:
+    def get_policy(self, region: LeaveRegion = LeaveRegion.CN) -> LeavePolicyDto:
         """The read-only policy constants the page displays.
+
+        Args:
+            region: Whose weekend to report.
 
         Returns:
             The weekend, the working day length, the level hours and the two
             ceilings.
         """
-        return current_policy()
+        return current_policy(region)

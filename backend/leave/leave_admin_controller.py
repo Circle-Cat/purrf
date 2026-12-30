@@ -6,6 +6,7 @@ from backend.common.api_endpoints import (
     LEAVE_LEDGER_ENDPOINT,
 )
 from backend.common.fast_api_response_wrapper import api_response
+from backend.common.leave_enums import LeaveRegion
 from backend.dto.leave_overview_dto import LeaveOverviewDto
 from backend.common.permissions import Permission
 from backend.dto.leave_adjustment_dto import LeaveAdjustmentRequestDto
@@ -74,14 +75,16 @@ class LeaveAdminController:
     async def ledger(
         self,
         user_id: int | None = Query(None, ge=1, alias="userId"),
+        region: LeaveRegion | None = Query(None),
         page: int = Query(1, ge=1),
         page_size: int = Query(50, ge=1, le=200, alias="pageSize"),
     ):
-        """Paginated list of all ledger entries with an optional per-person filter."""
+        """Paginated list of all ledger entries by person or region."""
         async with self.database.session() as session:
             result = await self.leave_balance_service.list_ledger(
                 session,
                 user_id=user_id,
+                region=region,
                 page=page,
                 page_size=page_size,
             )

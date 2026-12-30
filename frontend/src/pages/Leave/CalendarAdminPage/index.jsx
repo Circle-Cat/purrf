@@ -9,19 +9,21 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { LEAVE_REGION, LEAVE_REGION_LABELS } from "@/constants/LeaveRequest";
 import DiscardChangesDialog from "@/pages/Leave/components/DiscardChangesDialog";
+import RegionSelect from "@/pages/Leave/components/RegionSelect";
 import { calendarProblems } from "@/pages/Leave/utils/calendarProblems";
 import SegmentRow from "@/pages/Leave/CalendarAdminPage/components/SegmentRow";
 import { useLeaveCalendarAdmin } from "@/pages/Leave/hooks/useLeaveCalendarAdmin";
 import {
-  LEAVE_CALENDAR_ZONE_LABEL,
-  LEAVE_WORKWEEK_LABEL,
+  calendarZoneLabel,
+  workweekLabel,
 } from "@/pages/Leave/utils/leaveDates";
 
 /**
  * LeaveCalendarAdminPage
  *
- * Where the company holidays for a year are entered.
+ * Where the company holidays for a year are entered, one region at a time.
  *
  * This is the only way holidays ever get into the system -- there is no data
  * migration for them -- and it is the calendar every leave request is measured
@@ -39,7 +41,7 @@ import {
  * nothing is written.
  *
  * Edits live only in this page until the year is saved, so moving to another
- * year asks first, and `onDirtyChange` lets the page around it ask before a
+ * region or year asks first, and `onDirtyChange` lets the page around it ask before a
  * tab switch unmounts it.
  *
  * @param {{onDirtyChange?: (isDirty: boolean) => void}} props
@@ -47,6 +49,8 @@ import {
  */
 const LeaveCalendarAdminPage = ({ onDirtyChange } = {}) => {
   const {
+    region,
+    setRegion,
     years,
     year,
     setYear,
@@ -71,15 +75,18 @@ const LeaveCalendarAdminPage = ({ onDirtyChange } = {}) => {
     return () => onDirtyChange?.(false);
   }, [isDirty, onDirtyChange]);
 
-  // A year asked for while edits are unsaved, waiting on the discard dialog.
-  const [pendingYear, setPendingYear] = useState(null);
+  // A region or year asked for while edits are unsaved, waiting on the discard
+  // dialog: `{region}` or `{year}`.
+  const [pendingChange, setPendingChange] = useState(null);
 
-  const changeYear = (next) => {
-    if (isDirty) {
-      setPendingYear(next);
-      return;
-    }
-    setYear(next);
+  const apply = (change) => {
+    if (change.region) setRegion(change.region);
+    else setYear(change.year);
+  };
+
+  const requestChange = (change) => {
+    if (isDirty) setPendingChange(change);
+    else apply(change);
   };
 
   const { byIndex: problemsByIndex, hasProblems } = calendarProblems(
@@ -110,19 +117,27 @@ const LeaveCalendarAdminPage = ({ onDirtyChange } = {}) => {
     <div className="space-y-5">
       <div className="flex justify-end">
         <span className="text-sm text-muted-foreground">
-          {LEAVE_CALENDAR_ZONE_LABEL} · {LEAVE_WORKWEEK_LABEL}
+          {calendarZoneLabel(region)} · {workweekLabel(region)}
         </span>
       </div>
 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex items-center gap-2">
+          <RegionSelect
+            id="calendar-region"
+            value={region}
+            disabled={isSaving}
+            onChange={(next) => requestChange({ region: next })}
+          />
           <Label htmlFor="calendar-year">Year</Label>
           <select
             id="calendar-year"
             className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
             value={year ?? ""}
             disabled={isSaving}
-            onChange={(event) => changeYear(Number(event.target.value))}
+            onChange={(event) =>
+              requestChange({ year: Number(event.target.value) })
+            }
           >
             {years.map((option) => (
               <option key={option} value={option}>
@@ -183,6 +198,7 @@ const LeaveCalendarAdminPage = ({ onDirtyChange } = {}) => {
                   index={index}
                   segment={segment}
                   isSaving={isSaving}
+                  canBeExchanged={region === LEAVE_REGION.CN}
                   onEdit={edit}
                   onRemove={remove}
                   problems={problemsByIndex[index]}
@@ -194,11 +210,11 @@ const LeaveCalendarAdminPage = ({ onDirtyChange } = {}) => {
       </Card>
 
       <DiscardChangesDialog
-        isOpen={pendingYear !== null}
-        onStay={() => setPendingYear(null)}
+        isOpen={pendingChange !== null}
+        onStay={() => setPendingChange(null)}
         onDiscard={() => {
-          setYear(pendingYear);
-          setPendingYear(null);
+          apply(pendingChange);
+          setPendingChange(null);
         }}
       />
 
@@ -208,12 +224,14 @@ const LeaveCalendarAdminPage = ({ onDirtyChange } = {}) => {
       >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{`Replace all of ${year}?`}</DialogTitle>
+            <DialogTitle>
+              {`Replace all of ${year} for ${LEAVE_REGION_LABELS[region]}?`}
+            </DialogTitle>
           </DialogHeader>
           {/* Said before it happens, not reported after: saving is the whole
               year, so anything taken off this page is deleted. */}
           <p className="text-sm text-muted-foreground">
-            {`Saving replaces every company holiday in ${year} with the ${segments.length} on this page, covering ${totalDays} days. Anything you removed is deleted.`}
+            {`Saving replaces every ${LEAVE_REGION_LABELS[region]} holiday in ${year} with the ${segments.length} on this page, covering ${totalDays} days. Anything you removed is deleted.`}
           </p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsConfirming(false)}>

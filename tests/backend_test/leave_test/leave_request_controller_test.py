@@ -16,7 +16,7 @@ from backend.common.api_endpoints import (
 )
 from backend.common.exceptions import ConflictError
 from backend.common.fast_api_error_handler import register_exception_handlers
-from backend.common.leave_enums import LeaveRequestType
+from backend.common.leave_enums import LeaveRegion, LeaveRequestType
 from backend.common.permissions import Permission
 from backend.dto.leave_request_dto import LeaveDecisionDto, LeaveRequestSubmitDto
 from backend.dto.user_context_dto import UserContextDto
@@ -98,6 +98,7 @@ class TestLeaveRequestController(unittest.IsolatedAsyncioTestCase):
 
         self.service.preview.assert_awaited_once_with(
             self.session,
+            user_id=10,
             request_type=LeaveRequestType.PAID,
             start_date=datetime.date(2026, 8, 13),
             end_date=datetime.date(2026, 8, 15),
@@ -143,6 +144,7 @@ class TestLeaveRequestController(unittest.IsolatedAsyncioTestCase):
         self.service.standing = AsyncMock(
             return_value=SimpleNamespace(
                 is_covered=True,
+                region=LeaveRegion.CN,
                 available=None,
                 pending=None,
                 used=None,
@@ -161,6 +163,7 @@ class TestLeaveRequestController(unittest.IsolatedAsyncioTestCase):
         self.service.standing = AsyncMock(
             return_value=SimpleNamespace(
                 is_covered=True,
+                region=LeaveRegion.CN,
                 available=None,
                 pending=None,
                 used=None,
@@ -181,6 +184,7 @@ class TestLeaveRequestController(unittest.IsolatedAsyncioTestCase):
         self.service.standing = AsyncMock(
             return_value=SimpleNamespace(
                 is_covered=True,
+                region=LeaveRegion.CN,
                 available=None,
                 pending=None,
                 used=None,

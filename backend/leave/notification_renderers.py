@@ -62,6 +62,7 @@ async def _render_submitted(session: AsyncSession, event: EventEntity):
         details.get("endDate"),
         details.get("hours"),
         leave.reason if leave is not None else None,
+        details.get("region"),
     )
 
 
@@ -113,4 +114,5 @@ async def _render_balance_adjusted(session: AsyncSession, event: EventEntity):
         details.get("effectiveDate"),
         details.get("note"),
         details.get("balanceHours"),
+        details.get("region"),
     )

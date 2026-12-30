@@ -208,7 +208,7 @@ describe("LeaveRequestsPage", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("starts a new request here, offering paid leave, sick leave and exchange", async () => {
+  it("starts a new request here, offering every kind of request China has", async () => {
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "New request" }));
 
@@ -218,7 +218,23 @@ describe("LeaveRequestsPage", () => {
     const types = Array.from(screen.getByLabelText("Type").options).map(
       (option) => option.value,
     );
-    expect(types).toEqual(["paid", "sick", "exchange"]);
+    expect(types).toEqual(["paid", "sick", "unpaid", "exchange"]);
+  });
+
+  it("follows the United States rules for somebody there", async () => {
+    api.getLeaveCoverage.mockResolvedValue(
+      envelope({ isCovered: true, region: "US" }),
+    );
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "New request" }));
+
+    expect(
+      screen.getByText("Dates in America/Los_Angeles"),
+    ).toBeInTheDocument();
+    const types = Array.from(screen.getByLabelText("Type").options).map(
+      (option) => option.value,
+    );
+    expect(types).toEqual(["paid", "unpaid"]);
   });
 
   it("tells the request form who will approve it", async () => {

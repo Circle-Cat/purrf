@@ -7,6 +7,7 @@ import { useAuth } from "@/context/auth";
 import LeaveApprovalsPanel from "@/pages/Leave/ApprovalsPage";
 import LeaveBalancesPanel from "@/pages/Leave/BalancesPage";
 import LeaveCalendarPanel from "@/pages/Leave/CalendarAdminPage";
+import { LEAVE_REGION } from "@/constants/LeaveRequest";
 import DiscardChangesDialog from "@/pages/Leave/components/DiscardChangesDialog";
 import { useLeaveEnabled } from "@/pages/Leave/hooks/useLeaveEnabled";
 import LedgerPage from "@/pages/Leave/LedgerPage";
@@ -46,6 +47,9 @@ const LeaveAdminPage = () => {
   const { permissions } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
+  // Shared by the balances and the ledger, so somebody's history opens in the
+  // region their balance was read in.
+  const [region, setRegion] = useState(LEAVE_REGION.CN);
   const [ledgerUserId, setLedgerUserId] = useState(null);
   const [ledgerPage, setLedgerPage] = useState(1);
   // Leaving the calendar tab unmounts it, and its unsaved edits with it.
@@ -81,6 +85,12 @@ const LeaveAdminPage = () => {
     setLedgerPage(1);
   };
 
+  const handleRegionChange = (next) => {
+    setRegion(next);
+    // The person picked may have no history in the other region.
+    handleLedgerUserChange(null);
+  };
+
   return (
     <div className="space-y-5">
       <h2 className="m-0 text-lg font-medium">Leave management</h2>
@@ -109,7 +119,11 @@ const LeaveAdminPage = () => {
         )}
         {isShown("balances") && (
           <TabsContent value="balances" className="pt-4">
-            <LeaveBalancesPanel onViewHistory={handleViewHistory} />
+            <LeaveBalancesPanel
+              region={region}
+              onRegionChange={handleRegionChange}
+              onViewHistory={handleViewHistory}
+            />
           </TabsContent>
         )}
         {isShown("calendar") && (
@@ -121,8 +135,10 @@ const LeaveAdminPage = () => {
           <TabsContent value="ledger" className="pt-4">
             <LedgerPage
               userId={ledgerUserId}
+              region={region}
               page={ledgerPage}
               onUserChange={handleLedgerUserChange}
+              onRegionChange={handleRegionChange}
               onPageChange={setLedgerPage}
             />
           </TabsContent>

@@ -15,6 +15,7 @@ from backend.common.leave_enums import (
     LEAVE_LEDGER_SUBJECT,
     LeaveEntryType,
     LeaveEvent,
+    LeaveRegion,
 )
 from backend.leave.leave_adjustment_service import LeaveAdjustmentService
 
@@ -31,7 +32,10 @@ class LeaveAdjustmentServiceTest(IsolatedAsyncioTestCase):
             entries[0].leave_ledger_id = LEDGER_ID
 
         self.ledger_repository.add_entries = AsyncMock(side_effect=_assign_id)
-        self.ledger_repository.balance = AsyncMock(return_value=Decimal("40.00"))
+        self.request_service = MagicMock()
+        self.request_service.held = AsyncMock(
+            return_value=(LeaveRegion.CN, Decimal("40.00"))
+        )
         self.users_repository = MagicMock()
         self.users_repository.get_user_by_user_id = AsyncMock(return_value=MagicMock())
         self.session = MagicMock()
@@ -40,6 +44,7 @@ class LeaveAdjustmentServiceTest(IsolatedAsyncioTestCase):
             logger=self.logger,
             leave_ledger_repository=self.ledger_repository,
             users_repository=self.users_repository,
+            leave_request_service=self.request_service,
         )
         clock = patch("backend.leave.leave_adjustment_service.business_today")
         self.business_today = clock.start()
@@ -94,11 +99,38 @@ class LeaveAdjustmentServiceTest(IsolatedAsyncioTestCase):
     async def test_the_new_balance_is_read_back_after_writing(self):
         """The admin dialog shows it, and a second non-zero figure is the only
         signal that stops the same carry-over being keyed in twice."""
-        self.ledger_repository.balance.return_value = Decimal("32.00")
+        self.request_service.held.return_value = (LeaveRegion.CN, Decimal("32.00"))
 
         result = await self._adjust()
 
         self.assertEqual(result.balance_hours, "32.00")
+
+    async def test_a_united_states_adjustment_belongs_to_this_years_allowance(self):
+        self.request_service.held.return_value = (LeaveRegion.US, Decimal("32.00"))
+
+        with self.assertRaisesRegex(ValueError, "counted by year"):
+            await self._adjust(effective_date=datetime.date(2025, 12, 31))
+        self.ledger_repository.add_entries.assert_not_awaited()
+
+        await self._adjust(effective_date=datetime.date(2026, 8, 20))
+
+        self.assertIs(self._written().region, LeaveRegion.US)
+        self.assertEqual(self.record_event.await_args.kwargs["details"]["region"], "US")
+
+    async def test_a_united_states_adjustment_is_whole_days(self):
+        self.request_service.held.return_value = (LeaveRegion.US, Decimal("32.00"))
+
+        with self.assertRaisesRegex(ValueError, "whole days only"):
+            await self._adjust(
+                hours=Decimal("-4.00"), effective_date=datetime.date(2026, 8, 20)
+            )
+        self.ledger_repository.add_entries.assert_not_awaited()
+
+        await self._adjust(
+            hours=Decimal("-16.00"), effective_date=datetime.date(2026, 8, 20)
+        )
+
+        self.assertEqual(self._written().hours, Decimal("-16.00"))
 
     async def test_the_write_is_committed(self):
         """The session does not commit on its own: without this the request
@@ -223,6 +255,7 @@ class LeaveAdjustmentServiceTest(IsolatedAsyncioTestCase):
                 "effectiveDate": "2026-03-02",
                 "note": "Leave taken before launch",
                 "balanceHours": "40.00",
+                "region": "CN",
             },
         )
 
@@ -242,15 +275,20 @@ class LeaveAdjustmentServiceTest(IsolatedAsyncioTestCase):
 
         def _balance(*_args, **_kwargs):
             order.append("balance")
-            return Decimal("40.00")
+            return LeaveRegion.CN, Decimal("40.00")
 
-        self.ledger_repository.balance.side_effect = _balance
+        def _write(_session, entries):
+            entries[0].leave_ledger_id = LEDGER_ID
+            order.append("write")
+
+        self.request_service.held.side_effect = _balance
+        self.ledger_repository.add_entries.side_effect = _write
         self.record_event.side_effect = lambda *a, **kw: order.append("event")
         self.session.commit.side_effect = lambda: order.append("commit")
 
         await self._adjust()
 
-        self.assertEqual(order, ["balance", "event", "commit"])
+        self.assertEqual(order, ["balance", "write", "balance", "event", "commit"])
 
     async def test_a_refused_adjustment_tells_nobody(self):
         with self.assertRaises(ValueError):

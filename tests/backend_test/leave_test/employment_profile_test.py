@@ -1,10 +1,12 @@
 import unittest
 
+from backend.common.leave_enums import LeavePlan
 from backend.leave.employment_profile import (
     EmploymentProfile,
     ProfileProblem,
     build_employment_profile,
     is_in_leave_scope,
+    leave_plan,
 )
 
 
@@ -117,43 +119,62 @@ class BuildEmploymentProfileTest(unittest.TestCase):
         self.assertEqual(profile.problems, ())
 
 
-class IsInLeaveScopeTest(unittest.TestCase):
-    """Who the leave system covers, judged on the two Azure fields it can see.
-
-    ``users.is_internal`` is the third condition and is checked by the caller,
-    which has the purrf row; this function only sees the Graph payload.
-    """
+class LeavePlanTest(unittest.TestCase):
+    """Which rules somebody falls under, judged on their Azure record."""
 
     def _raw(self, **overrides) -> dict:
         raw = {
+            "mail": "Alice@circlecat.org",
             "employeeType": "Full-time Employee",
             "officeLocation": "CN-CAN-ZQ",
         }
         raw.update(overrides)
         return raw
 
-    def test_full_time_china_employee_is_in_scope(self):
-        self.assertTrue(is_in_leave_scope(self._raw()))
+    def test_the_office_decides_the_region(self):
+        for office, employee_type, plan in (
+            ("CN-CAN-ZQ", "Full-time Employee", LeavePlan.CN_FULL_TIME),
+            ("Remote", "Full-time Employee", LeavePlan.CN_FULL_TIME),
+            ("CN-CAN-ZQ", "Intern", None),
+            ("CN-CAN-ZQ", None, None),
+            ("US-CA-SFO", "Full-time Employee", LeavePlan.US),
+            ("US-CA-SFO", "Intern", LeavePlan.US),
+            ("Remote - US", None, LeavePlan.US),
+            ("US_CA_SFO", None, LeavePlan.US),
+            # "us" inside another word is not the United States.
+            ("Augusta House", "Intern", None),
+            (None, "Full-time Employee", None),
+            ("  ", "Full-time Employee", None),
+        ):
+            with self.subTest(office=office, employee_type=employee_type):
+                self.assertIs(
+                    leave_plan(
+                        self._raw(officeLocation=office, employeeType=employee_type)
+                    ),
+                    plan,
+                )
 
-    def test_intern_is_out_of_scope(self):
-        self.assertFalse(is_in_leave_scope(self._raw(employeeType="Intern")))
+    def test_only_the_employees_group_is_covered(self):
+        self.assertTrue(is_in_leave_scope(self._raw(), frozenset({"alice"})))
+        self.assertFalse(is_in_leave_scope(self._raw(), frozenset({"bob"})))
 
-    def test_non_china_office_is_out_of_scope(self):
-        self.assertFalse(is_in_leave_scope(self._raw(officeLocation="US-CA-SFO")))
+    def test_a_united_states_profile_needs_no_hire_date_or_level(self):
+        profile = build_employment_profile(
+            self._raw(
+                officeLocation="US-CA-SFO",
+                jobTitle="Software Engineer (L9)",
+                employeeHireDate=None,
+                # 1 July in Beijing and UTC, still 30 June in Los Angeles.
+                employeeLeaveDateTime="2027-07-01T05:00:00Z",
+                managerLdap="bob",
+            )
+        )
 
-    def test_missing_employee_type_is_out_of_scope(self):
-        self.assertFalse(is_in_leave_scope(self._raw(employeeType=None)))
-
-    def test_missing_office_location_is_out_of_scope(self):
-        self.assertFalse(is_in_leave_scope(self._raw(officeLocation=None)))
-
-    def test_china_prefix_match_is_anchored_at_the_start(self):
-        """`ACN-` must not pass by containing `CN-`."""
-        self.assertFalse(is_in_leave_scope(self._raw(officeLocation="ACN-XYZ")))
-
-    def test_bare_cn_without_a_separator_is_out_of_scope(self):
-        """The documented shape is `CN-CAN-ZQ`; a bare `CN` is not it."""
-        self.assertFalse(is_in_leave_scope(self._raw(officeLocation="CN")))
+        self.assertIs(profile.plan, LeavePlan.US)
+        self.assertIsNone(profile.level)
+        self.assertEqual(profile.annual_hours, 0)
+        self.assertEqual(profile.leave_date, "2027-06-30")
+        self.assertEqual(profile.problems, ())
 
 
 class TestAccountEnabled(unittest.TestCase):

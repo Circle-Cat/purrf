@@ -5,6 +5,7 @@ import unittest
 from http import HTTPStatus
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from backend.common.leave_enums import LeaveRegion
 from backend.common.permissions import Permission
 from backend.dto.leave_holiday_dto import (
     LeaveCalendarReplaceRequestDto,
@@ -69,7 +70,9 @@ class TestLeaveCalendarController(unittest.IsolatedAsyncioTestCase):
     async def test_reading_a_year_delegates_to_the_service(self):
         response = await self.controller.get_year(2026)
 
-        self.service.get_year.assert_awaited_once_with(self.session, 2026)
+        self.service.get_year.assert_awaited_once_with(
+            self.session, 2026, LeaveRegion.CN
+        )
         self.assertEqual(response["data"].year, 2026)
 
     async def test_replacing_a_year_passes_the_segments_through(self):
@@ -87,15 +90,32 @@ class TestLeaveCalendarController(unittest.IsolatedAsyncioTestCase):
         response = await self.controller.replace_year(2026, payload, self.ctx)
 
         self.service.replace_year.assert_awaited_once_with(
-            self.session, 2026, payload.segments
+            self.session, 2026, payload.segments, LeaveRegion.CN
         )
         self.assertEqual(response["data"].total_days, 3)
 
     async def test_listing_the_entered_years_delegates(self):
         response = await self.controller.list_years()
 
-        self.service.list_years.assert_awaited_once_with(self.session)
+        self.service.list_years.assert_awaited_once_with(self.session, LeaveRegion.CN)
         self.assertEqual(response["data"].next_year, 2027)
+
+    async def test_every_route_passes_the_region_asked_for(self):
+        payload = LeaveCalendarReplaceRequestDto(segments=[])
+
+        await self.controller.get_year(2027, LeaveRegion.US)
+        await self.controller.replace_year(2027, payload, self.ctx, LeaveRegion.US)
+        await self.controller.list_years(LeaveRegion.US)
+        policy = await self.controller.get_policy(LeaveRegion.US)
+
+        self.service.get_year.assert_awaited_once_with(
+            self.session, 2027, LeaveRegion.US
+        )
+        self.service.replace_year.assert_awaited_once_with(
+            self.session, 2027, [], LeaveRegion.US
+        )
+        self.service.list_years.assert_awaited_once_with(self.session, LeaveRegion.US)
+        self.assertIsNotNone(policy["data"])
 
     async def test_the_policy_route_needs_no_session(self):
         """The constants are in code, so this route reads nothing."""

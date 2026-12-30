@@ -11,17 +11,18 @@ from sqlalchemy import (
     Numeric,
     String,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.common.base import Base
-from backend.common.leave_enums import LeaveEntryType
+from backend.common.leave_enums import LeaveEntryType, LeaveRegion
 
 
 class LeaveLedgerEntity(Base):
     """Append-only record of every hour granted to or spent by one person.
 
-    A balance is the signed sum of these rows. There is no balance column
+    A balance is the signed sum of these rows within one region. There is no balance column
     anywhere and no second source of truth, so nothing can disagree with the
     history.
 
@@ -56,6 +57,18 @@ class LeaveLedgerEntity(Base):
             values_callable=lambda obj: [e.value for e in obj],
         ),
         nullable=False,
+    )
+    # Which region's rules the hours belong to. Somebody who moves between the
+    # two leaves what they held behind: neither balance counts the other's rows.
+    region: Mapped[LeaveRegion] = mapped_column(
+        Enum(
+            LeaveRegion,
+            name="leave_region_enum",
+            values_callable=lambda obj: [e.value for e in obj],
+        ),
+        nullable=False,
+        default=LeaveRegion.CN,
+        server_default=text("'CN'"),
     )
     # Signed: grants are positive, deductions negative. A level change carries
     # zero -- it is a marker, not money, so a balance needs no type filter.

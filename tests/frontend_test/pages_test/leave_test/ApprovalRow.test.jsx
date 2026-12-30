@@ -369,4 +369,24 @@ describe("ApprovalRow", () => {
 
     expect(screen.getByText(/Unknown employee/)).toBeInTheDocument();
   });
+
+  it("counts United States leave in days and names the year", () => {
+    render(
+      <ApprovalRow
+        row={row({
+          region: "US",
+          balanceBefore: "48.00",
+          balanceAfter: "24.00",
+          balanceYear: 2027,
+        })}
+        isDecidable
+        isDeciding={false}
+        onDecide={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Balance after (2027)")).toBeInTheDocument();
+    expect(screen.getByText("3 days")).toBeInTheDocument();
+    expect(screen.getByText("from 6 days")).toBeInTheDocument();
+  });
 });

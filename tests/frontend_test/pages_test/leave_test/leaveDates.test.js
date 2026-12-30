@@ -1,12 +1,15 @@
 import { describe, test, expect } from "vitest";
 
 import {
-  LEAVE_CALENDAR_ZONE_LABEL,
+  calendarZoneLabel,
+  daysToHours,
+  formatAmount,
   formatBusinessDate,
   formatBusinessRange,
   formatDaysNotCounted,
   formatTimeSpan,
   formatWorkdays,
+  workweekLabel,
 } from "@/pages/Leave/utils/leaveDates";
 
 describe("formatBusinessDate", () => {
@@ -58,11 +61,40 @@ describe("formatTimeSpan", () => {
   });
 });
 
-describe("LEAVE_CALENDAR_ZONE_LABEL", () => {
-  test("names the zone the dates belong to", () => {
-    // Company holidays are one calendar for the whole company, so the label is
-    // fixed rather than taken from the viewer's profile.
-    expect(LEAVE_CALENDAR_ZONE_LABEL).toContain("Shanghai");
+describe("calendarZoneLabel", () => {
+  test("names the zone the region's dates belong to", () => {
+    expect(calendarZoneLabel("CN")).toBe("Dates in Asia/Shanghai");
+    expect(calendarZoneLabel("US")).toBe("Dates in America/Los_Angeles");
+  });
+});
+
+describe("daysToHours", () => {
+  test("reads signed whole days", () => {
+    expect(daysToHours(" -1 ")).toBe("-8.00");
+    expect(daysToHours("+2")).toBe("16.00");
+  });
+
+  test("gives nothing for part days, zero or words", () => {
+    for (const typed of ["", "0.5", "-8.00", "0", "-0", "two"]) {
+      expect(daysToHours(typed)).toBe("");
+    }
+  });
+});
+
+describe("workweekLabel", () => {
+  test("gives each region its own weekend", () => {
+    expect(workweekLabel("CN")).toContain("Sunday and Monday are days off");
+    expect(workweekLabel("US")).toContain("Saturday and Sunday are days off");
+  });
+});
+
+describe("formatAmount", () => {
+  test("counts days in the United States and hours in China", () => {
+    expect(formatAmount("16.00", "US")).toBe("2 days");
+    expect(formatAmount("-8.00", "US")).toBe("-1 day");
+    expect(formatAmount("0.00", "US")).toBe("0 days");
+    expect(formatAmount("16.00", "CN")).toBe("16.00 h");
+    expect(formatAmount("16.00", undefined)).toBe("16.00 h");
   });
 });
 

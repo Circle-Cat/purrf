@@ -3,12 +3,13 @@ from decimal import Decimal
 from unittest import main, IsolatedAsyncioTestCase
 from unittest.mock import MagicMock, AsyncMock
 
-from backend.common.leave_enums import LeaveEntryType
+from backend.common.leave_enums import LeaveEntryType, LeaveRegion
 from backend.common.permissions import AZURE_MANAGER_GRANT_SOURCE, Permission
 from backend.leave.leave_participants import ResolvedParticipants
 
 from backend.leave.employment_sync_service import (
     EmploymentSyncService,
+    DISABLED_EMPLOYEES_KEY,
     EMPLOYEES_GROUP_KEY,
     LEAVE_EMPLOYMENT_KEY,
 )
@@ -70,6 +71,8 @@ class EmploymentSyncServiceTest(IsolatedAsyncioTestCase):
         )
         self.permissions_repository.grant = AsyncMock()
         self.permissions_repository.revoke_from_source = AsyncMock()
+        self.annual_grants = MagicMock()
+        self.annual_grants.settle = AsyncMock()
         self.requests_repository = MagicMock()
         self.requests_repository.approvers_with_pending = AsyncMock(return_value=set())
         self.service = EmploymentSyncService(
@@ -82,6 +85,7 @@ class EmploymentSyncServiceTest(IsolatedAsyncioTestCase):
             self.resolver,
             self.permissions_repository,
             self.requests_repository,
+            self.annual_grants,
         )
 
     def _cached(self, level="L3", annual_hours=80):
@@ -105,10 +109,11 @@ class EmploymentSyncServiceTest(IsolatedAsyncioTestCase):
             for entry in call.args[1]
         ]
 
-    def _stub_redis(self, employee_ldaps, cached_profiles):
-        """Routes hgetall by key -- group membership and profiles are two hashes."""
+    def _stub_redis(self, employee_ldaps, cached_profiles, disabled_ldaps=()):
+        """Routes hgetall by key -- group membership and profiles are separate hashes."""
         by_key = {
             EMPLOYEES_GROUP_KEY: {ldap: "Display Name" for ldap in employee_ldaps},
+            DISABLED_EMPLOYEES_KEY: {ldap: "Display Name" for ldap in disabled_ldaps},
             LEAVE_EMPLOYMENT_KEY: cached_profiles,
         }
         self.redis_client.hgetall.side_effect = lambda key: by_key.get(key, {})
@@ -157,6 +162,7 @@ class EmploymentSyncServiceTest(IsolatedAsyncioTestCase):
         self.assertEqual(
             json.loads(written["alice"]),
             {
+                "plan": "cn_full_time",
                 "level": "L3",
                 "annual_hours": 80,
                 "hire_date": "2024-03-01",
@@ -310,6 +316,84 @@ class EmploymentSyncServiceTest(IsolatedAsyncioTestCase):
         self.assertEqual(self._level_changes(), [])
         self.logger.warning.assert_called()
 
+    async def test_moving_to_the_united_states_is_recorded_whatever_the_level(self):
+        self.microsoft_service.get_all_microsoft_members = AsyncMock(
+            return_value=[
+                make_graph_user(
+                    "id-alice", "alice@circlecat.org", office_location="US-CA-SFO"
+                )
+            ]
+        )
+        self.resolver.resolve.return_value = ResolvedParticipants(
+            by_ldap={"alice": 10}, unresolved=(), not_internal=()
+        )
+        self._stub_redis(
+            employee_ldaps=["alice"], cached_profiles={"alice": self._cached()}
+        )
+
+        await self.service.sync_employment_profiles_to_redis()
+
+        (change,) = self._level_changes()
+        self.assertEqual(change.note, "China -> United States")
+        self.assertEqual(change.annual_hours_before, 80)
+        self.assertEqual(change.annual_hours_after, 0)
+        self.assertIs(change.region, LeaveRegion.US)
+
+    async def test_disabled_members_alone_are_a_failed_read(self):
+        self.microsoft_service.get_all_microsoft_members = AsyncMock(
+            return_value=[
+                make_graph_user("id-off", "off@circlecat.org", account_enabled=False)
+            ]
+        )
+        self._stub_redis(
+            employee_ldaps=[],
+            cached_profiles={"alice": self._cached()},
+            disabled_ldaps=["off"],
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "kept them all"):
+            await self.service.sync_employment_profiles_to_redis()
+
+    async def test_yearly_leave_is_settled_for_the_united_states_only(self):
+        self.microsoft_service.get_all_microsoft_members = AsyncMock(
+            return_value=[
+                make_graph_user("id-alice", "alice@circlecat.org"),
+                make_graph_user(
+                    "id-uma", "Uma@circlecat.org", office_location="US-CA-SFO"
+                ),
+                make_graph_user(
+                    "id-gone",
+                    "gone@circlecat.org",
+                    office_location="US-CA-SFO",
+                    leave_date="2020-01-01T00:00:00Z",
+                ),
+                make_graph_user(
+                    "id-off",
+                    "off@circlecat.org",
+                    office_location="US-CA-SFO",
+                    account_enabled=False,
+                ),
+                make_graph_user(
+                    "id-vol", "vol@circlecat.org", office_location="US-CA-SFO"
+                ),
+            ]
+        )
+        self._stub_redis(
+            employee_ldaps=["alice", "uma", "gone"],
+            cached_profiles={},
+            disabled_ldaps=["off"],
+        )
+        pipe = self.redis_client.pipeline.return_value
+
+        await self.service.sync_employment_profiles_to_redis()
+
+        self.annual_grants.settle.assert_awaited_once_with(["uma"])
+        written = pipe.hset.call_args.kwargs["mapping"]
+        self.assertEqual(json.loads(written["uma"])["plan"], "us")
+        self.assertEqual(json.loads(written["alice"])["plan"], "cn_full_time")
+        self.assertIs(json.loads(written["off"])["account_enabled"], False)
+        self.assertNotIn("vol", written)
+
     async def test_nobody_changing_level_writes_no_ledger_row(self):
         """The ordinary night: the only resolve is the managers' one."""
         self.microsoft_service.get_all_microsoft_members = AsyncMock(
@@ -393,6 +477,7 @@ class EmploymentSyncServiceTest(IsolatedAsyncioTestCase):
     async def test_writes_nothing_when_no_profile_changed(self):
         unchanged = json.dumps(
             {
+                "plan": "cn_full_time",
                 "level": "L3",
                 "annual_hours": 80,
                 "hire_date": "2024-03-01",
@@ -519,6 +604,8 @@ class ApproverGrantSyncTest(IsolatedAsyncioTestCase):
         self.permissions_repository.revoke_from_source = AsyncMock(
             side_effect=lambda *a, **kw: self.events.append("revoke")
         )
+        self.annual_grants = MagicMock()
+        self.annual_grants.settle = AsyncMock()
         self.requests_repository = MagicMock()
         self.requests_repository.approvers_with_pending = AsyncMock(return_value=set())
         self.service = EmploymentSyncService(
@@ -531,6 +618,7 @@ class ApproverGrantSyncTest(IsolatedAsyncioTestCase):
             self.resolver,
             self.permissions_repository,
             self.requests_repository,
+            self.annual_grants,
         )
 
     async def _resolve(self, session, ldaps):
@@ -542,6 +630,10 @@ class ApproverGrantSyncTest(IsolatedAsyncioTestCase):
 
     def _directory(self, *pairs):
         """One in-scope employee per (employee, manager) pair."""
+        group = {employee: "Display Name" for employee, _ in pairs}
+        self.redis_client.hgetall.side_effect = lambda key: (
+            group if key == EMPLOYEES_GROUP_KEY else {}
+        )
         self.microsoft_service.get_all_microsoft_members = AsyncMock(
             return_value=[
                 make_graph_user(

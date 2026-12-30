@@ -3,7 +3,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 import LedgerPage from "@/pages/Leave/LedgerPage";
 import { useLeaveLedger } from "@/pages/Leave/hooks/useLeaveLedger";
-import { LEAVE_CALENDAR_ZONE_LABEL } from "@/pages/Leave/utils/leaveDates";
 
 vi.mock("@/pages/Leave/hooks/useLeaveLedger", () => ({
   useLeaveLedger: vi.fn(),
@@ -19,8 +18,10 @@ describe("LeaveLedgerPage (LedgerTab)", () => {
 
   const defaultProps = {
     userId: null,
+    region: "US",
     page: 1,
     onUserChange: vi.fn(),
+    onRegionChange: vi.fn(),
     onPageChange: vi.fn(),
   };
 
@@ -77,6 +78,23 @@ describe("LeaveLedgerPage (LedgerTab)", () => {
     expect(defaultProps.onUserChange).toHaveBeenCalledWith(42);
   });
 
+  it("asks for the other region when it is picked", () => {
+    mockUseLeaveLedger.mockReturnValue({
+      entries: [],
+      totalEntries: 0,
+      isLoading: false,
+      loadError: false,
+    });
+
+    render(<LedgerPage {...defaultProps} />);
+    expect(screen.getByLabelText("Region")).toHaveValue("US");
+    fireEvent.change(screen.getByLabelText("Region"), {
+      target: { value: "CN" },
+    });
+
+    expect(defaultProps.onRegionChange).toHaveBeenCalledWith("CN");
+  });
+
   it("passes props to useLeaveLedger hook correctly", () => {
     mockUseLeaveLedger.mockReturnValue({
       entries: [],
@@ -89,6 +107,7 @@ describe("LeaveLedgerPage (LedgerTab)", () => {
 
     expect(mockUseLeaveLedger).toHaveBeenCalledWith({
       userId: 42,
+      region: "US",
       page: 2,
       pageSize: 50,
     });
@@ -262,7 +281,9 @@ describe("LeaveLedgerPage (LedgerTab)", () => {
 
     render(<LedgerPage {...defaultProps} />);
 
-    expect(screen.getByText(LEAVE_CALENDAR_ZONE_LABEL)).toBeInTheDocument();
+    expect(
+      screen.getByText("Dates in America/Los_Angeles"),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/Showing/i)).not.toBeInTheDocument();
   });
 

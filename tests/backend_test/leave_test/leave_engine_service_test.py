@@ -12,8 +12,9 @@ from decimal import Decimal
 from unittest import IsolatedAsyncioTestCase, main
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from backend.common.leave_enums import LeaveEntryType
+from backend.common.leave_enums import LeaveEntryType, LeaveRegion
 from backend.entity.leave_ledger_entity import LeaveLedgerEntity
+from backend.leave.annual_allowance import AllowanceYear
 from backend.leave.leave_engine_service import LeaveEngineService
 from backend.leave.leave_participants import ResolvedParticipants
 
@@ -38,8 +39,10 @@ def _profile(
     leave_date=None,
     account_enabled=True,
     problems=None,
+    plan="cn_full_time",
 ):
     return json.dumps({
+        "plan": plan,
         "level": level,
         "annual_hours": annual_hours,
         "hire_date": hire_date,
@@ -71,6 +74,7 @@ class LeaveEngineServiceTest(IsolatedAsyncioTestCase):
         self.repository.balances_by_user_ids = AsyncMock(return_value={})
         self.users = MagicMock()
         self.users.get_all_by_ids = AsyncMock(return_value=[])
+        self.allowance = MagicMock()
         self.service = LeaveEngineService(
             logger=self.logger,
             redis_client=self.redis_client,
@@ -79,6 +83,7 @@ class LeaveEngineServiceTest(IsolatedAsyncioTestCase):
             leave_ledger_repository=self.repository,
             users_repository=self.users,
             leave_request_repository=self.requests,
+            annual_allowance=self.allowance,
         )
 
     def _directory(self, profiles, resolved=None):
@@ -243,6 +248,49 @@ class TestWeeklyAccrual(LeaveEngineServiceTest):
 
         self.assertEqual(report.unreadable, ("ann",))
         self.assertEqual(report.paid, 1)
+
+
+class TestUnitedStates(LeaveEngineServiceTest):
+    def _united_states(self, **overrides):
+        return _profile(
+            level=None, annual_hours=0, hire_date=None, plan="us", **overrides
+        )
+
+    async def test_nothing_accrues_and_no_hire_date_is_asked_for(self):
+        self._directory({"uma": self._united_states()})
+
+        report = await self.service.run_weekly_accrual(self.session, today=MID_YEAR)
+
+        self.assertEqual(self._written(), [])
+        self.assertEqual(report.skipped_no_hire_date, ())
+
+    async def test_the_carryover_ceiling_is_china_only(self):
+        self._directory({"uma": self._united_states()})
+        self.repository.balance.return_value = Decimal("48.00")
+
+        with patch("backend.leave.leave_engine_service.MAX_CARRYOVER_HOURS", 0):
+            await self.service.run_annual_close(self.session, today=NEW_YEAR)
+
+        self.assertEqual(self._written(), [])
+
+    async def test_the_overview_shows_this_years_allowance(self):
+        self._directory({"uma": self._united_states()})
+        self.repository.balances_by_user_ids.return_value = {10: Decimal("999.00")}
+        self.allowance.year = AsyncMock(
+            return_value=AllowanceYear(
+                remaining=Decimal("32.00"),
+                pending=Decimal("8.00"),
+                used=Decimal("16.00"),
+            )
+        )
+
+        overview = await self.service.overview(self.session, today=MID_YEAR)
+
+        (held,) = overview.people
+        self.assertIs(held.region, LeaveRegion.US)
+        self.assertEqual(held.annual_hours, 48)
+        self.assertEqual(held.balance, Decimal("32.00"))
+        self.assertEqual(held.available, Decimal("24.00"))
 
 
 class TestJobLock(LeaveEngineServiceTest):
