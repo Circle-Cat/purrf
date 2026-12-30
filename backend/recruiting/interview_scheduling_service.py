@@ -14,6 +14,7 @@ from backend.common.exceptions import MeetingGoneError
 from backend.common.name_utils import display_name_or_id
 from backend.common.wall_clock import wall_clock_to_utc
 from backend.common.recruiting_enums import ApplicationStage, RecruitingEvent
+from backend.communication.email_templates import INTERVIEW_MEET_TROUBLE_NOTE
 from backend.dto.interview_dto import InterviewDto, InterviewScheduleRequestDto
 from backend.dto.user_context_dto import UserContextDto
 from backend.notification_management.event_recorder import record_event
@@ -306,6 +307,7 @@ class InterviewSchedulingService:
                 end_utc,
                 attendee_ids,
                 calendar_id=self.interview_calendar_id,
+                description=INTERVIEW_MEET_TROUBLE_NOTE,
             )
         except Exception as e:
             self.logger.error(

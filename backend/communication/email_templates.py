@@ -36,6 +36,13 @@ _PLACEHOLDER_RE = re.compile(r"\{\{(\w+)\}\}")
 # collapsed the block out of a quoted reply. All it added was a stray line.
 _SIGNATURE = "<p>Best,<br><strong>{{sender_name}}</strong><br>Circle Cat Inc.</p>"
 
+# Also the description of the interview's Calendar event.
+INTERVIEW_MEET_TROUBLE_NOTE = (
+    "If you have trouble entering the Google Meet or are waiting alone for more "
+    "than 10 minutes, please email your interviewer so we can get things back on "
+    "track right away."
+)
+
 # The sender picks the window that suits the applicant's time zone.
 _TIME_WINDOW = "[9 AM TO 4 PM BJT / 8 PM TO 3 AM ET / 5 PM TO 12 AM PT]"
 
@@ -164,7 +171,8 @@ _INTERVIEW_SCHEDULED = EmailTemplate(
         "that invite</strong> to confirm your attendance and to ensure the link is saved to your "
         "calendar.</p>"
         "<p>If you need any accommodations or a schedule adjustment, please reply to this email and let us "
-        "know. We're happy to help.</p>" + _SIGNATURE
+        "know. We're happy to help.</p>"
+        f"<p>{INTERVIEW_MEET_TROUBLE_NOTE}</p>" + _SIGNATURE
     ),
 )
 
