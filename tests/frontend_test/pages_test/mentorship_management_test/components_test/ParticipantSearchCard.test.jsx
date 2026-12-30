@@ -795,7 +795,52 @@ describe("ParticipantSearchCard", () => {
         "Approval",
         "Account",
         "Pair",
+        "Rounds taken part",
+        "Last round",
       ]);
+    });
+
+    it.each([
+      ["Eligible for matching", "/?round=7&eligible=1"],
+      ["Needs exemption", "/?round=7&needsExemption=1"],
+    ])("leaves the past rounds columns out of the %s list", async (_, url) => {
+      searchParticipants.mockResolvedValue(resultsOf([participantRow()]));
+      await renderCard({ url });
+      await screen.findByText("Alice Doe");
+
+      expect(screen.queryByText("Rounds taken part")).not.toBeInTheDocument();
+      expect(screen.queryByText("Last round")).not.toBeInTheDocument();
+    });
+
+    it("shows how many other rounds each person took part in and the latest", async () => {
+      searchParticipants.mockResolvedValue(
+        resultsOf([
+          participantRow({ roundsTakenPart: 2, lastRoundName: "Fall 2025" }),
+          participantRow({
+            userId: 12,
+            preferredName: "Ben",
+            roundsTakenPart: 0,
+            lastRoundName: null,
+          }),
+        ]),
+      );
+      await renderCard({ url: SEARCHED_PARTICIPANTS });
+
+      const alice = await screen.findByText("Alice Doe");
+      expect(cellOf(alice, "Rounds taken part")).toHaveTextContent(/^2$/);
+      expect(cellOf(alice, "Last round")).toHaveTextContent("Fall 2025");
+      const ben = screen.getByText("Ben");
+      expect(cellOf(ben, "Rounds taken part")).toHaveTextContent(/^0$/);
+      expect(cellOf(ben, "Last round")).toHaveTextContent("Never");
+
+      screen.getByText("Rounds taken part").focus();
+      expect(
+        (
+          await screen.findAllByText(
+            "Every other round the person registered for, not counting this one, including rounds where they were not matched or stopped early.",
+          )
+        ).length,
+      ).toBeGreaterThan(0);
     });
 
     it("shows each row's own account state and internal flag", async () => {
