@@ -67,7 +67,14 @@ class MeetingSchedulingService:
         return emails
 
     async def schedule(
-        self, session, summary, start_utc, end_utc, attendee_user_ids, calendar_id
+        self,
+        session,
+        summary,
+        start_utc,
+        end_utc,
+        attendee_user_ids,
+        calendar_id,
+        description=None,
     ):
         """Create a Calendar event with a Meet link and invite the attendees.
 
@@ -94,6 +101,8 @@ class MeetingSchedulingService:
                 through to GoogleService: this service is domain-agnostic and
                 must not know which scenario owns which container, so it
                 neither stores a calendar id nor has a default.
+            description (str | None): Event description, as attendees will
+                see it. None for none.
 
         Returns:
             dict: ``google_event_id`` / ``meet_link`` / ``entry_points`` /
@@ -114,6 +123,7 @@ class MeetingSchedulingService:
             request_id=str(uuid.uuid4()),
             calendar_id=calendar_id,
             event_id=uuid.uuid4().hex,
+            description=description,
         )
         conference = event.get("conferenceData") or {}
         meeting_code = conference.get("conferenceId")

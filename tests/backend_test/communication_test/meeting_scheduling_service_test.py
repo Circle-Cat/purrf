@@ -98,6 +98,15 @@ class CalendarContainerTest(unittest.IsolatedAsyncioTestCase):
         _, call_kwargs = kwargs["google_service"].insert_google_meeting.call_args
         self.assertEqual(call_kwargs["calendar_id"], CALENDAR)
 
+    async def test_schedule_passes_the_description_through(self):
+        service, kwargs = _service()
+        moment = datetime(2026, 8, 5, tzinfo=timezone.utc)
+        await service.schedule(
+            MagicMock(), "S", moment, moment, [1], CALENDAR, description="Notes"
+        )
+        _, call_kwargs = kwargs["google_service"].insert_google_meeting.call_args
+        self.assertEqual(call_kwargs["description"], "Notes")
+
     async def test_update_passes_the_calendar_id_through(self):
         """Reschedules must land on the same container creates went to."""
         service, kwargs = _service()
