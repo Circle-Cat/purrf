@@ -764,7 +764,22 @@ class TestGoogleService(TestCase):
         self.assertEqual(kwargs["conferenceDataVersion"], 1)
         self.assertEqual(kwargs["sendUpdates"], "all")
         self.assertEqual(kwargs["body"]["id"], "evt-1")
+        self.assertNotIn("description", kwargs["body"])
         self._calendar_events().get.assert_not_called()
+
+    def test_insert_google_meeting_writes_the_description(self):
+        self.service.insert_google_meeting(
+            summary="Ana/Circle Cat, Technical",
+            start_time=datetime(2026, 8, 1, 1, 0, tzinfo=timezone.utc),
+            end_time=datetime(2026, 8, 1, 1, 45, tzinfo=timezone.utc),
+            attendees_emails=["a@example.com"],
+            request_id="req-1",
+            calendar_id="cal-interview",
+            description="What to do if you cannot join.",
+        )
+
+        body = self._calendar_events().insert.call_args.kwargs["body"]
+        self.assertEqual(body["description"], "What to do if you cannot join.")
 
     def test_insert_google_meeting_recovers_event_when_our_id_already_exists(self):
         """A 409 on an id we minted means an earlier attempt already created it.

@@ -3,6 +3,7 @@ from datetime import date, datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, create_autospec, patch
 
+from backend.communication.email_templates import INTERVIEW_MEET_TROUBLE_NOTE
 from backend.common.exceptions import MeetingGoneError
 from backend.common.recruiting_enums import ApplicationStage
 from backend.dto.interview_dto import InterviewScheduleRequestDto
@@ -240,6 +241,17 @@ class ScheduleTest(_BaseTest):
         )
         passed_summary = self.meeting_svc.schedule.call_args.args[1]
         self.assertEqual(passed_summary, "Ana/Circle Cat, Behavioral")
+
+    async def test_describes_what_to_do_when_the_meet_fails(self):
+        await self.service.schedule(
+            self.session, self._ctx(), APPLICATION_ID, self._dto()
+        )
+        self.assertEqual(
+            self.meeting_svc.schedule.call_args.kwargs["description"],
+            "If you have trouble entering the Google Meet or are waiting alone for "
+            "more than 10 minutes, please email your interviewer so we can get "
+            "things back on track right away.",
+        )
 
     async def test_title_has_no_round_suffix_on_a_later_round(self):
         self.application.current_round = 2
@@ -664,6 +676,7 @@ class UpdateTest(_BaseTest):
             end,
             [CANDIDATE_ID, ASSIGNEE_ID, OWNER_ID],
             calendar_id="cal-interview",
+            description=INTERVIEW_MEET_TROUBLE_NOTE,
         )
         self.assertEqual(self.existing.google_event_id, "evt-2")
         self.assertEqual(self.existing.meet_link, "https://meet.example/new")
