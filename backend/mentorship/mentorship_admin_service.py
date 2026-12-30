@@ -411,12 +411,18 @@ class MentorshipAdminService:
             if filters.needs_exemption
             else {}
         )
+        user_ids = sorted({row.user_id for row in rows})
         marked = Counter(
             (note.user_id, note.round_id, note.tag)
             for note in await self.note_repository.list_tagged(
                 session,
-                sorted({row.user_id for row in rows}),
+                user_ids,
                 [ParticipantNoteTag.NO_SHOW, ParticipantNoteTag.RED_FLAG],
+            )
+        )
+        registered_rounds = (
+            await self.participants_repository.list_registered_rounds_by_user_ids(
+                session, user_ids
             )
         )
 
@@ -427,6 +433,11 @@ class MentorshipAdminService:
             mentee_status = statuses.get(TrainingCategory.MENTORSHIP_MENTEE_ONBOARDING)
 
             round_entity = rounds_map.get(row.round_id) if row.round_id else None
+            other_rounds = [
+                r
+                for r in registered_rounds.get(row.user_id, [])
+                if r.round_id != row.round_id
+            ]
 
             participant_rows.append(
                 ParticipantRowDto(
@@ -460,6 +471,8 @@ class MentorshipAdminService:
                             (row.user_id, row.round_id, ParticipantNoteTag.RED_FLAG)
                         ],
                     ),
+                    rounds_taken_part=len(other_rounds),
+                    last_round_name=other_rounds[0].name if other_rounds else None,
                 )
             )
 
