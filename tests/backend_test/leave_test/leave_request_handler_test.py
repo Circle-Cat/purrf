@@ -103,7 +103,11 @@ class LeaveRequestHandlerTest(unittest.IsolatedAsyncioTestCase):
             side_effect=lambda session, user_id: self.employee
         )
         self.handler = LeaveRequestHandler(
-            self.requests, self.ledger, self.holidays, self.users
+            self.requests,
+            self.ledger,
+            self.holidays,
+            self.users,
+            annual_allowance=MagicMock(),
         )
         patcher = patch(
             "backend.leave.leave_request_handler.business_today", return_value=TODAY

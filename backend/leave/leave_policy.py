@@ -15,14 +15,14 @@ operation here.
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
-from backend.common.leave_enums import LeaveRegion
+from backend.common.leave_enums import LeaveRegion, LeaveRequestType
 from backend.dto.leave_holiday_dto import LeavePolicyDto
 from backend.leave.employment_profile import ANNUAL_HOURS_BY_LEVEL, BUSINESS_TIMEZONE
 
 
 @dataclass(frozen=True)
 class RegionRules:
-    """What a region decides about a calendar day.
+    """What a region decides about a calendar day and what may be requested.
 
     ``weekend_weekdays`` uses datetime.weekday() numbering, where Monday is 0.
     ``weekend_labels`` is spelled out rather than derived from it:
@@ -34,6 +34,8 @@ class RegionRules:
     timezone: ZoneInfo
     weekend_weekdays: tuple[int, ...]
     weekend_labels: tuple[str, ...]
+    request_types: frozenset[LeaveRequestType]
+    whole_days_only: bool
 
 
 REGION_RULES = {
@@ -41,11 +43,15 @@ REGION_RULES = {
         timezone=BUSINESS_TIMEZONE,
         weekend_weekdays=(6, 0),
         weekend_labels=("Sunday", "Monday"),
+        request_types=frozenset(LeaveRequestType),
+        whole_days_only=False,
     ),
     LeaveRegion.US: RegionRules(
         timezone=ZoneInfo("America/Los_Angeles"),
         weekend_weekdays=(5, 6),
         weekend_labels=("Saturday", "Sunday"),
+        request_types=frozenset({LeaveRequestType.PAID, LeaveRequestType.UNPAID}),
+        whole_days_only=True,
     ),
 }
 

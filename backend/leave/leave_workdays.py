@@ -24,6 +24,20 @@ HALF_HOUR_MINUTES = 30
 NO_HOURS = Decimal("0.00")
 
 
+def format_days(hours: Decimal) -> str:
+    """Hours as days, for somebody whose leave is counted in days.
+
+    Args:
+        hours: The hours.
+
+    Returns:
+        For example ``1 day``, ``0.5 days`` or ``6 days``.
+    """
+    days = Decimal(hours) / HOURS_PER_DAY
+    text = f"{days:.2f}".rstrip("0").rstrip(".")
+    return f"{text} day" if days == 1 else f"{text} days"
+
+
 def is_workday(
     day: datetime.date,
     holidays: frozenset[datetime.date],
@@ -132,7 +146,7 @@ def request_hours(
     skip, and skipping one would mean somebody worked and was not credited.
 
     Args:
-        request_type: Paid, sick or exchange.
+        request_type: Which kind of request.
         start_date: First day.
         end_date: Last day. Equal to ``start_date`` for one day.
         start_time: Only meaningful for a single day of leave.
@@ -186,7 +200,7 @@ def hours_by_day(
     out rather than listed at zero.
 
     Args:
-        request_type: Paid, sick or exchange.
+        request_type: Which kind of request.
         start_date: First day.
         end_date: Last day. Equal to ``start_date`` for one day.
         start_time: Only meaningful for a single day of leave.
@@ -253,7 +267,7 @@ def days_not_counted(
     skips nothing: a range holding a day off is refused before it is filed.
 
     Args:
-        request_type: Paid, sick or exchange.
+        request_type: Which kind of request.
         start_date: First day.
         end_date: Last day.
         start_time: As :func:`hours_by_day`.

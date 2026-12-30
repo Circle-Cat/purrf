@@ -89,6 +89,7 @@ py_test(
     name = "leave_admin_controller_test",
     srcs = ["leave_admin_controller_test.py"],
     deps = [
+        "//backend/common:leave_enums",
         "//backend/leave:leave_admin_controller",
         "@pypi//fastapi",
         "@pypi//httpx",
@@ -160,6 +161,7 @@ py_test(
         "//backend/common:permissions",
         "//backend/dto",
         "//backend/entity:entities",
+        "//backend/leave:annual_allowance",
         "//backend/leave:leave_participants",
         "//backend/leave:leave_request_handler",
         "//backend/leave:leave_request_service",
@@ -232,6 +234,7 @@ py_test(
         "//backend/common:leave_enums",
         "//backend/common:mentorship_enums",
         "//backend/entity:entities",
+        "//backend/leave:annual_allowance",
         "//backend/leave:leave_request_handler",
         "//backend/leave:leave_request_service",
         "//backend/leave:notifications",

@@ -5,6 +5,7 @@ package(default_visibility = ["//visibility:public"])
 py_library(
     name = "employment_profile",
     srcs = ["employment_profile.py"],
+    deps = ["//backend/common:leave_enums"],
 )
 
 py_library(
@@ -100,6 +101,7 @@ py_library(
     deps = [
         ":leave_accrual",
         ":leave_clock",
+        ":leave_policy",
         "//backend/common:leave_enums",
         "//backend/dto",
         "//backend/entity:entities",
@@ -117,6 +119,7 @@ py_library(
         ":leave_engine_service",
         "//backend/common:api_endpoints",
         "//backend/common:fast_api_response_wrapper",
+        "//backend/common:leave_enums",
         "//backend/common:permissions",
         "//backend/dto",
         "//backend/utils:permission_decorators",
@@ -174,9 +177,22 @@ py_library(
 )
 
 py_library(
+    name = "annual_allowance",
+    srcs = ["annual_allowance.py"],
+    deps = [
+        ":leave_policy",
+        ":leave_workdays",
+        "//backend/common:leave_enums",
+        "//backend/entity:entities",
+        "@pypi//sqlalchemy",
+    ],
+)
+
+py_library(
     name = "leave_request_service",
     srcs = ["leave_request_service.py"],
     deps = [
+        ":employment_profile",
         ":leave_clock",
         ":leave_participants",
         ":leave_policy",
@@ -216,6 +232,7 @@ py_library(
         "recipient_resolvers.py",
     ],
     deps = [
+        ":leave_workdays",
         "//backend/common:approval_enums",
         "//backend/common:leave_enums",
         "//backend/common:name_utils",
@@ -246,6 +263,7 @@ py_library(
     srcs = ["leave_balance_service.py"],
     deps = [
         ":leave_participants",
+        "//backend/common:leave_enums",
         "//backend/common:name_utils",
         "//backend/dto",
         "//backend/repository:repositories",

@@ -8,6 +8,13 @@ class LeaveRegion(StrEnum):
     US = "US"
 
 
+class LeavePlan(StrEnum):
+    """Which set of leave rules somebody is under."""
+
+    CN_FULL_TIME = "cn_full_time"
+    US = "us"
+
+
 class LeaveEntryType(StrEnum):
     """What produced a ledger row.
 
@@ -24,6 +31,8 @@ class LeaveEntryType(StrEnum):
     EXCHANGE_CREDIT = "exchange_credit"
     MANUAL_ADJUSTMENT = "manual_adjustment"
     CARRYOVER_FORFEIT = "carryover_forfeit"
+    # The United States allowance, granted whole for one year.
+    ANNUAL_GRANT = "annual_grant"
     # Always zero hours. It marks the day an annual entitlement changed, which
     # is where the accrual engine restarts its proportion from; carrying no
     # hours is what lets a balance stay the plain sum of every row, with no
@@ -32,15 +41,12 @@ class LeaveEntryType(StrEnum):
 
 
 class LeaveRequestType(StrEnum):
-    """What is being requested.
-
-    Unpaid leave is out of scope for now; adding it is an enum migration plus
-    a branch in the approval path.
-    """
+    """What is being requested. Sick and unpaid leave never touch a balance."""
 
     PAID = "paid"
     SICK = "sick"
     EXCHANGE = "exchange"
+    UNPAID = "unpaid"
 
 
 class LeaveRequestStatus(StrEnum):

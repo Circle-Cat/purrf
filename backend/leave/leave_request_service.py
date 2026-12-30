@@ -48,9 +48,10 @@ from backend.dto.leave_request_dto import (
 )
 from backend.entity.leave_ledger_entity import LeaveLedgerEntity
 from backend.entity.leave_request_entity import LeaveRequestEntity
+from backend.leave.employment_profile import REGION_BY_PLAN, plan_of
 from backend.leave.leave_clock import business_today
 from backend.leave.leave_participants import resolve_names_and_ldaps
-from backend.leave.leave_policy import HOURS_PER_DAY
+from backend.leave.leave_policy import HOURS_PER_DAY, REGION_RULES
 from backend.leave.leave_workdays import (
     days_not_counted,
     hours_by_day,
@@ -67,6 +68,9 @@ NO_HOURS = Decimal("0.00")
 # "Over three days, talk to your manager" -- so three days exactly does not need
 # one. Measured in hours, through the same working-day count as a deduction.
 SICK_AUTO_APPROVE_HOURS = Decimal("24.00")
+
+# Leave that spends nothing, so approving it writes nothing to the ledger.
+WITHOUT_BALANCE = frozenset({LeaveRequestType.SICK, LeaveRequestType.UNPAID})
 
 
 def _separate_part_days(
@@ -118,9 +122,8 @@ def _describe_clash(other: LeaveRequestEntity) -> str:
 def _balance_delta(request_type: LeaveRequestType, hours: Decimal) -> Decimal:
     """What approving a request of this type does to a balance.
 
-    Three answers, not two: an exchange credits the hours, paid leave spends
-    them, and sick leave moves the balance not at all -- it has no allowance
-    and deducts nothing. The ledger row an approval writes and the figure an
+    An exchange credits the hours, paid leave spends them, and sick and unpaid
+    leave move the balance not at all. The ledger row an approval writes and the figure an
     approver is shown both come from here, so the screen cannot promise one
     thing and the ledger record another.
 
@@ -129,9 +132,9 @@ def _balance_delta(request_type: LeaveRequestType, hours: Decimal) -> Decimal:
         hours: The hours it covers, always positive.
 
     Returns:
-        The signed change, zero for sick leave.
+        The signed change, zero for sick and unpaid leave.
     """
-    if request_type is LeaveRequestType.SICK:
+    if request_type in WITHOUT_BALANCE:
         return NO_HOURS
     if request_type is LeaveRequestType.EXCHANGE:
         return hours
@@ -147,6 +150,7 @@ class LeaveStanding:
     """
 
     is_covered: bool
+    region: LeaveRegion
     available: Decimal | None
     pending: Decimal | None
     used: Decimal | None
@@ -285,9 +289,8 @@ def ledger_entries_for(
     days a changed calendar touches can be found. Readers that list the ledger
     merge them back into one line per request.
 
-    Sick leave has no allowance and deducts nothing, so it produces no rows at
-    all -- not even zero ones, which would only be rows readers have to learn
-    to ignore.
+    Sick and unpaid leave deduct nothing, so they produce no rows at all -- not
+    even zero ones, which would only be rows readers have to learn to ignore.
 
     Args:
         request: The request being approved.
@@ -296,13 +299,14 @@ def ledger_entries_for(
         created_by: Who approved it.
 
     Returns:
-        The rows to write, in date order. Empty for sick leave.
+        The rows to write, in date order. Empty for sick and
+        unpaid leave.
 
     Raises:
         ValueError: The days do not add up to the hours on the request, which
             would mean the calendar changed after approval checked it.
     """
-    if request.type is LeaveRequestType.SICK:
+    if request.type in WITHOUT_BALANCE:
         return []
 
     days = hours_by_day(
@@ -333,10 +337,16 @@ def ledger_entries_for(
             hours=_balance_delta(request.type, hours),
             effective_date=day,
             source_request_id=request.leave_request_id,
+            region=request.region,
             created_by=created_by,
         )
         for day, hours in days
     ]
+
+
+def _may_overdraw(region: LeaveRegion, request_type: LeaveRequestType) -> bool:
+    """Whether a request can be granted beyond the balance, and so marked."""
+    return region is LeaveRegion.CN and request_type is LeaveRequestType.PAID
 
 
 async def overdraft_now(
@@ -362,10 +372,11 @@ async def overdraft_now(
         request: A request still waiting.
 
     Returns:
-        True when the balance does not cover it. Always False for sick leave
-        and exchanges, which spend nothing.
+        True when the balance does not cover it. Always False for leave that
+        spends nothing, and in the United States, where a request the allowance
+        does not cover is refused instead.
     """
-    if request.type is not LeaveRequestType.PAID:
+    if not _may_overdraw(request.region, request.type):
         return False
     balance = await leave_ledger_repository.balance(session, request.user_id)
     held = await leave_request_repository.sum_pending_paid_hours(
@@ -391,6 +402,7 @@ class LeaveRequestService:
         approval_service,
         ldap_service,
         user_permissions_repository,
+        annual_allowance,
     ):
         """
         Args:
@@ -411,6 +423,8 @@ class LeaveRequestService:
                 account's ldap from another company address it holds.
             user_permissions_repository (UserPermissionsRepository): Gives the
                 approver LEAVE_APPROVE when a filing reaches them first.
+            annual_allowance (AnnualAllowance): What somebody in the United
+                States has left in a year.
         """
         self.logger = logger
         self.leave_request_repository = leave_request_repository
@@ -424,6 +438,7 @@ class LeaveRequestService:
         self.approval_service = approval_service
         self.ldap_service = ldap_service
         self.user_permissions_repository = user_permissions_repository
+        self.annual_allowance = annual_allowance
 
     async def submit(
         self,
@@ -441,7 +456,7 @@ class LeaveRequestService:
         Args:
             session: Active async session, committed once at the end.
             user_id: Who is asking.
-            request_type: Paid, sick or exchange.
+            request_type: Which kind of request.
             start_date: First day.
             end_date: Last day, equal to the first for a single day.
             start_time: Only for a single day of leave.
@@ -458,11 +473,13 @@ class LeaveRequestService:
                 about it, since every one of them is something a person has to
                 fix rather than retry.
         """
-        region = LeaveRegion.CN
+        profile = await self._profile(session, user_id)
+        region = REGION_BY_PLAN[plan_of(profile)]
         today = business_today(region)
         self._check_dates(today, start_date, end_date)
+        self._check_type(region, request_type, start_time, end_time)
 
-        approver_user_id = await self._approver_for(session, user_id)
+        approver_user_id, _ = await self._approver(session, profile)
         holidays, exchangeable, hours, _ = await self._hours_for(
             session,
             region,
@@ -496,6 +513,21 @@ class LeaveRequestService:
 
         if request_type is LeaveRequestType.EXCHANGE:
             self._check_exchangeable(start_date, end_date, exchangeable)
+        await self._check_allowance(
+            session,
+            user_id,
+            region,
+            request_type,
+            hours_by_day(
+                request_type,
+                start_date,
+                end_date,
+                start_time,
+                end_time,
+                holidays,
+                region,
+            ),
+        )
 
         notice_given = workdays_before(today, start_date, holidays, region)
         notice_needed = required_notice_workdays(hours)
@@ -514,7 +546,7 @@ class LeaveRequestService:
             approver_user_id=approver_user_id,
             reason=reason,
             is_overdraft=await self._is_overdraft(
-                session, user_id, request_type, hours
+                session, user_id, region, request_type, hours
             ),
             is_late_notice=is_late_notice,
         )
@@ -565,6 +597,7 @@ class LeaveRequestService:
     async def preview(
         self,
         session: AsyncSession,
+        user_id: int,
         request_type: LeaveRequestType,
         start_date: datetime.date,
         end_date: datetime.date,
@@ -575,13 +608,14 @@ class LeaveRequestService:
 
         Runs the checks submitting makes on the dates themselves, with the
         same messages, then works out the hours and the days off the range
-        skips. Nothing is stored and nobody is told. The checks that depend on
-        the person -- their manager, other requests, their balance -- are left
-        to submitting.
+        skips. Nothing is stored and nobody is told. In the United States it
+        also checks the year's allowance. Their manager and their other requests
+        are left to submitting.
 
         Args:
             session: Active async session; only read from.
-            request_type: Paid, sick or exchange.
+            user_id: Who is asking, which decides the rules that apply.
+            request_type: Which kind of request.
             start_date: First day.
             end_date: Last day.
             start_time: Only for a single day of leave.
@@ -593,12 +627,13 @@ class LeaveRequestService:
 
         Raises:
             ValueError: The dates cannot be filed, for the same reasons and
-                with the same messages as submitting -- an exchange with too
-                little notice among them.
+                with the same messages as submitting; or the leave system
+                does not cover this person.
         """
-        region = LeaveRegion.CN
+        region = REGION_BY_PLAN[plan_of(await self._profile(session, user_id))]
         today = business_today(region)
         self._check_dates(today, start_date, end_date)
+        self._check_type(region, request_type, start_time, end_time)
         holidays, exchangeable, hours, names = await self._hours_for(
             session,
             region,
@@ -621,6 +656,7 @@ class LeaveRequestService:
         counted = hours_by_day(
             request_type, start_date, end_date, start_time, end_time, holidays, region
         )
+        await self._check_allowance(session, user_id, region, request_type, counted)
         skipped = days_not_counted(
             request_type, start_date, end_date, start_time, end_time, holidays, region
         )
@@ -653,6 +689,54 @@ class LeaveRequestService:
             )
         if end_date < start_date:
             raise ValueError(f"{end_date} is before {start_date}.")
+
+    @staticmethod
+    def _check_type(
+        region: LeaveRegion,
+        request_type: LeaveRequestType,
+        start_time: datetime.time | None,
+        end_time: datetime.time | None,
+    ) -> None:
+        """Refuses a kind of request the region does not have, or a part day
+        where leave is taken in whole days.
+
+        Raises:
+            ValueError: Either of those, saying which.
+        """
+        rules = REGION_RULES[region]
+        if request_type not in rules.request_types:
+            name = (
+                "Holiday exchange"
+                if request_type is LeaveRequestType.EXCHANGE
+                else f"{request_type.value.capitalize()} leave"
+            )
+            raise ValueError(
+                f"{name} is not available in the United States. Ask for paid or "
+                "unpaid leave instead."
+            )
+        if rules.whole_days_only and (start_time is not None or end_time is not None):
+            raise ValueError("Leave in the United States is taken in whole days.")
+
+    async def _check_allowance(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        region: LeaveRegion,
+        request_type: LeaveRequestType,
+        days: list[tuple[datetime.date, Decimal]],
+    ) -> None:
+        """Refuses paid leave in the United States beyond a year's allowance.
+
+        Raises:
+            ValueError: Naming the year that falls short.
+        """
+        if region is not LeaveRegion.US or request_type is not LeaveRequestType.PAID:
+            return
+        problem = await self.annual_allowance.shortfall(
+            session, user_id, days, count_pending=True
+        )
+        if problem:
+            raise ValueError(f"{problem} Ask for unpaid leave instead.")
 
     async def _hours_for(
         self,
@@ -731,6 +815,7 @@ class LeaveRequestService:
                 "startDate": request.start_date.isoformat(),
                 "endDate": request.end_date.isoformat(),
                 "hours": f"{request.hours:.2f}",
+                "region": request.region.value,
             },
         )
 
@@ -763,8 +848,9 @@ class LeaveRequestService:
                 deciding would attribute the approval to the wrong person.
             ConflictError: It has already been decided, or approving it no
                 longer holds (it started in a year that has ended, its hours have
-                changed, an exchange's days are no longer exchangeable, or its
-                owner is no longer active); it stays pending.
+                changed, an exchange's days are no longer exchangeable, a
+                United States allowance no longer covers it, or its owner is
+                no longer active); it stays pending.
         """
         pending = await self._pending_approval(
             session,
@@ -917,6 +1003,11 @@ class LeaveRequestService:
             )
             for user_id in pending_user_ids
         }
+        allowance_pairs = {
+            request.leave_request_id: await self._allowance_pair(session, request)
+            for request in waiting
+            if request.region is LeaveRegion.US
+        }
         approvals = await self._approvals_of(session, requests)
         breakdowns = await self._day_breakdowns(session, requests)
         return [
@@ -928,7 +1019,10 @@ class LeaveRequestService:
                 employee_ldap=ldap_by_id.get(request.user_id),
                 required_notice_workdays=self._required_notice(request),
                 is_overdraft=self._overdraft_mark(request, balance_by_id, held_by_id),
-                **self._balance_pair(request, balance_by_id),
+                **(
+                    allowance_pairs.get(request.leave_request_id)
+                    or self._balance_pair(request, balance_by_id)
+                ),
             )
             for request in requests
         ]
@@ -942,7 +1036,8 @@ class LeaveRequestService:
         overdraft mark uses -- so a card cannot say somebody can afford leave
         that filing would then flag. Used is this year only: a figure summed
         across years would say somebody spent this year what they spent over
-        their whole employment.
+        their whole employment. In the United States all three are this year's
+        allowance.
 
         The figures are None for somebody the feature does not apply to. Zero
         would read as an entitlement of nothing rather than as a feature with
@@ -955,23 +1050,44 @@ class LeaveRequestService:
         Returns:
             The standing.
         """
-        if not await self.coverage(session, user_id):
+        profile = await self._cached_profile(session, user_id)
+        if profile is None and not await self._has_history(session, user_id):
             return LeaveStanding(
-                is_covered=False, available=None, pending=None, used=None
+                is_covered=False,
+                region=LeaveRegion.CN,
+                available=None,
+                pending=None,
+                used=None,
             )
 
-        balance = await self.leave_ledger_repository.balance(session, user_id)
-        pending = await self.leave_request_repository.sum_pending_paid_hours(
-            session, user_id
-        )
-        deducted = await self.leave_ledger_repository.sum_deductions_for_year(
-            session, user_id, business_today().year
-        )
+        region = await self._region_of(session, user_id, profile)
+        this_year = business_today(region).year
+        if region is LeaveRegion.US:
+            allowance = await self.annual_allowance.year(
+                session, user_id, this_year, assume_grant=profile is not None
+            )
+            available, pending, used = (
+                allowance.available,
+                allowance.pending,
+                allowance.used,
+            )
+        else:
+            balance = await self.leave_ledger_repository.balance(session, user_id)
+            pending = await self.leave_request_repository.sum_pending_paid_hours(
+                session, user_id
+            )
+            available = balance - pending
+            # Stored negative; shown as an amount spent.
+            used = -await self.leave_ledger_repository.sum_deductions_for_year(
+                session, user_id, this_year
+            )
         # The same lookup filing makes, so the name shown before filing is who
         # filing will record -- unless the manager changes in between.
         approver, approver_problem = None, None
         try:
-            approver_id, approver_ldap = await self._approver(session, user_id)
+            approver_id, approver_ldap = await self._approver(
+                session, await self._profile(session, user_id)
+            )
         except ValueError as exc:
             approver_problem = str(exc)
         else:
@@ -993,10 +1109,10 @@ class LeaveRequestService:
             )
         return LeaveStanding(
             is_covered=True,
-            available=balance - pending,
+            region=region,
+            available=available,
             pending=pending,
-            # Stored negative; shown as an amount spent.
-            used=-deducted,
+            used=used,
             approver=approver,
             approver_problem=approver_problem,
         )
@@ -1005,12 +1121,13 @@ class LeaveRequestService:
         """Whether the leave system has anything to do with this account.
 
         Two ways of being covered, taken as an or. The nightly sync writes an
-        employment profile for the people in scope -- full-time and based in
-        China -- and deletes everybody else's, so being in that cache is the
-        live answer. A ledger row is the second: rows are only ever written for
-        people who were covered, so somebody who has since left the population
-        keeps their history rather than having it vanish the night their
-        profile is dropped.
+        employment profile for the people in scope and deletes everybody
+        else's, so being in that cache is the live answer. History is the
+        second, a ledger row or a request: neither is ever written for somebody
+        who was not covered, so somebody who has since left the population
+        keeps theirs rather than having it vanish the night their profile is
+        dropped. The request counts on its own because unpaid leave writes no
+        ledger row.
 
         The second half is also the degradation path. Reading Redis alone means
         that while the cache is cold, or before the sync has ever run, *nobody*
@@ -1030,21 +1147,63 @@ class LeaveRequestService:
         Returns:
             True when the feature applies to them.
         """
-        ldap = await self._confirmed_ldap(session, user_id)
-        if ldap is not None:
-            profiles = self.retry_utils.get_retry_on_transient(
-                self.redis_client.hgetall, LEAVE_EMPLOYMENT_KEY
-            )
-            if ldap in (profiles or {}):
-                return True
+        if await self._cached_profile(session, user_id) is not None:
+            return True
+        return await self._has_history(session, user_id)
 
+    async def _has_history(self, session: AsyncSession, user_id: int) -> bool:
+        """Whether this person has a ledger row or ever filed a request."""
         # Presence of rows, never the figure they sum to: a balance of zero is
         # a real balance, and testing the total would drop exactly the people
         # whose credits and deductions cancel out.
-        balances = await self.leave_ledger_repository.balances_by_user_ids(
-            session, [user_id]
-        )
-        return user_id in balances
+        return await self._latest_region(session, user_id) is not None
+
+    async def _latest_region(
+        self, session: AsyncSession, user_id: int
+    ) -> LeaveRegion | None:
+        """The region their history was last made under, or None without any."""
+        return await self.leave_ledger_repository.latest_region(
+            session, user_id
+        ) or await self.leave_request_repository.latest_region(session, user_id)
+
+    async def held(
+        self, session: AsyncSession, user_id: int
+    ) -> tuple[LeaveRegion, Decimal]:
+        """Whose rules somebody is under, and the paid leave they hold now.
+
+        Requests still waiting are not taken off. In the United States the
+        figure is this year's allowance alone.
+
+        Args:
+            session: Active async session.
+            user_id: Whose leave.
+
+        Returns:
+            The region and the hours.
+        """
+        profile = await self._cached_profile(session, user_id)
+        region = await self._region_of(session, user_id, profile)
+        if region is LeaveRegion.US:
+            allowance = await self.annual_allowance.year(
+                session,
+                user_id,
+                business_today(region).year,
+                assume_grant=profile is not None,
+            )
+            return region, allowance.remaining
+        return region, await self.leave_ledger_repository.balance(session, user_id)
+
+    async def _region_of(
+        self, session: AsyncSession, user_id: int, profile: dict | None
+    ) -> LeaveRegion:
+        """Whose rules this person is read under.
+
+        From their profile while they have one. Somebody who has left the
+        population is read under the rules their history was made with.
+        """
+        if profile is not None:
+            return REGION_BY_PLAN[plan_of(profile)]
+        return await self._latest_region(session, user_id) or LeaveRegion.CN
 
     def _read_model(
         self, request: LeaveRequestEntity, approval=None, breakdowns=None
@@ -1180,9 +1339,8 @@ class LeaveRequestService:
         """The overdraft mark an approver reads: worked out now for a waiting
         paid request, the stored one otherwise. Same test as ``overdraft_now``.
         """
-        if (
-            request.status is not LeaveRequestStatus.PENDING
-            or request.type is not LeaveRequestType.PAID
+        if request.status is not LeaveRequestStatus.PENDING or not _may_overdraw(
+            request.region, request.type
         ):
             return request.is_overdraft
         balance = balance_by_id.get(request.user_id, NO_HOURS)
@@ -1220,6 +1378,25 @@ class LeaveRequestService:
         return {
             "balance_before": before,
             "balance_after": before + _balance_delta(request.type, request.hours),
+        }
+
+    async def _allowance_pair(
+        self, session: AsyncSession, request: LeaveRequestEntity
+    ) -> dict:
+        """:meth:`_balance_pair` for a waiting United States request.
+
+        Measured against the allowance of the year the leave starts in, and
+        named by it: in December the leave being asked for is often next
+        year's.
+        """
+        year = request.start_date.year
+        standing = await self.annual_allowance.year(session, request.user_id, year)
+        by_year = await self.annual_allowance.hours_by_year(session, request)
+        spent = _balance_delta(request.type, by_year.get(year, NO_HOURS))
+        return {
+            "balance_before": standing.remaining,
+            "balance_after": standing.remaining + spent,
+            "balance_year": year,
         }
 
     async def _pending_approval(
@@ -1262,7 +1439,8 @@ class LeaveRequestService:
 
         Sick leave is exempt: nobody schedules illness, and a mark nobody can
         act on is noise. Paid leave and exchanges are marked and left to the
-        manager, who knows whether the office can plan around them.
+        manager, who knows whether the office can plan around them. So is
+        unpaid leave.
         """
         if request_type is LeaveRequestType.SICK:
             return False
@@ -1293,19 +1471,21 @@ class LeaveRequestService:
         self,
         session: AsyncSession,
         user_id: int,
+        region: LeaveRegion,
         request_type: LeaveRequestType,
         hours: Decimal,
     ) -> bool:
         """Whether the balance covers this request at the moment it is filed.
 
-        A mark, never a refusal: an L1 has no annual entitlement at all, so
+        In China a mark, never a refusal: an L1 has no annual entitlement at all, so
         refusing on the balance would leave them unable to take a single paid
         day. Hours already waiting on a decision count against it, or two
         pending requests could both be paid out of the same hours.
 
-        Sick leave never touches the balance, so it is never an overdraft.
+        Leave that does not touch the balance is never an overdraft, and in the
+        United States a request beyond the allowance is refused instead.
         """
-        if request_type is not LeaveRequestType.PAID:
+        if not _may_overdraw(region, request_type):
             return False
 
         balance = await self.leave_ledger_repository.balance(session, user_id)
@@ -1335,38 +1515,61 @@ class LeaveRequestService:
                 AZURE_MANAGER_GRANT_SOURCE,
             )
 
-    async def _approver_for(self, session: AsyncSession, user_id: int) -> int:
-        """The account that will decide this person's requests. See
-        :meth:`_approver`."""
-        approver_id, _ = await self._approver(session, user_id)
-        return approver_id
+    async def _cached_profile(self, session: AsyncSession, user_id: int) -> dict | None:
+        """This account's cached employment profile, or None when they have none.
 
-    async def _approver(self, session: AsyncSession, user_id: int) -> tuple[int, str]:
+        A profile that cannot be read comes back empty: they are covered, but
+        nothing about them is known.
+        """
+        ldap = await self._confirmed_ldap(session, user_id)
+        if ldap is None:
+            return None
+        profiles = self.retry_utils.get_retry_on_transient(
+            self.redis_client.hgetall, LEAVE_EMPLOYMENT_KEY
+        )
+        raw = (profiles or {}).get(ldap)
+        if raw is None:
+            return None
+        try:
+            profile = json.loads(raw)
+        except ValueError:
+            profile = None
+        if not isinstance(profile, dict):
+            self.logger.error("Leave employment profile of %s is unreadable.", ldap)
+            return {}
+        return profile
+
+    async def _profile(self, session: AsyncSession, user_id: int) -> dict:
+        """This account's employment profile, for something only a covered
+        person may do.
+
+        Raises:
+            ValueError: They have no corporate address, or are not in the leave
+                system.
+        """
+        await self._require_ldap(session, user_id)
+        profile = await self._cached_profile(session, user_id)
+        if profile is None:
+            raise ValueError(
+                "The leave system does not cover this account. It covers "
+                "full-time employees based in China."
+            )
+        return profile
+
+    async def _approver(self, session: AsyncSession, profile: dict) -> tuple[int, str]:
         """The account that will decide this person's requests, and its ldap.
 
         A snapshot taken now, not a lookup at decision time: changing manager
         later must not repoint a request somebody has already decided.
 
         Raises:
-            ValueError: They have no corporate address, are not in the leave
-                system, have no manager in Azure, or their manager has no
+            ValueError: They have no manager in Azure, or their manager has no
                 purrf account. Each is a data fix rather than something to
                 retry, and the message says which. Refusing beats approving
                 automatically: a blank manager field would otherwise become
                 leave nobody approved, and it could not be undone afterwards.
         """
-        ldap = await self._ldap_of(session, user_id)
-        profiles = self.retry_utils.get_retry_on_transient(
-            self.redis_client.hgetall, LEAVE_EMPLOYMENT_KEY
-        )
-        raw = (profiles or {}).get(ldap)
-        if raw is None:
-            raise ValueError(
-                "The leave system does not cover this account. It covers "
-                "full-time employees based in China."
-            )
-
-        manager_ldap = json.loads(raw).get("manager_ldap")
+        manager_ldap = profile.get("manager_ldap")
         if not manager_ldap:
             raise ValueError(
                 "Your Azure record has no manager, so there is nobody to "
@@ -1393,12 +1596,10 @@ class LeaveRequestService:
             rows, directory_ldaps=self.ldap_service.get_directory_ldaps()
         )
 
-    async def _ldap_of(self, session: AsyncSession, user_id: int) -> str:
-        """This account's Azure ldap, taken from its confirmed corporate address."""
-        ldap = await self._confirmed_ldap(session, user_id)
-        if ldap is None:
+    async def _require_ldap(self, session: AsyncSession, user_id: int) -> None:
+        """Refuses an account whose Azure record cannot be found."""
+        if await self._confirmed_ldap(session, user_id) is None:
             raise ValueError(
                 "This account has no corporate address, so its Azure record "
                 "cannot be found."
             )
-        return ldap

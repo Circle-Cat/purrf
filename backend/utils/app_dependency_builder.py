@@ -187,6 +187,7 @@ from backend.historical_data.linear_sync_service import LinearSyncService
 from backend.repository.code_weekly_stats_repository import (
     CodeWeeklyStatsRepository,
 )
+from backend.leave.annual_allowance import AnnualAllowance
 from backend.leave.leave_request_handler import LeaveRequestHandler
 from backend.leave.leave_request_service import LeaveRequestService
 from backend.leave.leave_request_controller import LeaveRequestController
@@ -1545,11 +1546,6 @@ class AppDependencyBuilder:
             self.leave_calendar_service,
             self.database,
         )
-        self.leave_adjustment_service = LeaveAdjustmentService(
-            logger=self.logger,
-            leave_ledger_repository=self.leave_ledger_repository,
-            users_repository=self.users_repository,
-        )
         # Built before the admin controller, which reads the population this
         # service walks so that the overview cannot disagree with what the
         # accrual actually pays.
@@ -1664,11 +1660,17 @@ class AppDependencyBuilder:
             app_origins=app_origin_set(os.getenv(APP_ORIGINS)),
         )
 
+        self.annual_allowance = AnnualAllowance(
+            leave_ledger_repository=self.leave_ledger_repository,
+            leave_request_repository=self.leave_request_repository,
+            leave_holiday_repository=self.leave_holiday_repository,
+        )
         self.leave_request_handler = LeaveRequestHandler(
             leave_request_repository=self.leave_request_repository,
             leave_ledger_repository=self.leave_ledger_repository,
             leave_holiday_repository=self.leave_holiday_repository,
             users_repository=self.users_repository,
+            annual_allowance=self.annual_allowance,
         )
         self.approval_service.register(self.leave_request_handler)
         self.leave_request_service = LeaveRequestService(
@@ -1684,10 +1686,17 @@ class AppDependencyBuilder:
             approval_service=self.approval_service,
             ldap_service=self.ldap_service,
             user_permissions_repository=self.user_permissions_repository,
+            annual_allowance=self.annual_allowance,
         )
         self.leave_request_controller = LeaveRequestController(
             self.leave_request_service,
             self.database,
+        )
+        self.leave_adjustment_service = LeaveAdjustmentService(
+            logger=self.logger,
+            leave_ledger_repository=self.leave_ledger_repository,
+            users_repository=self.users_repository,
+            leave_request_service=self.leave_request_service,
         )
         self.leave_balance_service = LeaveBalanceService(
             logger=self.logger,
@@ -1695,6 +1704,7 @@ class AppDependencyBuilder:
             users_repository=self.users_repository,
             user_emails_repository=self.user_emails_repository,
             ldap_service=self.ldap_service,
+            leave_request_service=self.leave_request_service,
         )
         self.leave_balance_controller = LeaveBalanceController(
             leave_balance_service=self.leave_balance_service,

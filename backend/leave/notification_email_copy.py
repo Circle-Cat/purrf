@@ -11,6 +11,10 @@ reaches a subject.
 """
 
 import html
+from decimal import Decimal
+
+from backend.common.leave_enums import LeaveRegion
+from backend.leave.leave_workdays import format_days
 
 _FOOTER = (
     "<p>This is an automated message from Purrf. Please do not reply "
@@ -21,6 +25,7 @@ _TYPE_LABELS = {
     "paid": "paid leave",
     "sick": "sick leave",
     "exchange": "a holiday exchange",
+    "unpaid": "unpaid leave",
 }
 
 
@@ -36,6 +41,18 @@ def _when(start_date: str | None, end_date: str | None) -> str:
     return f"from {start_date} to {end_date}"
 
 
+def _amount(hours: str | None, region: str | None) -> str:
+    """An amount of leave: in days in the United States, hours in China."""
+    if hours and region == LeaveRegion.US:
+        return format_days(Decimal(hours))
+    return f"{html.escape((hours or '').strip())} hours"
+
+
+def _covers(hours: str | None, region: str | None) -> str:
+    """How long the leave is."""
+    return f" ({_amount(hours, region)})" if hours else ""
+
+
 def _quoted(label: str, text: str | None) -> str:
     text = (text or "").strip()
     return f"<p>{label}: {html.escape(text)}</p>" if text else ""
@@ -48,25 +65,26 @@ def request_submitted(
     end_date: str | None,
     hours: str | None,
     reason: str | None,
+    region: str | None = None,
 ) -> tuple[str, str]:
     """The email a manager gets when a request is filed with them.
 
     Args:
         employee (str): Who filed it, already HTML-escaped.
-        leave_type (str | None): paid, sick or exchange.
+        leave_type (str | None): The kind of request.
         start_date (str | None): First day, ISO.
         end_date (str | None): Last day, ISO.
         hours (str | None): The hours it covers.
         reason (str | None): The employee's reason.
+        region (str | None): Whose rules it was filed under.
 
     Returns:
         tuple[str, str]: Subject and HTML body.
     """
-    covers = f" ({html.escape(hours)} hours)" if hours else ""
     return (
         "A leave request is waiting for your decision",
         f"<p>{employee} asked for {_what(leave_type)} "
-        f"{_when(start_date, end_date)}{covers}.</p>"
+        f"{_when(start_date, end_date)}{_covers(hours, region)}.</p>"
         + _quoted("Their reason", reason)
         + "<p>Open the Approvals tab of Leave management in Purrf to approve "
         "or reject it.</p>" + _FOOTER,
@@ -86,7 +104,7 @@ def request_decided(
     Args:
         manager (str): Who decided it, already HTML-escaped.
         decision (str): "approved" or "rejected".
-        leave_type (str | None): paid, sick or exchange.
+        leave_type (str | None): The kind of request.
         start_date (str | None): First day, ISO.
         end_date (str | None): Last day, ISO.
         comment (str | None): The manager's reason, required to reject.
@@ -115,7 +133,7 @@ def request_withdrawn(
 
     Args:
         employee (str): Who withdrew it, already HTML-escaped.
-        leave_type (str | None): paid, sick or exchange.
+        leave_type (str | None): The kind of request.
         start_date (str | None): First day, ISO.
         end_date (str | None): Last day, ISO.
 
@@ -178,6 +196,7 @@ def balance_adjusted(
     effective_date: str | None,
     note: str | None,
     balance_hours: str | None,
+    region: str | None = None,
 ) -> tuple[str, str]:
     """The email an employee gets when an admin corrects their balance,
     which is also how an opening balance arrives.
@@ -188,20 +207,21 @@ def balance_adjusted(
         effective_date (str | None): The day it counts from, ISO.
         note (str | None): The admin's reason, always given.
         balance_hours (str | None): The balance right after the correction.
+        region (str | None): Whose rules the balance is under.
 
     Returns:
         tuple[str, str]: Subject and HTML body.
     """
     dated = f", counted from {html.escape(effective_date)}" if effective_date else ""
     now = (
-        f"<p>Your balance is now {html.escape(balance_hours)} hours.</p>"
+        f"<p>Your balance is now {_amount(balance_hours, region)}.</p>"
         if balance_hours
         else ""
     )
     return (
         "Your leave balance was adjusted",
         f"<p>{admin} adjusted your leave balance by "
-        f"{html.escape(_signed(hours))} hours{dated}.</p>"
+        f"{_signed(_amount(hours, region))}{dated}.</p>"
         + _quoted("Their note", note)
         + now
         + "<p>Every change to your balance is listed in your balance history "

@@ -31,6 +31,7 @@ from backend.entity.approval_request_entity import ApprovalRequestEntity
 from backend.entity.leave_holiday_entity import LeaveHolidayEntity
 from backend.entity.leave_request_entity import LeaveRequestEntity
 from backend.entity.users_entity import UsersEntity
+from backend.leave.annual_allowance import AnnualAllowance
 from backend.leave.leave_participants import ResolvedParticipants
 from backend.leave.leave_request_handler import LeaveRequestHandler
 from backend.leave.leave_request_service import LeaveRequestService
@@ -122,6 +123,8 @@ class _FakeLeaveRequests:
         self.list_overlapping = AsyncMock(return_value=[])
         self.lock_filing = AsyncMock()
         self.sum_pending_paid_hours = AsyncMock(return_value=Decimal("0.00"))
+        self.list_pending_paid = AsyncMock(return_value=[])
+        self.latest_region = AsyncMock(return_value=None)
         self.list_for_user = AsyncMock(return_value=[])
         self.list_for_approver = AsyncMock(return_value=[])
 
@@ -288,6 +291,8 @@ class LeaveRequestServiceTest(IsolatedAsyncioTestCase):
         own_recorder.start()
         self.addCleanup(own_recorder.stop)
 
+        self.ledger.latest_region = AsyncMock(return_value=None)
+        self.allowance = AnnualAllowance(self.ledger, self.requests, self.holidays)
         self.approval_requests = _FakeApprovalRequests()
         self.approval_service = ApprovalService(
             approval_request_repository=self.approval_requests,
@@ -300,6 +305,7 @@ class LeaveRequestServiceTest(IsolatedAsyncioTestCase):
                     leave_ledger_repository=self.ledger,
                     leave_holiday_repository=self.holidays,
                     users_repository=self.users,
+                    annual_allowance=self.allowance,
                 )
             ],
         )
@@ -321,6 +327,7 @@ class LeaveRequestServiceTest(IsolatedAsyncioTestCase):
             approval_service=self.approval_service,
             ldap_service=self.ldap_service,
             user_permissions_repository=self.permissions,
+            annual_allowance=self.allowance,
         )
         self._set_today(TODAY)
 
@@ -511,6 +518,7 @@ class TestSubmit(LeaveRequestServiceTest):
                 "startDate": "2026-08-13",
                 "endDate": "2026-08-15",
                 "hours": "24.00",
+                "region": "CN",
                 "requestId": FIRST_APPROVAL_ID,
                 "action": LEAVE_APPROVAL,
             },
@@ -894,6 +902,7 @@ class TestSickLeave(LeaveRequestServiceTest):
                 "startDate": "2026-08-13",
                 "endDate": "2026-08-15",
                 "hours": "24.00",
+                "region": "CN",
             },
         )
 
@@ -1886,7 +1895,7 @@ class TestPreview(LeaveRequestServiceTest):
             "end_time": None,
         }
         payload.update(overrides)
-        return await self.service.preview(self.session, **payload)
+        return await self.service.preview(self.session, EMPLOYEE, **payload)
 
     async def test_a_range_comes_to_its_working_days_and_names_what_it_skips(self):
         """Thursday 8/20 to Tuesday 8/25: Thursday is a holiday, Sunday and
@@ -2043,13 +2052,18 @@ class TestPreview(LeaveRequestServiceTest):
         self.assertEqual(preview.days_not_counted, [])
 
     async def test_it_does_not_need_a_manager(self):
-        """The figures depend only on the dates and the calendar; who would
-        approve is for submitting to check."""
-        self.redis_client.hgetall.return_value = {}
+        """Who would approve is for submitting to check."""
+        self.redis_client.hgetall.return_value = {"ann": json.dumps({"level": "L3"})}
 
         preview = await self._preview()
 
         self.assertEqual(preview.hours, "24.00")
+
+    async def test_somebody_not_covered_has_no_rules_to_preview_under(self):
+        self.redis_client.hgetall.return_value = {}
+
+        with self.assertRaisesRegex(ValueError, "does not cover this account"):
+            await self._preview()
 
 
 class TestCoverage(LeaveRequestServiceTest):
@@ -2068,7 +2082,6 @@ class TestCoverage(LeaveRequestServiceTest):
 
     async def test_somebody_the_sync_has_never_seen_is_not_covered(self):
         self.redis_client.hgetall.return_value = {}
-        self.ledger.balances_by_user_ids.return_value = {}
 
         covered = await self.service.coverage(self.session, EMPLOYEE)
 
@@ -2079,18 +2092,7 @@ class TestCoverage(LeaveRequestServiceTest):
         profile is deleted the next night, and hiding the record with it would
         make the hours they were granted unaccountable."""
         self.redis_client.hgetall.return_value = {}
-        self.ledger.balances_by_user_ids.return_value = {EMPLOYEE: Decimal("8.00")}
-
-        covered = await self.service.coverage(self.session, EMPLOYEE)
-
-        self.assertTrue(covered)
-
-    async def test_a_zero_balance_still_counts_as_a_row(self):
-        """A balance summing to zero is not an absent one. Falling back to the
-        figure rather than to the presence of rows would drop exactly the
-        people whose credits and deductions cancel out."""
-        self.redis_client.hgetall.return_value = {}
-        self.ledger.balances_by_user_ids.return_value = {EMPLOYEE: Decimal("0.00")}
+        self.ledger.latest_region.return_value = LeaveRegion.CN
 
         covered = await self.service.coverage(self.session, EMPLOYEE)
 
@@ -2100,7 +2102,6 @@ class TestCoverage(LeaveRequestServiceTest):
         """The corporate address is the whole of the join onto Azure, so
         without one there is no profile to find."""
         self.emails.list_by_user_id.return_value = [_email("ann@gmail.com")]
-        self.ledger.balances_by_user_ids.return_value = {}
 
         covered = await self.service.coverage(self.session, EMPLOYEE)
 
@@ -2113,7 +2114,6 @@ class TestCoverage(LeaveRequestServiceTest):
             _email("admin@circlecat.org", primary=True),
             _email("ann@circlecat.org"),
         ]
-        self.ledger.balances_by_user_ids.return_value = {}
         self.ldap_service.get_directory_ldaps.return_value = {"ann"}
 
         covered = await self.service.coverage(self.session, EMPLOYEE)
@@ -2124,7 +2124,6 @@ class TestCoverage(LeaveRequestServiceTest):
         self.emails.list_by_user_id.return_value = [
             _email("ann@circlecat.org", confirmed=False)
         ]
-        self.ledger.balances_by_user_ids.return_value = {}
 
         covered = await self.service.coverage(self.session, EMPLOYEE)
 
@@ -2134,7 +2133,6 @@ class TestCoverage(LeaveRequestServiceTest):
     async def test_the_cache_is_not_consulted_without_an_ldap(self):
         """There is no key to ask about, so the round trip is skipped."""
         self.emails.list_by_user_id.return_value = [_email("ann@gmail.com")]
-        self.ledger.balances_by_user_ids.return_value = {}
 
         await self.service.coverage(self.session, EMPLOYEE)
 
@@ -2142,7 +2140,7 @@ class TestCoverage(LeaveRequestServiceTest):
 
     async def test_no_corporate_address_but_a_ledger_row_is_still_covered(self):
         self.emails.list_by_user_id.return_value = [_email("ann@gmail.com")]
-        self.ledger.balances_by_user_ids.return_value = {EMPLOYEE: Decimal("8.00")}
+        self.ledger.latest_region.return_value = LeaveRegion.CN
 
         covered = await self.service.coverage(self.session, EMPLOYEE)
 

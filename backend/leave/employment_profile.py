@@ -16,6 +16,8 @@ from datetime import datetime
 from enum import Enum
 from zoneinfo import ZoneInfo
 
+from backend.common.leave_enums import LeavePlan, LeaveRegion
+
 FULL_TIME_EMPLOYEE_TYPE = "Full-time Employee"
 CHINA_OFFICE_LOCATION_PREFIX = "CN-"
 
@@ -30,6 +32,20 @@ ANNUAL_HOURS_BY_LEVEL = {
     "L3": 80,
     "L4": 80,
 }
+
+
+REGION_BY_PLAN = {
+    LeavePlan.CN_FULL_TIME: LeaveRegion.CN,
+    LeavePlan.US: LeaveRegion.US,
+}
+
+
+def plan_of(cached_profile: dict) -> LeavePlan:
+    """The rules a cached employment profile puts somebody under.
+
+    A profile cached without a plan belongs to a China full-timer.
+    """
+    return LeavePlan(cached_profile.get("plan") or LeavePlan.CN_FULL_TIME)
 
 
 class ProfileProblem(str, Enum):
