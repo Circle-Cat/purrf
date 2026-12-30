@@ -22,6 +22,7 @@ from backend.common.leave_enums import (
     LEAVE_REQUEST_SUBJECT,
     LeaveEntryType,
     LeaveEvent,
+    LeaveRegion,
     LeaveRequestStatus,
     LeaveRequestType,
 )
@@ -67,11 +68,13 @@ def _stored_request(
     start_date=LEAVE_START,
     end_date=LEAVE_END,
     is_overdraft=False,
+    region=LeaveRegion.CN,
 ):
     """A request as the database holds it."""
     return LeaveRequestEntity(
         leave_request_id=request_id,
         user_id=EMPLOYEE,
+        region=region,
         type=request_type,
         start_date=start_date,
         end_date=end_date,
@@ -1803,7 +1806,9 @@ class TestLists(LeaveRequestServiceTest):
                 (datetime.date(2026, 6, 22), None),
             ],
         )
-        self.holidays.list_by_year.assert_awaited_once_with(self.session, 2026)
+        self.holidays.list_by_year.assert_awaited_once_with(
+            self.session, LeaveRegion.CN, 2026
+        )
 
     async def test_the_approver_list_carries_the_breakdown_too(self):
         self.requests.list_for_approver.return_value = [self._row()]
@@ -1844,7 +1849,9 @@ class TestLists(LeaveRequestServiceTest):
             2026: [],
             2027: [_holiday(datetime.date(2027, 1, 1), name="New Year's Day")],
         }
-        self.holidays.list_by_year.side_effect = lambda _session, year: calendars[year]
+        self.holidays.list_by_year.side_effect = (
+            lambda _session, _region, year: calendars[year]
+        )
         row = _stored_request(
             hours="24.00",
             start_date=datetime.date(2026, 12, 30),
@@ -1919,14 +1926,18 @@ class TestPreview(LeaveRequestServiceTest):
         hours: one read of 2026, not one for the hours and one for the names."""
         await self._preview()
 
-        self.holidays.list_by_year.assert_awaited_once_with(self.session, 2026)
+        self.holidays.list_by_year.assert_awaited_once_with(
+            self.session, LeaveRegion.CN, 2026
+        )
 
     async def test_a_range_across_new_year_names_holidays_from_both_years(self):
         calendars = {
             2026: [_holiday(datetime.date(2026, 10, 1), name="National Day")],
             2027: [_holiday(datetime.date(2027, 1, 1), name="New Year's Day")],
         }
-        self.holidays.list_by_year.side_effect = lambda _session, year: calendars[year]
+        self.holidays.list_by_year.side_effect = (
+            lambda _session, _region, year: calendars[year]
+        )
 
         preview = await self._preview(
             start_date=datetime.date(2026, 12, 30),

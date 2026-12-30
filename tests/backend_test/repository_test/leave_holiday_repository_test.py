@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from sqlalchemy import text
 
+from backend.common.leave_enums import LeaveRegion
 from backend.entity.leave_holiday_entity import LeaveHolidayEntity
 from backend.repository.leave_holiday_repository import LeaveHolidayRepository
 from tests.backend_test.repository_test.base_repository_test_lib import (
@@ -12,9 +13,13 @@ from tests.backend_test.repository_test.base_repository_test_lib import (
 )
 
 
-def _row(day, name="Spring Festival", is_exchangeable=False):
+def _row(day, name="Spring Festival", is_exchangeable=False, region=LeaveRegion.CN):
     return LeaveHolidayEntity(
-        year=day.year, date=day, name=name, is_exchangeable=is_exchangeable
+        region=region,
+        year=day.year,
+        date=day,
+        name=name,
+        is_exchangeable=is_exchangeable,
     )
 
 
@@ -32,7 +37,7 @@ class TestLeaveHolidayRepository(BaseRepositoryTestLib):
             _row(datetime.date(2026, 2, 17)),
         ])
 
-        rows = await self.repository.list_by_year(self.session, 2026)
+        rows = await self.repository.list_by_year(self.session, LeaveRegion.CN, 2026)
 
         self.assertEqual(
             [row.date for row in rows],
@@ -50,7 +55,7 @@ class TestLeaveHolidayRepository(BaseRepositoryTestLib):
             _row(datetime.date(2027, 10, 1)),
         ])
 
-        rows = await self.repository.list_by_year(self.session, 2026)
+        rows = await self.repository.list_by_year(self.session, LeaveRegion.CN, 2026)
 
         self.assertEqual([row.date.year for row in rows], [2026])
 
@@ -64,13 +69,14 @@ class TestLeaveHolidayRepository(BaseRepositoryTestLib):
 
         await self.repository.replace_year(
             self.session,
+            LeaveRegion.CN,
             2026,
             [
                 _row(datetime.date(2026, 2, day), name="Spring Festival")
                 for day in (17, 18, 19)
             ],
         )
-        rows = await self.repository.list_by_year(self.session, 2026)
+        rows = await self.repository.list_by_year(self.session, LeaveRegion.CN, 2026)
 
         self.assertEqual(
             [row.date for row in rows],
@@ -88,18 +94,24 @@ class TestLeaveHolidayRepository(BaseRepositoryTestLib):
         ])
 
         await self.repository.replace_year(
-            self.session, 2026, [_row(datetime.date(2026, 1, 1), name="New Year")]
+            self.session,
+            LeaveRegion.CN,
+            2026,
+            [_row(datetime.date(2026, 1, 1), name="New Year")],
         )
-        rows = await self.repository.list_by_year(self.session, 2025)
+        rows = await self.repository.list_by_year(self.session, LeaveRegion.CN, 2025)
 
         self.assertEqual([row.date for row in rows], [datetime.date(2025, 10, 1)])
 
     async def test_replacing_an_empty_year_just_inserts(self):
         await self.repository.replace_year(
-            self.session, 2026, [_row(datetime.date(2026, 1, 1), name="New Year")]
+            self.session,
+            LeaveRegion.CN,
+            2026,
+            [_row(datetime.date(2026, 1, 1), name="New Year")],
         )
 
-        rows = await self.repository.list_by_year(self.session, 2026)
+        rows = await self.repository.list_by_year(self.session, LeaveRegion.CN, 2026)
 
         self.assertEqual(len(rows), 1)
 
@@ -112,9 +124,56 @@ class TestLeaveHolidayRepository(BaseRepositoryTestLib):
             _row(datetime.date(2026, 5, 1), name="Labour Day"),
         ])
 
-        years = await self.repository.list_years(self.session)
+        years = await self.repository.list_years(self.session, LeaveRegion.CN)
 
         self.assertEqual(years, [2026, 2027])
+
+    async def test_each_region_reads_only_its_own_calendar(self):
+        """Both observe 1 January, so the same date is on both calendars."""
+        await self.insert_entities([
+            _row(datetime.date(2027, 1, 1), name="Yuandan"),
+            _row(
+                datetime.date(2027, 1, 1), name="New Year's Day", region=LeaveRegion.US
+            ),
+            _row(datetime.date(2028, 7, 4), name="July 4", region=LeaveRegion.US),
+        ])
+
+        cn = await self.repository.list_by_year(self.session, LeaveRegion.CN, 2027)
+        us = await self.repository.list_by_year(self.session, LeaveRegion.US, 2027)
+
+        self.assertEqual([row.name for row in cn], ["Yuandan"])
+        self.assertEqual([row.name for row in us], ["New Year's Day"])
+        self.assertEqual(
+            await self.repository.list_years(self.session, LeaveRegion.CN), [2027]
+        )
+        self.assertEqual(
+            await self.repository.list_years(self.session, LeaveRegion.US),
+            [2027, 2028],
+        )
+
+    async def test_replacing_one_regions_year_leaves_the_others(self):
+        await self.insert_entities([
+            _row(datetime.date(2027, 10, 1), name="National Day"),
+            _row(datetime.date(2027, 9, 6), name="Labor Day", region=LeaveRegion.US),
+        ])
+
+        await self.repository.replace_year(
+            self.session,
+            LeaveRegion.US,
+            2027,
+            [
+                _row(
+                    datetime.date(2027, 5, 31),
+                    name="Memorial Day",
+                    region=LeaveRegion.US,
+                )
+            ],
+        )
+
+        cn = await self.repository.list_by_year(self.session, LeaveRegion.CN, 2027)
+        us = await self.repository.list_by_year(self.session, LeaveRegion.US, 2027)
+        self.assertEqual([row.name for row in cn], ["National Day"])
+        self.assertEqual([row.name for row in us], ["Memorial Day"])
 
 
 class TestReplaceYearLock(BaseRepositoryTestLib):
@@ -140,7 +199,10 @@ class TestReplaceYearLock(BaseRepositoryTestLib):
 
     async def test_only_the_year_being_saved_is_locked(self):
         await self.repository.replace_year(
-            self.session, 2027, [_row(datetime.date(2027, 1, 1), name="New Year")]
+            self.session,
+            LeaveRegion.CN,
+            2027,
+            [_row(datetime.date(2027, 1, 1), name="New Year")],
         )
 
         held = await self._held_advisory_locks()
@@ -155,6 +217,7 @@ class TestReplaceYearLock(BaseRepositoryTestLib):
         ) as execute:
             await self.repository.replace_year(
                 self.session,
+                LeaveRegion.CN,
                 2027,
                 [_row(datetime.date(2027, 1, 1), name="New Year")],
             )

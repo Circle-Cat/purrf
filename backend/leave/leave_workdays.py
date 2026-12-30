@@ -4,8 +4,8 @@ One definition of a working day serves both the hours a request deducts and the
 notice it gave. A second definition would agree on most inputs and disagree on
 the ones nobody tries.
 
-A working day is any day that is neither a weekend day -- Sunday and Monday
-here -- nor a company holiday. Company holidays are passed in rather than
+A working day is any day that is neither a weekend day in the region nor one of
+its company holidays. Company holidays are passed in rather than
 looked up: they are entered by hand per environment, and a function that
 fetched them would be one that could quietly compute against an empty calendar.
 """
@@ -14,8 +14,8 @@ import datetime
 import math
 from decimal import Decimal
 
-from backend.common.leave_enums import LeaveRequestType
-from backend.leave.leave_policy import HOURS_PER_DAY, WEEKEND_WEEKDAYS
+from backend.common.leave_enums import LeaveRegion, LeaveRequestType
+from backend.leave.leave_policy import HOURS_PER_DAY, REGION_RULES
 
 ONE_DAY = datetime.timedelta(days=1)
 
@@ -24,21 +24,30 @@ HALF_HOUR_MINUTES = 30
 NO_HOURS = Decimal("0.00")
 
 
-def is_workday(day: datetime.date, holidays: frozenset[datetime.date]) -> bool:
+def is_workday(
+    day: datetime.date,
+    holidays: frozenset[datetime.date],
+    region: LeaveRegion = LeaveRegion.CN,
+) -> bool:
     """Whether work happens on ``day``.
 
     Args:
-        day: The Beijing calendar day.
+        day: The calendar day.
         holidays: The company holidays of every year the caller cares about.
+        region: Whose weekend applies.
 
     Returns:
         True unless it is a weekend day or a company holiday.
     """
-    return day.weekday() not in WEEKEND_WEEKDAYS and day not in holidays
+    weekend = REGION_RULES[region].weekend_weekdays
+    return day.weekday() not in weekend and day not in holidays
 
 
 def count_workdays(
-    first: datetime.date, last: datetime.date, holidays: frozenset[datetime.date]
+    first: datetime.date,
+    last: datetime.date,
+    holidays: frozenset[datetime.date],
+    region: LeaveRegion = LeaveRegion.CN,
 ) -> int:
     """Working days in ``[first, last]``, both ends included.
 
@@ -46,6 +55,7 @@ def count_workdays(
         first: First day of the range.
         last: Last day, counted.
         holidays: Company holidays.
+        region: Whose weekend applies.
 
     Returns:
         How many of those days are working days. Zero for a range made
@@ -54,7 +64,7 @@ def count_workdays(
     day = first
     total = 0
     while day <= last:
-        if is_workday(day, holidays):
+        if is_workday(day, holidays, region):
             total += 1
         day += ONE_DAY
     return total
@@ -64,6 +74,7 @@ def workdays_before(
     submitted_on: datetime.date,
     first_leave_day: datetime.date,
     holidays: frozenset[datetime.date],
+    region: LeaveRegion = LeaveRegion.CN,
 ) -> int:
     """Working days of notice a request gave.
 
@@ -72,9 +83,10 @@ def workdays_before(
     compliant example into a late one.
 
     Args:
-        submitted_on: The Beijing day the request was submitted.
+        submitted_on: The day the request was submitted.
         first_leave_day: The first day of the leave.
         holidays: Company holidays.
+        region: Whose weekend applies.
 
     Returns:
         The count over ``[submitted_on, first_leave_day)``. Zero when leave
@@ -83,7 +95,7 @@ def workdays_before(
     """
     if first_leave_day <= submitted_on:
         return 0
-    return count_workdays(submitted_on, first_leave_day - ONE_DAY, holidays)
+    return count_workdays(submitted_on, first_leave_day - ONE_DAY, holidays, region)
 
 
 def required_notice_workdays(hours: Decimal) -> int:
@@ -109,6 +121,7 @@ def request_hours(
     start_time: datetime.time | None,
     end_time: datetime.time | None,
     holidays: frozenset[datetime.date],
+    region: LeaveRegion = LeaveRegion.CN,
 ) -> Decimal:
     """What one request is worth in hours.
 
@@ -125,6 +138,7 @@ def request_hours(
         start_time: Only meaningful for a single day of leave.
         end_time: As above.
         holidays: Company holidays.
+        region: Whose weekend applies.
 
     Returns:
         Hours, to two decimal places. Zero when a single day of leave falls on
@@ -142,7 +156,13 @@ def request_hours(
         (
             hours
             for _, hours in hours_by_day(
-                request_type, start_date, end_date, start_time, end_time, holidays
+                request_type,
+                start_date,
+                end_date,
+                start_time,
+                end_time,
+                holidays,
+                region,
             )
         ),
         NO_HOURS,
@@ -156,6 +176,7 @@ def hours_by_day(
     start_time: datetime.time | None,
     end_time: datetime.time | None,
     holidays: frozenset[datetime.date],
+    region: LeaveRegion = LeaveRegion.CN,
 ) -> list[tuple[datetime.date, Decimal]]:
     """The days one request covers and the hours each is worth.
 
@@ -171,6 +192,7 @@ def hours_by_day(
         start_time: Only meaningful for a single day of leave.
         end_time: As above.
         holidays: Company holidays.
+        region: Whose weekend applies.
 
     Returns:
         ``(day, hours)`` in date order. Empty when a single day of leave falls
@@ -207,9 +229,9 @@ def hours_by_day(
             )
 
     if not has_times:
-        return [(day, whole_day) for day in days if is_workday(day, holidays)]
+        return [(day, whole_day) for day in days if is_workday(day, holidays, region)]
 
-    if not is_workday(start_date, holidays):
+    if not is_workday(start_date, holidays, region):
         return []
 
     return [(start_date, _hours_between(start_time, end_time))]
@@ -222,6 +244,7 @@ def days_not_counted(
     start_time: datetime.time | None,
     end_time: datetime.time | None,
     holidays: frozenset[datetime.date],
+    region: LeaveRegion = LeaveRegion.CN,
 ) -> list[datetime.date]:
     """The days inside a request's range that it takes no hours for.
 
@@ -236,6 +259,7 @@ def days_not_counted(
         start_time: As :func:`hours_by_day`.
         end_time: As :func:`hours_by_day`.
         holidays: Company holidays.
+        region: Whose weekend applies.
 
     Returns:
         The skipped days in date order; empty when every day counts.
@@ -246,7 +270,7 @@ def days_not_counted(
     counted = {
         day
         for day, _ in hours_by_day(
-            request_type, start_date, end_date, start_time, end_time, holidays
+            request_type, start_date, end_date, start_time, end_time, holidays, region
         )
     }
     return [

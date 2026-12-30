@@ -17,7 +17,11 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.common.base import Base
-from backend.common.leave_enums import LeaveRequestStatus, LeaveRequestType
+from backend.common.leave_enums import (
+    LeaveRegion,
+    LeaveRequestStatus,
+    LeaveRequestType,
+)
 
 
 class LeaveRequestEntity(Base):
@@ -64,6 +68,18 @@ class LeaveRequestEntity(Base):
             values_callable=lambda obj: [e.value for e in obj],
         ),
         nullable=False,
+    )
+    # Snapshotted at submission, so the approval counts the days by the same
+    # weekend, holidays and time zone the request was filed under.
+    region: Mapped[LeaveRegion] = mapped_column(
+        Enum(
+            LeaveRegion,
+            name="leave_region_enum",
+            values_callable=lambda obj: [e.value for e in obj],
+        ),
+        nullable=False,
+        default=LeaveRegion.CN,
+        server_default=text("'CN'"),
     )
     start_date: Mapped[datetime.date] = mapped_column(Date, nullable=False)
     end_date: Mapped[datetime.date] = mapped_column(Date, nullable=False)

@@ -35,6 +35,7 @@ from backend.common.leave_enums import (
     LEAVE_REQUEST_SUBJECT,
     LeaveEntryType,
     LeaveEvent,
+    LeaveRegion,
     LeaveRequestStatus,
     LeaveRequestType,
 )
@@ -167,6 +168,7 @@ class LeaveApprover:
 async def load_calendar_rows(
     session: AsyncSession,
     leave_holiday_repository,
+    region: LeaveRegion,
     today: datetime.date,
     start_date: datetime.date,
     end_date: datetime.date,
@@ -181,6 +183,7 @@ async def load_calendar_rows(
     Args:
         session: Active async session.
         leave_holiday_repository (LeaveHolidayRepository): The calendar.
+        region: Whose holidays.
         today: The business day the request is judged on.
         start_date: First day of the leave.
         end_date: Last day of the leave.
@@ -193,7 +196,7 @@ async def load_calendar_rows(
     """
     rows = []
     for year in range(min(today.year, start_date.year), end_date.year + 1):
-        year_rows = await leave_holiday_repository.list_by_year(session, year)
+        year_rows = await leave_holiday_repository.list_by_year(session, region, year)
         if not year_rows and start_date.year <= year <= end_date.year:
             raise ValueError(
                 f"The company holidays for {year} have not been entered "
@@ -206,6 +209,7 @@ async def load_calendar_rows(
 async def load_calendar(
     session: AsyncSession,
     leave_holiday_repository,
+    region: LeaveRegion,
     today: datetime.date,
     start_date: datetime.date,
     end_date: datetime.date,
@@ -224,6 +228,7 @@ async def load_calendar(
     Args:
         session: Active async session.
         leave_holiday_repository (LeaveHolidayRepository): The calendar.
+        region: Whose holidays.
         today: The business day the request is judged on.
         start_date: First day of the leave.
         end_date: Last day of the leave.
@@ -235,7 +240,7 @@ async def load_calendar(
         ValueError: A year the request covers has no holidays entered.
     """
     rows = await load_calendar_rows(
-        session, leave_holiday_repository, today, start_date, end_date
+        session, leave_holiday_repository, region, today, start_date, end_date
     )
     return (
         frozenset(row.date for row in rows),
@@ -307,6 +312,7 @@ def ledger_entries_for(
         request.start_time,
         request.end_time,
         holidays,
+        request.region,
     )
     total = sum((hours for _, hours in days), NO_HOURS)
     if total != request.hours:
@@ -452,12 +458,20 @@ class LeaveRequestService:
                 about it, since every one of them is something a person has to
                 fix rather than retry.
         """
-        today = business_today()
+        region = LeaveRegion.CN
+        today = business_today(region)
         self._check_dates(today, start_date, end_date)
 
         approver_user_id = await self._approver_for(session, user_id)
         holidays, exchangeable, hours, _ = await self._hours_for(
-            session, today, request_type, start_date, end_date, start_time, end_time
+            session,
+            region,
+            today,
+            request_type,
+            start_date,
+            end_date,
+            start_time,
+            end_time,
         )
 
         await self.leave_request_repository.lock_filing(session, user_id)
@@ -483,13 +497,14 @@ class LeaveRequestService:
         if request_type is LeaveRequestType.EXCHANGE:
             self._check_exchangeable(start_date, end_date, exchangeable)
 
-        notice_given = workdays_before(today, start_date, holidays)
+        notice_given = workdays_before(today, start_date, holidays, region)
         notice_needed = required_notice_workdays(hours)
         is_late_notice = self._notice(request_type, notice_given, notice_needed)
 
         request = LeaveRequestEntity(
             user_id=user_id,
             type=request_type,
+            region=region,
             start_date=start_date,
             end_date=end_date,
             start_time=start_time,
@@ -581,25 +596,33 @@ class LeaveRequestService:
                 with the same messages as submitting -- an exchange with too
                 little notice among them.
         """
-        today = business_today()
+        region = LeaveRegion.CN
+        today = business_today(region)
         self._check_dates(today, start_date, end_date)
         holidays, exchangeable, hours, names = await self._hours_for(
-            session, today, request_type, start_date, end_date, start_time, end_time
+            session,
+            region,
+            today,
+            request_type,
+            start_date,
+            end_date,
+            start_time,
+            end_time,
         )
         if request_type is LeaveRequestType.EXCHANGE:
             self._check_exchangeable(start_date, end_date, exchangeable)
         notice_needed = required_notice_workdays(hours)
         is_late_notice = self._notice(
             request_type,
-            workdays_before(today, start_date, holidays),
+            workdays_before(today, start_date, holidays, region),
             notice_needed,
         )
 
         counted = hours_by_day(
-            request_type, start_date, end_date, start_time, end_time, holidays
+            request_type, start_date, end_date, start_time, end_time, holidays, region
         )
         skipped = days_not_counted(
-            request_type, start_date, end_date, start_time, end_time, holidays
+            request_type, start_date, end_date, start_time, end_time, holidays, region
         )
         return LeaveRequestPreviewDto(
             hours=f"{hours:.2f}",
@@ -634,6 +657,7 @@ class LeaveRequestService:
     async def _hours_for(
         self,
         session: AsyncSession,
+        region: LeaveRegion,
         today: datetime.date,
         request_type: LeaveRequestType,
         start_date: datetime.date,
@@ -655,12 +679,17 @@ class LeaveRequestService:
                 reading, or every day in it is already time off.
         """
         rows = await load_calendar_rows(
-            session, self.leave_holiday_repository, today, start_date, end_date
+            session,
+            self.leave_holiday_repository,
+            region,
+            today,
+            start_date,
+            end_date,
         )
         holidays = frozenset(row.date for row in rows)
         exchangeable = frozenset(row.date for row in rows if row.is_exchangeable)
         hours = request_hours(
-            request_type, start_date, end_date, start_time, end_time, holidays
+            request_type, start_date, end_date, start_time, end_time, holidays, region
         )
         if hours <= NO_HOURS:
             raise ValueError(
@@ -1043,12 +1072,17 @@ class LeaveRequestService:
         )
 
     async def _holiday_names(
-        self, session: AsyncSession, first_year: int, last_year: int
+        self,
+        session: AsyncSession,
+        region: LeaveRegion,
+        first_year: int,
+        last_year: int,
     ) -> dict[datetime.date, str]:
-        """Every company holiday from ``first_year`` to ``last_year``, by date.
+        """A region's company holidays from ``first_year`` to ``last_year``, by date.
 
         Args:
             session: Active async session.
+            region: Whose holidays.
             first_year: First calendar year to read.
             last_year: Last one, included.
 
@@ -1057,7 +1091,9 @@ class LeaveRequestService:
         """
         names: dict[datetime.date, str] = {}
         for year in range(first_year, last_year + 1):
-            for row in await self.leave_holiday_repository.list_by_year(session, year):
+            for row in await self.leave_holiday_repository.list_by_year(
+                session, region, year
+            ):
                 names[row.date] = row.name
         return names
 
@@ -1065,8 +1101,8 @@ class LeaveRequestService:
         """How each request's hours come about: the days it counts and the
         days off inside its range it skips, by request id.
 
-        Worked out from the calendar as it stands, one read per year the
-        requests touch. A request whose days no longer add up to its stored
+        Worked out from the calendar as it stands, one read per region
+        and year the requests touch. A request whose days no longer add up to its stored
         hours -- the calendar changed after it was filed -- is left out, so it
         carries no breakdown rather than one that contradicts its hours.
 
@@ -1081,17 +1117,20 @@ class LeaveRequestService:
         Returns:
             ``{"workdays": int, "days_not_counted": [...]}`` per request id.
         """
-        if not requests:
-            return {}
-        names = await self._holiday_names(
-            session,
-            min(request.start_date.year for request in requests),
-            max(request.end_date.year for request in requests),
-        )
-        holidays = frozenset(names)
+        names_by_region = {}
+        for region in sorted({request.region for request in requests}):
+            filed_there = [r for r in requests if r.region is region]
+            names_by_region[region] = await self._holiday_names(
+                session,
+                region,
+                min(request.start_date.year for request in filed_there),
+                max(request.end_date.year for request in filed_there),
+            )
 
         breakdowns = {}
         for request in requests:
+            names = names_by_region[request.region]
+            holidays = frozenset(names)
             days = hours_by_day(
                 request.type,
                 request.start_date,
@@ -1099,6 +1138,7 @@ class LeaveRequestService:
                 request.start_time,
                 request.end_time,
                 holidays,
+                request.region,
             )
             if sum((hours for _, hours in days), NO_HOURS) != request.hours:
                 continue
@@ -1109,6 +1149,7 @@ class LeaveRequestService:
                 request.start_time,
                 request.end_time,
                 holidays,
+                request.region,
             )
             breakdowns[request.leave_request_id] = {
                 "workdays": len(days),

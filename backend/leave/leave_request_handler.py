@@ -127,7 +127,7 @@ class LeaveRequestHandler(ApprovalHandler):
 
     async def problems_at_approval(self, session, request) -> list[str]:
         leave = await self._leave(session, request, for_update=True)
-        today = business_today()
+        today = business_today(leave.region)
         problems = []
         if leave.start_date.year < today.year:
             # The annual close settles the year before this one, so a row
@@ -140,7 +140,12 @@ class LeaveRequestHandler(ApprovalHandler):
         else:
             try:
                 holidays, exchangeable = await load_calendar(
-                    session, self._holidays, today, leave.start_date, leave.end_date
+                    session,
+                    self._holidays,
+                    leave.region,
+                    today,
+                    leave.start_date,
+                    leave.end_date,
                 )
             except ValueError as exc:
                 problems.append(str(exc))
@@ -152,6 +157,7 @@ class LeaveRequestHandler(ApprovalHandler):
                     leave.start_time,
                     leave.end_time,
                     holidays,
+                    leave.region,
                 )
                 if hours != leave.hours:
                     problems.append(
@@ -189,7 +195,12 @@ class LeaveRequestHandler(ApprovalHandler):
         leave.status = LeaveRequestStatus.APPROVED
         # The same calendar the check above read, in the same transaction.
         holidays, _ = await load_calendar(
-            session, self._holidays, business_today(), leave.start_date, leave.end_date
+            session,
+            self._holidays,
+            leave.region,
+            business_today(leave.region),
+            leave.start_date,
+            leave.end_date,
         )
         entries = ledger_entries_for(leave, holidays, created_by=actor_id)
         if entries:

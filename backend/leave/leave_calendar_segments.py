@@ -14,6 +14,7 @@ constraint error or a day that silently disappears.
 
 import datetime
 
+from backend.common.leave_enums import LeaveRegion
 from backend.dto.leave_holiday_dto import (
     LeaveHolidaySegmentDto,
     LeaveHolidaySegmentInputDto,
@@ -64,7 +65,9 @@ def group_into_segments(
 
 
 def expand_segments(
-    year: int, segments: list[LeaveHolidaySegmentInputDto]
+    year: int,
+    segments: list[LeaveHolidaySegmentInputDto],
+    region: LeaveRegion = LeaveRegion.CN,
 ) -> list[LeaveHolidayEntity]:
     """Validates a year's segments and expands them to one row per day.
 
@@ -75,14 +78,15 @@ def expand_segments(
     Args:
         year: The year being replaced.
         segments: Its complete segment list.
+        region: Whose calendar the rows belong to.
 
     Returns:
         Rows ascending by date, ready to be written.
 
     Raises:
         ValueError: The list is empty; a name is blank; a segment ends before
-            it starts; a date falls outside ``year``; or two segments claim
-            the same day.
+            it starts; a date falls outside ``year``; two segments claim the
+            same day; or a United States holiday is marked exchangeable.
     """
     if not segments:
         raise ValueError(
@@ -106,6 +110,12 @@ def expand_segments(
         if segment.start_date.year != year:
             raise ValueError(f"{name} falls in {segment.start_date.year}, not {year}.")
 
+        if region is LeaveRegion.US and segment.is_exchangeable:
+            raise ValueError(
+                f"{name} cannot be exchangeable: there is no holiday exchange in "
+                "the United States."
+            )
+
         day = segment.start_date
         while day <= segment.end_date:
             if day in claimed_by:
@@ -113,6 +123,7 @@ def expand_segments(
             claimed_by[day] = name
             rows.append(
                 LeaveHolidayEntity(
+                    region=region,
                     year=year,
                     date=day,
                     name=name,

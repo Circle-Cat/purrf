@@ -98,6 +98,9 @@ class LeaveRequestDto(BaseDto):
     decided the ledger has already moved, so "where would this land" has no
     answer, and a number there would be read as the balance today.
 
+    ``region`` is whose weekend, holidays and time zone the request was filed
+    under.
+
     ``workdays`` and ``days_not_counted`` explain the hours: how many days the
     request takes hours from, and the weekend days and company holidays inside
     its range that it skips. Both are worked out from today's calendar, and are
@@ -109,6 +112,7 @@ class LeaveRequestDto(BaseDto):
     user_id: int
     employee_name: str | None
     employee_ldap: str | None
+    region: str
     type: str
     status: str
     start_date: datetime.date
@@ -176,6 +180,7 @@ class LeaveRequestDto(BaseDto):
             user_id=request.user_id,
             employee_name=employee_name,
             employee_ldap=employee_ldap,
+            region=request.region.value,
             type=request.type.value,
             status=request.status.value,
             start_date=request.start_date,

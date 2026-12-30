@@ -12,17 +12,42 @@ description. Review is the only thing standing in front of an irreversible
 operation here.
 """
 
+from dataclasses import dataclass
+from zoneinfo import ZoneInfo
+
+from backend.common.leave_enums import LeaveRegion
 from backend.dto.leave_holiday_dto import LeavePolicyDto
-from backend.leave.employment_profile import ANNUAL_HOURS_BY_LEVEL
+from backend.leave.employment_profile import ANNUAL_HOURS_BY_LEVEL, BUSINESS_TIMEZONE
 
-# datetime.weekday() numbering, where Monday is 0. The working week is Tuesday
-# through Saturday.
-WEEKEND_WEEKDAYS = (6, 0)
 
-# Spelled out rather than derived from the numbers above: calendar.day_name and
-# strftime both follow the process locale, and a server that came up under a
-# non-English locale would render these into the interface in that language.
-WEEKEND_LABELS = ("Sunday", "Monday")
+@dataclass(frozen=True)
+class RegionRules:
+    """What a region decides about a calendar day.
+
+    ``weekend_weekdays`` uses datetime.weekday() numbering, where Monday is 0.
+    ``weekend_labels`` is spelled out rather than derived from it:
+    calendar.day_name and strftime both follow the process locale, and a server
+    that came up under a non-English locale would render these into the
+    interface in that language.
+    """
+
+    timezone: ZoneInfo
+    weekend_weekdays: tuple[int, ...]
+    weekend_labels: tuple[str, ...]
+
+
+REGION_RULES = {
+    LeaveRegion.CN: RegionRules(
+        timezone=BUSINESS_TIMEZONE,
+        weekend_weekdays=(6, 0),
+        weekend_labels=("Sunday", "Monday"),
+    ),
+    LeaveRegion.US: RegionRules(
+        timezone=ZoneInfo("America/Los_Angeles"),
+        weekend_weekdays=(5, 6),
+        weekend_labels=("Saturday", "Sunday"),
+    ),
+}
 
 HOURS_PER_DAY = 8
 
@@ -37,19 +62,23 @@ MAX_CARRYOVER_HOURS: int | None = None
 MAX_OVERDRAFT_HOURS: int | None = None
 
 
-def current_policy() -> LeavePolicyDto:
+def current_policy(region: LeaveRegion = LeaveRegion.CN) -> LeavePolicyDto:
     """The constants as the calendar page reads them.
 
     The two ceilings are read here rather than captured at import, so a test
     can set one and see it arrive unchanged -- including 0, which must not
     collapse into "unset".
 
+    Args:
+        region: Whose weekend to report.
+
     Returns:
         The read-only policy view.
     """
+    rules = REGION_RULES[region]
     return LeavePolicyDto(
-        weekend_weekdays=list(WEEKEND_WEEKDAYS),
-        weekend_labels=list(WEEKEND_LABELS),
+        weekend_weekdays=list(rules.weekend_weekdays),
+        weekend_labels=list(rules.weekend_labels),
         hours_per_day=HOURS_PER_DAY,
         annual_hours_by_level=ANNUAL_HOURS_BY_LEVEL,
         max_carryover_hours=MAX_CARRYOVER_HOURS,

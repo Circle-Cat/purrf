@@ -35,6 +35,7 @@ py_library(
     name = "leave_calendar_segments",
     srcs = ["leave_calendar_segments.py"],
     deps = [
+        "//backend/common:leave_enums",
         "//backend/dto",
         "//backend/entity:entities",
     ],
@@ -45,6 +46,7 @@ py_library(
     srcs = ["leave_policy.py"],
     deps = [
         ":employment_profile",
+        "//backend/common:leave_enums",
         "//backend/dto",
     ],
 )
@@ -56,6 +58,7 @@ py_library(
         ":leave_calendar_segments",
         ":leave_clock",
         ":leave_policy",
+        "//backend/common:leave_enums",
         "//backend/dto",
         "//backend/repository:repositories",
         "@pypi//sqlalchemy",
@@ -66,7 +69,8 @@ py_library(
     name = "leave_clock",
     srcs = ["leave_clock.py"],
     deps = [
-        ":employment_profile",
+        ":leave_policy",
+        "//backend/common:leave_enums",
     ],
 )
 
@@ -77,6 +81,7 @@ py_library(
         ":leave_calendar_service",
         "//backend/common:api_endpoints",
         "//backend/common:fast_api_response_wrapper",
+        "//backend/common:leave_enums",
         "//backend/common:permissions",
         "//backend/dto",
         "//backend/utils:permission_decorators",

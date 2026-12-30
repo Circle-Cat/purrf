@@ -10,6 +10,7 @@ from backend.common.approval_enums import ApprovalRequestStatus
 from backend.common.leave_enums import (
     LeaveEntryType,
     LeaveEvent,
+    LeaveRegion,
     LeaveRequestStatus,
     LeaveRequestType,
 )
@@ -36,10 +37,18 @@ def _holiday(day, exchangeable=False):
     return SimpleNamespace(date=day, is_exchangeable=exchangeable)
 
 
-def _leave(*, leave_type=LeaveRequestType.PAID, start=START, end=END, hours=None):
+def _leave(
+    *,
+    leave_type=LeaveRequestType.PAID,
+    start=START,
+    end=END,
+    hours=None,
+    region=LeaveRegion.CN,
+):
     return SimpleNamespace(
         leave_request_id=LEAVE_ID,
         user_id=EMPLOYEE,
+        region=region,
         type=leave_type,
         start_date=start,
         end_date=end,
@@ -48,7 +57,7 @@ def _leave(*, leave_type=LeaveRequestType.PAID, start=START, end=END, hours=None
         hours=(
             hours
             if hours is not None
-            else request_hours(leave_type, start, end, None, None, frozenset())
+            else request_hours(leave_type, start, end, None, None, frozenset(), region)
         ),
         status=LeaveRequestStatus.PENDING,
         approver_user_id=MANAGER,

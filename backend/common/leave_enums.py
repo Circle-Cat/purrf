@@ -1,6 +1,13 @@
 from enum import StrEnum
 
 
+class LeaveRegion(StrEnum):
+    """Whose weekend, company holidays and time zone apply."""
+
+    CN = "CN"
+    US = "US"
+
+
 class LeaveEntryType(StrEnum):
     """What produced a ledger row.
 
