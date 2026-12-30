@@ -649,19 +649,37 @@ describe("NotificationBell", () => {
       "recruiting.reassigned",
       "Grace Hopper",
       "behavioral",
-      "Grace Hopper assigned an interviewer for Ada Lovelace — Backend Engineer. The evaluation can be submitted once the interview has started.",
+      "Grace Hopper assigned an interviewer for Ada Lovelace — Backend Engineer. The evaluation can be submitted once the interview has started, and is due within 24 hours after it ends.",
     ],
     [
       "recruiting.auto_assigned",
       null,
       "tech",
-      "You were auto-assigned to interview Ada Lovelace — Backend Engineer. You can submit your evaluation once the interview has started.",
+      "You were auto-assigned to interview Ada Lovelace — Backend Engineer. You can submit your evaluation once the interview has started. Please submit it within 24 hours after the interview ends.",
     ],
     [
       "recruiting.reassigned",
       "Grace Hopper",
       "board_review",
       "Grace Hopper assigned an evaluator for Ada Lovelace — Backend Engineer",
+    ],
+    [
+      "recruiting.interview_scheduled",
+      "Grace Hopper",
+      "tech",
+      "Grace Hopper scheduled an interview with Ada Lovelace — Backend Engineer. The evaluation is due within 24 hours after the interview ends.",
+    ],
+    [
+      "recruiting.interview_updated",
+      "Grace Hopper",
+      "tech",
+      "Grace Hopper changed the interview with Ada Lovelace — Backend Engineer. The evaluation is due within 24 hours after the interview ends.",
+    ],
+    [
+      "recruiting.interview_cancelled",
+      "Grace Hopper",
+      "tech",
+      "Grace Hopper cancelled the interview with Ada Lovelace — Backend Engineer",
     ],
   ])("words %s by %s on %s", async (eventType, actorName, stage, line) => {
     const user = userEvent.setup();

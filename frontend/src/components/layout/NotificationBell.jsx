@@ -199,12 +199,12 @@ const wordOf = (n) => {
     // "you".
     case "recruiting.reassigned":
       if (INTERVIEW_MEETING_STAGES.has(n.details?.stage)) {
-        return `${actor} assigned an interviewer for ${n.applicantName} — ${n.jobTitle}. The evaluation can be submitted once the interview has started.`;
+        return `${actor} assigned an interviewer for ${n.applicantName} — ${n.jobTitle}. The evaluation can be submitted once the interview has started, and is due within 24 hours after it ends.`;
       }
       return `${actor} assigned an evaluator for ${n.applicantName} — ${n.jobTitle}`;
     case "recruiting.auto_assigned":
       if (INTERVIEW_MEETING_STAGES.has(n.details?.stage)) {
-        return `You were auto-assigned to interview ${n.applicantName} — ${n.jobTitle}. You can submit your evaluation once the interview has started.`;
+        return `You were auto-assigned to interview ${n.applicantName} — ${n.jobTitle}. You can submit your evaluation once the interview has started. Please submit it within 24 hours after the interview ends.`;
       }
       return `You were auto-assigned to evaluate ${n.applicantName} — ${n.jobTitle}`;
     case "recruiting.mentioned":
@@ -246,9 +246,9 @@ const wordOf = (n) => {
     case "recruiting.evaluation_confirmed":
       return `${actor} confirmed an evaluation for ${n.applicantName} — ${n.jobTitle}`;
     case "recruiting.interview_scheduled":
-      return `${actor} scheduled an interview with ${n.applicantName} — ${n.jobTitle}`;
+      return `${actor} scheduled an interview with ${n.applicantName} — ${n.jobTitle}. The evaluation is due within 24 hours after the interview ends.`;
     case "recruiting.interview_updated":
-      return `${actor} changed the interview with ${n.applicantName} — ${n.jobTitle}`;
+      return `${actor} changed the interview with ${n.applicantName} — ${n.jobTitle}. The evaluation is due within 24 hours after the interview ends.`;
     case "recruiting.interview_cancelled":
       return `${actor} cancelled the interview with ${n.applicantName} — ${n.jobTitle}`;
     // The block-request lines are about a person, not an application, so they
