@@ -41,11 +41,51 @@ class BuildCoverageReportTest(unittest.TestCase):
                 _raw(mail="alice@u.circlecat.org"),
                 _raw(mail="carl@u.circlecat.org", employeeType="Intern"),
                 _raw(mail="dana@u.circlecat.org", officeLocation="US-CA-SFO"),
+                _raw(mail="zoe@u.circlecat.org", officeLocation="US-CA-SFO"),
             ],
         )
 
-        self.assertEqual(report.fetched_count, 3)
+        # An intern in China and somebody outside the group are left out.
+        self.assertEqual(report.fetched_count, 4)
+        self.assertEqual(report.in_scope_count, 2)
+
+    def test_the_united_states_is_not_measured_on_what_accrual_needs(self):
+        report = build_coverage_report(
+            EMPLOYEE_LDAPS,
+            [
+                _raw(
+                    mail="dana@u.circlecat.org",
+                    officeLocation="US-CA-SFO",
+                    employeeHireDate=None,
+                )
+            ],
+        )
+
+        self.assertEqual(report.field_coverage["employeeHireDate"], (0, 0))
+        self.assertEqual(report.field_coverage["managerLdap"], (1, 1))
+        self.assertEqual(report.level_distribution, {})
+        self.assertEqual(report.needs_attention, {})
+
+    def test_a_china_full_timer_outside_the_group_is_named(self):
+        report = build_coverage_report(
+            frozenset({"alice"}),
+            [
+                _raw(mail="alice@u.circlecat.org"),
+                _raw(mail="bea@u.circlecat.org"),
+                _raw(mail="dan@u.circlecat.org", accountEnabled=False),
+            ],
+        )
+
         self.assertEqual(report.in_scope_count, 1)
+        self.assertEqual(report.not_in_employees_group, ["bea"])
+
+    def test_an_office_of_spaces_is_reported_as_blank(self):
+        report = build_coverage_report(
+            frozenset({"alice"}),
+            [_raw(mail="alice@u.circlecat.org", officeLocation="  ")],
+        )
+
+        self.assertEqual(report.unknown_eligibility, {"alice": ["officeLocation"]})
 
     def test_field_coverage_is_measured_over_in_scope_people_only(self):
         """An intern with no hire date must not drag the numbers down."""
@@ -202,7 +242,7 @@ class UnknownEligibilityTest(unittest.TestCase):
         self.assertEqual(report.unknown_eligibility, {})
 
     def test_a_blank_field_that_cannot_change_the_outcome_is_not_reported(self):
-        """Office is known to be outside China, so employeeType cannot change it."""
+        """The office is in the United States, where the type does not matter."""
         report = build_coverage_report(
             frozenset({"dana"}),
             [

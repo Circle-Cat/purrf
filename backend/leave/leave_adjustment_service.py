@@ -9,11 +9,13 @@ from backend.common.leave_enums import (
     LEAVE_LEDGER_SUBJECT,
     LeaveEntryType,
     LeaveEvent,
+    LeaveRegion,
 )
 from backend.dto.leave_adjustment_dto import LeaveAdjustmentResultDto
 from backend.entity.leave_ledger_entity import LeaveLedgerEntity
 from backend.leave.leave_accrual import NO_HOURS, format_hours
 from backend.leave.leave_clock import business_today
+from backend.leave.leave_policy import HOURS_PER_DAY
 from backend.notification_management.event_recorder import record_event
 
 # A guard against a mistyped figure, well inside what the ledger column holds.
@@ -38,16 +40,25 @@ class LeaveAdjustmentService:
     is what an admin checks against.
     """
 
-    def __init__(self, logger, leave_ledger_repository, users_repository):
+    def __init__(
+        self,
+        logger,
+        leave_ledger_repository,
+        users_repository,
+        leave_request_service,
+    ):
         """
         Args:
             logger: Structured logger.
             leave_ledger_repository (LeaveLedgerRepository): Ledger rows.
             users_repository (UsersRepository): Existence check for the target.
+            leave_request_service (LeaveRequestService): Whose rules the target
+                is under and what they hold.
         """
         self.logger = logger
         self.leave_ledger_repository = leave_ledger_repository
         self.users_repository = users_repository
+        self.leave_request_service = leave_request_service
 
     async def adjust(
         self,
@@ -64,7 +75,9 @@ class LeaveAdjustmentService:
             session: Active async session.
             user_id: Whose balance is being corrected.
             hours: Signed. Negative books leave taken before the system ran.
-            effective_date: The Beijing day it counts for. Not in the future.
+                Whole days in the United States.
+            effective_date: The day it counts for, where they are. Not in the
+                future, and in the United States in this year.
             note: Why. Required, since it is the only record of the reason.
             author_user_id: The admin doing it, recorded as ``created_by``.
 
@@ -73,8 +86,9 @@ class LeaveAdjustmentService:
 
         Raises:
             ValueError: The note is blank, the hours are zero, more than
-                1000 either way or past two decimal places, the date is in the
-                future, or there is no such person. Each becomes a 400.
+                1000 either way or past two decimal places, or not whole days
+                in the United States, the date is not allowed, or there is no
+                such person. Each becomes a 400.
         """
         reason = note.strip()
         if not reason:
@@ -93,13 +107,23 @@ class LeaveAdjustmentService:
                 f"{hours} has more than two decimal places, which is all a "
                 "balance keeps."
             )
-        if effective_date > business_today():
+        if await self.users_repository.get_user_by_user_id(session, user_id) is None:
+            raise ValueError(f"No user with id {user_id}.")
+        region, _ = await self.leave_request_service.held(session, user_id)
+        today = business_today(region)
+        if effective_date > today:
             raise ValueError(
                 f"{effective_date} is in the future. A balance is the sum of "
                 "every row, so hours dated ahead would count from now."
             )
-        if await self.users_repository.get_user_by_user_id(session, user_id) is None:
-            raise ValueError(f"No user with id {user_id}.")
+        if region is LeaveRegion.US and effective_date.year != today.year:
+            raise ValueError(
+                f"United States leave is counted by year, so an adjustment "
+                f"dated in {effective_date.year} would change nothing in {today.year}."
+            )
+
+        if region is LeaveRegion.US and hours % HOURS_PER_DAY != 0:
+            raise ValueError("United States leave is adjusted in whole days only.")
 
         entry = LeaveLedgerEntity(
             user_id=user_id,
@@ -107,13 +131,14 @@ class LeaveAdjustmentService:
             hours=hours,
             effective_date=effective_date,
             note=reason,
+            region=region,
             created_by=author_user_id,
         )
         await self.leave_ledger_repository.add_entries(session, [entry])
 
         # Read before the commit, so the notification and the row it reports
         # land together; the flushed row is already counted.
-        balance = await self.leave_ledger_repository.balance(session, user_id)
+        _, balance = await self.leave_request_service.held(session, user_id)
         await record_event(
             session,
             subject_type=LEAVE_LEDGER_SUBJECT,
@@ -125,6 +150,7 @@ class LeaveAdjustmentService:
                 "effectiveDate": effective_date.isoformat(),
                 "note": reason,
                 "balanceHours": format_hours(balance),
+                "region": region.value,
             },
         )
         await session.commit()

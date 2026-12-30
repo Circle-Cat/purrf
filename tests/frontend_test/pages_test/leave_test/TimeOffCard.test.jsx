@@ -52,6 +52,19 @@ describe("TimeOffCard", () => {
     expect(screen.getByText("8.00h")).toBeInTheDocument();
   });
 
+  it("shows whole days in the United States", () => {
+    renderCard({
+      region: "US",
+      availableHours: "32.00",
+      pendingHours: "8.00",
+      usedHours: "0.00",
+    });
+
+    expect(screen.getByText("4 days")).toBeInTheDocument();
+    expect(screen.getByText("1 day")).toBeInTheDocument();
+    expect(screen.getByText("0 days")).toBeInTheDocument();
+  });
+
   it("renders the figures as they arrived, deriving only the days hint", async () => {
     // Available already has undecided requests held back, which is the same
     // definition the overdraft mark uses. Recomputing it here could tell
@@ -112,7 +125,7 @@ describe("TimeOffCard", () => {
     await waitFor(() =>
       expect(screen.getByText("National Day")).toBeInTheDocument(),
     );
-    expect(api.getLeaveHolidays).toHaveBeenCalledWith(2026);
+    expect(api.getLeaveHolidays).toHaveBeenCalledWith("CN", 2026);
     // A Saturday counts and a Monday does not, which nobody guesses.
     expect(
       screen.getByText(

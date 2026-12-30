@@ -61,10 +61,10 @@ class TestLeaveRequestEntity(unittest.TestCase):
 
 
 class TestLeaveRequestEnums(unittest.TestCase):
-    def test_there_is_no_unpaid_leave_type(self):
+    def test_the_kinds_of_request(self):
         self.assertEqual(
             {request_type.value for request_type in LeaveRequestType},
-            {"paid", "sick", "exchange"},
+            {"paid", "sick", "exchange", "unpaid"},
         )
 
     def test_the_status_values_cover_the_whole_state_machine(self):

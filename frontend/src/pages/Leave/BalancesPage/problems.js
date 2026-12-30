@@ -1,3 +1,5 @@
+import { LEAVE_REGION, LEAVE_REGION_LABELS } from "@/constants/LeaveRequest";
+
 /**
  * The data gaps the nightly sync records about somebody it still pays.
  *
@@ -46,7 +48,8 @@ export const byProblem = (people) => {
 };
 
 /**
- * Groups the people sitting below zero by their level.
+ * Groups the people sitting below zero by their level, or as one group for the
+ * United States, where nobody has one.
  *
  * Never one list. An L1 has no annual entitlement and may still take paid
  * leave, so a long-running negative balance is the expected state for them --
@@ -60,7 +63,10 @@ export const negativeByLevel = (people) => {
   const grouped = new Map();
   for (const person of people) {
     if (Number(person.balanceHours) >= 0) continue;
-    const level = person.level ?? "No level";
+    const level =
+      person.region === LEAVE_REGION.US
+        ? LEAVE_REGION_LABELS.US
+        : (person.level ?? "No level");
     grouped.set(level, [...(grouped.get(level) ?? []), person]);
   }
   return [...grouped.entries()]

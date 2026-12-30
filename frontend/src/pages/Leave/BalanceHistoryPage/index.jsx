@@ -3,16 +3,21 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useLeaveStanding } from "@/pages/Leave/hooks/useLeaveStanding";
 import { useLeaveEnabled } from "@/pages/Leave/hooks/useLeaveEnabled";
+import { LEAVE_REGION } from "@/constants/LeaveRequest";
 import { ROUTE_PATHS } from "@/constants/RoutePaths";
 import { useMyLeaveLedger } from "@/pages/Leave/hooks/useMyLeaveLedger";
 import BalanceHistoryRow from "@/pages/Leave/components/BalanceHistoryRow";
-import { LEAVE_CALENDAR_ZONE_LABEL } from "@/pages/Leave/utils/leaveDates";
+import {
+  calendarZoneLabel,
+  formatAmount,
+} from "@/pages/Leave/utils/leaveDates";
 
 export default function BalanceHistoryPage() {
   const { isEnabled, isReady } = useLeaveEnabled();
 
   const {
     isCovered,
+    region,
     isLoading: isStandingLoading,
     loadError: standingLoadError,
     reload: reloadStanding,
@@ -91,7 +96,6 @@ export default function BalanceHistoryPage() {
     );
   }
 
-  // Shown as the server sent it, the way every other figure in the feature is.
   const balanceHours = ledgerData?.balanceHours ?? "0.00";
   const isBalanceNegative = Number(balanceHours) < 0;
   const entries = ledgerData?.entries ?? [];
@@ -102,7 +106,7 @@ export default function BalanceHistoryPage() {
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h2 className="m-0 text-lg font-bold">Balance history</h2>
         <span className="text-sm text-muted-foreground">
-          {LEAVE_CALENDAR_ZONE_LABEL}
+          {calendarZoneLabel(region)}
         </span>
       </div>
 
@@ -125,13 +129,17 @@ export default function BalanceHistoryPage() {
             </ul>
 
             <div className="flex justify-between border-t border-gray-200 py-3 px-4 sm:px-6 font-bold">
-              <span className="text-sm">Total on record</span>
+              <span className="text-sm">
+                {region === LEAVE_REGION.US
+                  ? "Balance this year"
+                  : "Total on record"}
+              </span>
               <span
                 className={`text-sm font-mono tabular-nums ${
                   isBalanceNegative ? "text-rose-600" : ""
                 }`}
               >
-                {balanceHours} h
+                {formatAmount(balanceHours, region)}
               </span>
             </div>
           </>

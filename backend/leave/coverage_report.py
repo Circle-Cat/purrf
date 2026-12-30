@@ -6,12 +6,14 @@ not a gap -- counting them would hide the real ones.
 
 from dataclasses import dataclass
 
+from backend.common.leave_enums import LeavePlan
 from backend.leave.employment_profile import (
-    CHINA_OFFICE_LOCATION_PREFIX,
     FULL_TIME_EMPLOYEE_TYPE,
     ProfileProblem,
     build_employment_profile,
     is_in_leave_scope,
+    ldap_of,
+    leave_plan,
 )
 
 TRACKED_FIELDS = (
@@ -21,6 +23,9 @@ TRACKED_FIELDS = (
     "employeeHireDate",
     "managerLdap",
 )
+
+# Only accrual reads these, and nothing accrues in the United States.
+ACCRUAL_FIELDS = frozenset({"jobTitle", "employeeHireDate"})
 
 ADMISSION_FIELDS = ("employeeType", "officeLocation")
 
@@ -34,7 +39,8 @@ class CoverageReport:
     Attributes:
         fetched_count: Every user Graph returned, in scope or not.
         in_scope_count: Those the leave system covers.
-        field_coverage: Field name to ``(present, total)``, over in-scope people.
+        field_coverage: Field name to ``(present, total)``, over the in-scope
+            people the field matters for.
         level_distribution: Level to headcount, ``"none"`` for titles carrying no
             level.
         blocked_no_manager: Ldaps with no manager in Azure. They cannot submit
@@ -44,6 +50,9 @@ class CoverageReport:
         unknown_eligibility: Ldap to the blank admission fields that stop
             eligibility being decided. These people are excluded from the leave
             system and this is the only place that says so.
+        not_in_employees_group: Ldaps of China full-timers outside the
+            ``Employees`` group, who are left out for that reason alone.
+            Disabled accounts are not listed.
     """
 
     fetched_count: int
@@ -53,6 +62,7 @@ class CoverageReport:
     blocked_no_manager: list[str]
     needs_attention: dict[str, list[str]]
     unknown_eligibility: dict[str, list[str]]
+    not_in_employees_group: list[str]
 
 
 def build_coverage_report(
@@ -61,22 +71,24 @@ def build_coverage_report(
     """Summarises employment-field completeness across a fetched roster.
 
     Args:
-        employee_ldaps: Ldaps in the Microsoft 365 ``employees`` group. Not the
-            same as full-time -- part-timers are in there too -- but it
-            establishes an employment relationship, which is what makes a blank
-            admission field worth chasing.
+        employee_ldaps: Lowercased ldaps in the Microsoft 365 ``Employees``
+            group, outside which leave covers nobody.
         raw_users: Flattened Graph user payloads for the whole directory.
             Out-of-scope users count toward ``fetched_count`` only.
 
     Returns:
         The assembled report.
     """
-    in_scope = [raw for raw in raw_users if is_in_leave_scope(raw)]
+    in_scope = [raw for raw in raw_users if is_in_leave_scope(raw, employee_ldaps)]
+    accruing = [raw for raw in in_scope if leave_plan(raw) is LeavePlan.CN_FULL_TIME]
 
-    field_coverage = {
-        field: (sum(1 for raw in in_scope if raw.get(field)), len(in_scope))
-        for field in TRACKED_FIELDS
-    }
+    field_coverage = {}
+    for field in TRACKED_FIELDS:
+        people = accruing if field in ACCRUAL_FIELDS else in_scope
+        field_coverage[field] = (
+            sum(1 for raw in people if raw.get(field)),
+            len(people),
+        )
 
     level_distribution: dict[str, int] = {}
     blocked_no_manager = []
@@ -85,8 +97,9 @@ def build_coverage_report(
     for raw in in_scope:
         profile = build_employment_profile(raw)
 
-        level_key = profile.level or NO_LEVEL_KEY
-        level_distribution[level_key] = level_distribution.get(level_key, 0) + 1
+        if profile.plan is LeavePlan.CN_FULL_TIME:
+            level_key = profile.level or NO_LEVEL_KEY
+            level_distribution[level_key] = level_distribution.get(level_key, 0) + 1
 
         if ProfileProblem.MISSING_MANAGER in profile.problems:
             blocked_no_manager.append(profile.ldap)
@@ -107,6 +120,13 @@ def build_coverage_report(
         blocked_no_manager=sorted(blocked_no_manager),
         needs_attention=needs_attention,
         unknown_eligibility=_find_unknown_eligibility(employee_ldaps, raw_users),
+        not_in_employees_group=sorted(
+            ldap_of(raw)
+            for raw in raw_users
+            if leave_plan(raw) is LeavePlan.CN_FULL_TIME
+            and ldap_of(raw) not in employee_ldaps
+            and raw.get("accountEnabled") is not False
+        ),
     )
 
 
@@ -121,13 +141,15 @@ def _find_unknown_eligibility(
     unknown = {}
 
     for raw in raw_users:
-        mail = raw.get("mail") or ""
-        ldap = (mail.split("@")[0] if "@" in mail else mail).lower()
-
-        if ldap not in employee_ldaps or is_in_leave_scope(raw):
+        ldap = ldap_of(raw)
+        if ldap not in employee_ldaps or leave_plan(raw) is not None:
+            continue
+        if raw.get("accountEnabled") is False:
             continue
 
-        blanks = [field for field in ADMISSION_FIELDS if not raw.get(field)]
+        blanks = [
+            field for field in ADMISSION_FIELDS if not (raw.get(field) or "").strip()
+        ]
         if blanks and not _ruled_out_by_a_known_field(raw):
             unknown[ldap] = blanks
 
@@ -135,12 +157,15 @@ def _find_unknown_eligibility(
 
 
 def _ruled_out_by_a_known_field(raw: dict) -> bool:
-    """Whether a field that IS filled in already makes this person ineligible."""
-    employee_type = raw.get("employeeType")
-    if employee_type and employee_type != FULL_TIME_EMPLOYEE_TYPE:
-        return True
+    """Whether a field that IS filled in already makes this person ineligible.
 
-    office_location = raw.get("officeLocation")
+    Only an office outside the United States with a part-time type does. A
+    blank office could still turn out to be in the United States, where the
+    type does not matter.
+    """
+    employee_type = raw.get("employeeType")
     return bool(
-        office_location and not office_location.startswith(CHINA_OFFICE_LOCATION_PREFIX)
+        (raw.get("officeLocation") or "").strip()
+        and employee_type
+        and employee_type != FULL_TIME_EMPLOYEE_TYPE
     )

@@ -398,6 +398,12 @@ class LeaveRenderTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("+-", body)
         self.assertIn("Your balance is now -8.00 hours.", body)
 
+    async def test_a_united_states_adjustment_is_told_in_days(self):
+        _, body = await self._adjusted(region="US")
+
+        self.assertIn("by +1 day, counted", body)
+        self.assertIn("Your balance is now 6 days.", body)
+
     async def test_an_admin_who_cannot_be_named_reads_as_an_administrator(self):
         self.people.pop(MANAGER)
 
@@ -424,6 +430,15 @@ class LeaveEmailCopyTest(unittest.TestCase):
         self.assertIn("Ann &amp; Co asked", body)
         self.assertNotIn("&amp;amp;", body)
         self.assertIn("&lt;b&gt;me&lt;/b&gt;", body)
+
+    def test_united_states_leave_is_counted_in_days(self):
+        _, body = copy.request_submitted(
+            "Ann", "unpaid", "2027-08-12", "2027-08-13", "16.00", None, "US"
+        )
+
+        self.assertIn(
+            "asked for unpaid leave from 2027-08-12 to 2027-08-13 (2 days).", body
+        )
 
     def test_hours_are_left_out_when_unknown(self):
         _, body = copy.request_submitted(

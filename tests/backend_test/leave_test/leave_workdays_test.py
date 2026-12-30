@@ -13,7 +13,7 @@ import datetime
 import unittest
 from decimal import Decimal
 
-from backend.common.leave_enums import LeaveRequestType
+from backend.common.leave_enums import LeaveRegion, LeaveRequestType
 from backend.leave.leave_workdays import (
     count_workdays,
     days_not_counted,
@@ -521,6 +521,38 @@ class TestDaysNotCounted(unittest.TestCase):
         )
 
         self.assertEqual(skipped, [])
+
+
+class TestUnitedStates(unittest.TestCase):
+    # Friday 5 March 2027 to Monday 8 March, a company holiday that year.
+    FRIDAY = datetime.date(2027, 3, 5)
+    MONDAY = datetime.date(2027, 3, 8)
+
+    def _span(self, holidays, start=FRIDAY, end=MONDAY):
+        return (LeaveRequestType.PAID, start, end, None, None, holidays, LeaveRegion.US)
+
+    def test_friday_to_monday_is_two_days(self):
+        self.assertEqual(request_hours(*self._span(NO_HOLIDAYS)), Decimal("16.00"))
+        self.assertEqual(
+            [day for day, _ in hours_by_day(*self._span(NO_HOLIDAYS))],
+            [self.FRIDAY, self.MONDAY],
+        )
+
+    def test_a_company_holiday_is_not_charged(self):
+        span = self._span(frozenset({self.MONDAY}))
+
+        self.assertEqual(request_hours(*span), Decimal("8.00"))
+        self.assertEqual(
+            days_not_counted(*span),
+            [datetime.date(2027, 3, 6), datetime.date(2027, 3, 7), self.MONDAY],
+        )
+
+    def test_notice_counts_monday_and_skips_saturday(self):
+        given = workdays_before(
+            self.FRIDAY, datetime.date(2027, 3, 9), NO_HOLIDAYS, LeaveRegion.US
+        )
+
+        self.assertEqual(given, 2)
 
 
 if __name__ == "__main__":

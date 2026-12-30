@@ -4,19 +4,17 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ROUTE_PATHS } from "@/constants/RoutePaths";
+import { LEAVE_REGION } from "@/constants/LeaveRequest";
 import CompanyHolidaysDialog from "@/pages/Leave/components/CompanyHolidaysDialog";
 import { useLeaveEnabled } from "@/pages/Leave/hooks/useLeaveEnabled";
+import { formatAmount } from "@/pages/Leave/utils/leaveDates";
 
 /**
  * One figure in the card.
  *
- * Rendered exactly as the server sent it. The days underneath are the one
- * derived number here, and it is presentation: eight hours is a day by policy,
- * and nothing downstream reads it.
- *
- * @param {{label: string, hours: string, hint: string, isRed?: boolean}} props
+ * @param {{label: string, value: string, hint: string, isRed?: boolean}} props
  */
-const Stat = ({ label, hours, hint, isRed = false }) => (
+const Stat = ({ label, value, hint, isRed = false }) => (
   <div className="min-w-0">
     <p className="m-0 text-xs uppercase tracking-wide text-muted-foreground">
       {label}
@@ -26,7 +24,7 @@ const Stat = ({ label, hours, hint, isRed = false }) => (
         isRed ? "text-rose-600" : ""
       }`}
     >
-      {`${hours}h`}
+      {value}
     </p>
     <p className="m-0 mt-0.5 text-xs text-muted-foreground">{hint}</p>
   </div>
@@ -48,7 +46,8 @@ const Stat = ({ label, hours, hint, isRed = false }) => (
  * Available is the balance less the hours undecided requests already hold, so
  * it cannot say somebody can afford leave that filing would then flag. All
  * three figures come from the server; the only arithmetic here is hours into
- * days for the hint.
+ * days, for the hint in China and for the figures in the United States, where
+ * leave is counted in whole days.
  *
  * A failed coverage check hides the card like "not covered" does: most people
  * on the dashboard are outside the leave population, and a failure must not
@@ -56,6 +55,7 @@ const Stat = ({ label, hours, hint, isRed = false }) => (
  *
  * @param {{
  *   isCovered: boolean,
+ *   region?: string,
  *   availableHours: string|null,
  *   pendingHours: string|null,
  *   usedHours: string|null,
@@ -63,6 +63,7 @@ const Stat = ({ label, hours, hint, isRed = false }) => (
  */
 const TimeOffCard = ({
   isCovered,
+  region = LEAVE_REGION.CN,
   availableHours,
   pendingHours,
   usedHours,
@@ -73,6 +74,9 @@ const TimeOffCard = ({
 
   if (!isCovered) return null;
 
+  const isUs = region === LEAVE_REGION.US;
+  const figure = (hours) =>
+    isUs ? formatAmount(hours ?? 0, region) : `${hours ?? "0.00"}h`;
   const asDays = (hours) => `${(Number(hours) / 8).toFixed(1)} days`;
 
   return (
@@ -84,18 +88,20 @@ const TimeOffCard = ({
         <div className="grid grid-cols-3 gap-6">
           <Stat
             label="Available"
-            hours={availableHours ?? "0.00"}
-            hint={asDays(availableHours ?? 0)}
+            value={figure(availableHours)}
+            hint={
+              isUs ? "Paid days left this year" : asDays(availableHours ?? 0)
+            }
             isRed={Number(availableHours) < 0}
           />
           <Stat
             label="Pending"
-            hours={pendingHours ?? "0.00"}
+            value={figure(pendingHours)}
             hint="Requested, not yet decided"
           />
           <Stat
             label="Used"
-            hours={usedHours ?? "0.00"}
+            value={figure(usedHours)}
             hint="Approved and taken this year"
           />
         </div>
@@ -121,6 +127,7 @@ const TimeOffCard = ({
 
       <CompanyHolidaysDialog
         isOpen={isViewingHolidays}
+        region={region}
         onClose={() => setIsViewingHolidays(false)}
       />
     </Card>

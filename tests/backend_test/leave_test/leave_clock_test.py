@@ -4,6 +4,7 @@ import datetime
 import unittest
 from unittest.mock import patch
 
+from backend.common.leave_enums import LeaveRegion
 from backend.leave.leave_clock import business_today
 
 
@@ -30,6 +31,17 @@ class TestBusinessToday(unittest.TestCase):
         )
 
         self.assertEqual(business_today(), datetime.date(2026, 8, 13))
+
+    @patch("backend.leave.leave_clock.datetime")
+    def test_the_united_states_is_still_in_the_old_year(self, mock_datetime):
+        """00:10 on 1 January in Beijing is the morning of 31 December in the
+        Pacific zone."""
+        mock_datetime.now.side_effect = _clock_fixed_at(
+            datetime.datetime(2026, 12, 31, 16, 10, tzinfo=datetime.timezone.utc)
+        )
+
+        self.assertEqual(business_today(), datetime.date(2027, 1, 1))
+        self.assertEqual(business_today(LeaveRegion.US), datetime.date(2026, 12, 31))
 
     def test_it_asks_for_the_shanghai_zone_rather_than_the_local_one(self):
         """date.today() and utcnow() are both wrong here and neither raises."""

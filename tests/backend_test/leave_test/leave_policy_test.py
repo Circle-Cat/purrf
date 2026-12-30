@@ -4,12 +4,13 @@ import datetime
 import unittest
 from unittest.mock import patch
 
+from backend.common.leave_enums import LeaveRegion
 from backend.leave.employment_profile import ANNUAL_HOURS_BY_LEVEL
 from backend.leave.leave_policy import (
     HOURS_PER_DAY,
     MAX_CARRYOVER_HOURS,
     MAX_OVERDRAFT_HOURS,
-    WEEKEND_WEEKDAYS,
+    REGION_RULES,
     current_policy,
 )
 
@@ -18,22 +19,25 @@ class TestWeekend(unittest.TestCase):
     def test_the_working_week_runs_tuesday_to_saturday(self):
         """Sunday and Monday are the days off, in datetime.weekday() numbering
         where Monday is 0."""
-        self.assertEqual(WEEKEND_WEEKDAYS, (6, 0))
+        self.assertEqual(REGION_RULES[LeaveRegion.CN].weekend_weekdays, (6, 0))
+
+    def test_the_united_states_weekend_is_saturday_and_sunday(self):
+        self.assertEqual(REGION_RULES[LeaveRegion.US].weekend_weekdays, (5, 6))
 
     def test_every_label_names_the_day_its_number_means(self):
         """The labels are rendered server-side because JavaScript's getDay()
         numbers Sunday as 0 while weekday() numbers Monday as 0. This checks
         the pair by a route that does not reuse the mapping under test."""
-        policy = current_policy()
+        for region in LeaveRegion:
+            policy = current_policy(region)
+            for weekday, label in zip(policy.weekend_weekdays, policy.weekend_labels):
+                a_day_with_that_weekday = next(
+                    datetime.date(2026, 1, day)
+                    for day in range(1, 8)
+                    if datetime.date(2026, 1, day).weekday() == weekday
+                )
 
-        for weekday, label in zip(policy.weekend_weekdays, policy.weekend_labels):
-            a_day_with_that_weekday = next(
-                datetime.date(2026, 1, day)
-                for day in range(1, 8)
-                if datetime.date(2026, 1, day).weekday() == weekday
-            )
-
-            self.assertEqual(a_day_with_that_weekday.strftime("%A"), label)
+                self.assertEqual(a_day_with_that_weekday.strftime("%A"), label)
 
 
 class TestCurrentPolicy(unittest.TestCase):

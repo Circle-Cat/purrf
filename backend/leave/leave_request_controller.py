@@ -127,12 +127,12 @@ class LeaveRequestController:
         """What a request would come to, worked out before it is filed.
 
         Takes the same body as filing; the reason is not used. Nothing is
-        stored. A signed-in account is required like every route here, but the
-        figures depend only on the dates and the calendar.
+        stored. The figures follow the signed-in employee's region.
         """
         async with self.database.session() as session:
             preview = await self.leave_request_service.preview(
                 session,
+                user_id=current_user.user_id,
                 request_type=payload.type,
                 start_date=payload.start_date,
                 end_date=payload.end_date,

@@ -8,6 +8,7 @@ most of these cases are about.
 import datetime
 import unittest
 
+from backend.common.leave_enums import LeaveRegion
 from backend.dto.leave_holiday_dto import LeaveHolidaySegmentInputDto
 from backend.entity.leave_holiday_entity import LeaveHolidayEntity
 from backend.leave.leave_calendar_segments import expand_segments, group_into_segments
@@ -236,6 +237,18 @@ class TestExpandSegmentsRejects(unittest.TestCase):
         year: with no rows, every submission for it is refused."""
         with self.assertRaises(ValueError):
             expand_segments(2026, [])
+
+
+class TestRegion(unittest.TestCase):
+    def test_a_united_states_holiday_cannot_be_exchangeable(self):
+        day = datetime.date(2026, 9, 7)
+
+        with self.assertRaisesRegex(ValueError, "Labor Day cannot be exchangeable"):
+            expand_segments(
+                2026,
+                [_segment(day, day, "Labor Day", is_exchangeable=True)],
+                LeaveRegion.US,
+            )
 
 
 if __name__ == "__main__":

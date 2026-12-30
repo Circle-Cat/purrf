@@ -12,8 +12,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  LEAVE_REGION,
   LEAVE_REQUEST_TYPE,
   LEAVE_TYPE_LABELS,
+  requestTypesFor,
 } from "@/constants/LeaveRequest";
 import RequestSpan from "@/pages/Leave/components/RequestSpan";
 import { useLeaveRequestPreview } from "@/pages/Leave/hooks/useLeaveRequestPreview";
@@ -40,11 +42,12 @@ const HALF_HOURS = Array.from({ length: 48 }, (_, index) => {
 /**
  * Whether this request can carry clock times.
  *
- * Only a single day of leave can. A range is always whole days and an exchange
+ * Only a single day of leave in China can. A range is always whole days and an exchange
  * is always whole days, and the server refuses times anywhere else rather than
  * ignoring them -- so the fields are not offered where they cannot be sent.
  */
-const takesTimes = (form) =>
+const takesTimes = (form, region) =>
+  region !== LEAVE_REGION.US &&
   form.type !== LEAVE_REQUEST_TYPE.EXCHANGE &&
   Boolean(form.startDate) &&
   form.startDate === form.endDate;
@@ -62,15 +65,16 @@ const takesTimes = (form) =>
  * building a Date to compare them is how `2026-10-01` becomes 30 September
  * west of UTC.
  */
-const structuralProblem = (form) => {
+const structuralProblem = (form, region) => {
   if (!form.startDate || !form.endDate) return "Pick both dates.";
   if (form.endDate < form.startDate) {
     return "The last day cannot come before the first.";
   }
-  if (takesTimes(form) && Boolean(form.startTime) !== Boolean(form.endTime)) {
+  const withTimes = takesTimes(form, region);
+  if (withTimes && Boolean(form.startTime) !== Boolean(form.endTime)) {
     return "Give both times, or neither.";
   }
-  if (takesTimes(form) && form.startTime && form.endTime <= form.startTime) {
+  if (withTimes && form.startTime && form.endTime <= form.startTime) {
     return "The end time has to come after the start time.";
   }
   return null;
@@ -101,6 +105,7 @@ const structuralProblem = (form) => {
  *   saveError: string|null,
  *   onClose: () => void,
  *   onSubmit: (payload: object) => Promise<boolean>,
+ *   region?: string,
  *   approverName?: string|null,
  *   approverLdap?: string|null,
  *   approverProblem?: string|null,
@@ -112,6 +117,7 @@ const FileLeaveDialog = ({
   saveError,
   onClose,
   onSubmit,
+  region = LEAVE_REGION.CN,
   approverName = null,
   approverLdap = null,
   approverProblem = null,
@@ -122,9 +128,9 @@ const FileLeaveDialog = ({
   // so it is shown only for a submit made since the dialog was opened.
   const [hasSubmitted, setHasSubmitted] = useState(false);
 
-  const withTimes = takesTimes(form) && form.startTime && form.endTime;
+  const withTimes = takesTimes(form, region) && form.startTime && form.endTime;
   const payload =
-    isOpen && !structuralProblem(form)
+    isOpen && !structuralProblem(form, region)
       ? {
           type: form.type,
           startDate: form.startDate,
@@ -150,7 +156,7 @@ const FileLeaveDialog = ({
   };
 
   const submit = async () => {
-    const found = structuralProblem(form);
+    const found = structuralProblem(form, region);
     setProblem(found);
     if (found) return;
 
@@ -182,7 +188,7 @@ const FileLeaveDialog = ({
               value={form.type}
               onChange={set("type")}
             >
-              {Object.values(LEAVE_REQUEST_TYPE).map((type) => (
+              {requestTypesFor(region).map((type) => (
                 <option key={type} value={type}>
                   {LEAVE_TYPE_LABELS[type]}
                 </option>
@@ -211,7 +217,7 @@ const FileLeaveDialog = ({
             </div>
           </div>
 
-          {takesTimes(form) && (
+          {takesTimes(form, region) && (
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="leave-start-time">From (optional)</Label>
@@ -259,7 +265,7 @@ const FileLeaveDialog = ({
           </div>
 
           {preview && payload && (
-            <RequestSpan row={{ ...payload, ...preview }} />
+            <RequestSpan row={{ ...payload, ...preview, region }} />
           )}
           {preview?.isLateNotice && (
             <p className="text-sm text-amber-700">

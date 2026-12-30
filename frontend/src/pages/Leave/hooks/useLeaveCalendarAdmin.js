@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   getLeaveHolidayYears,
   getLeaveHolidays,
   replaceLeaveHolidays,
 } from "@/api/leaveApi";
+import { LEAVE_REGION } from "@/constants/LeaveRequest";
 
 /** The message the server sent, which names the segment at fault. */
 const refusalMessage = (error) =>
@@ -19,7 +20,7 @@ export const blankSegment = () => ({
 });
 
 /**
- * One year of the company holiday calendar, held for editing.
+ * One year of one region's company holiday calendar, held for editing.
  *
  * The year is edited as a whole and saved as a whole, because that is what the
  * endpoint does: anything absent from the payload is deleted. So the rows here
@@ -40,6 +41,7 @@ export const blankSegment = () => ({
  * @returns {object} The year list, the rows being edited, and the actions.
  */
 export const useLeaveCalendarAdmin = ({ enabled = true } = {}) => {
+  const [region, setRegionState] = useState(LEAVE_REGION.CN);
   const [years, setYears] = useState([]);
   const [year, setYear] = useState(null);
   const [segments, setSegments] = useState([]);
@@ -49,13 +51,17 @@ export const useLeaveCalendarAdmin = ({ enabled = true } = {}) => {
   const [saveError, setSaveError] = useState(null);
   const [isDirty, setIsDirty] = useState(false);
 
+  // Only the latest load may fill the page: rows of one region arriving under
+  // another would be saved over it.
+  const latestLoad = useRef(0);
+
   // Until this answers there is no year to load, so a failure here has to end
   // the loading itself; nothing after it will.
   const loadYears = useCallback(() => {
     if (!enabled) return;
     setIsLoading(true);
     setLoadError(false);
-    getLeaveHolidayYears()
+    getLeaveHolidayYears(region)
       .then(({ data }) => {
         const offered = Array.from(
           new Set(
@@ -65,13 +71,16 @@ export const useLeaveCalendarAdmin = ({ enabled = true } = {}) => {
           ),
         ).sort();
         setYears(offered);
-        setYear((previous) => previous ?? data?.currentYear ?? null);
+        // The other region may not offer the year that was open.
+        setYear((previous) =>
+          offered.includes(previous) ? previous : (data?.currentYear ?? null),
+        );
       })
       .catch(() => {
         setLoadError(true);
         setIsLoading(false);
       });
-  }, [enabled]);
+  }, [enabled, region]);
 
   useEffect(() => {
     loadYears();
@@ -83,23 +92,37 @@ export const useLeaveCalendarAdmin = ({ enabled = true } = {}) => {
       setIsLoading(true);
       setLoadError(false);
       setSaveError(null);
-      getLeaveHolidays(wanted)
+      latestLoad.current += 1;
+      const thisLoad = latestLoad.current;
+      const isLatest = () => latestLoad.current === thisLoad;
+      getLeaveHolidays(region, wanted)
         .then(({ data }) => {
+          if (!isLatest()) return;
           setSegments(data?.segments ?? []);
           setIsDirty(false);
         })
         .catch(() => {
+          if (!isLatest()) return;
           setLoadError(true);
           setSegments([]);
         })
-        .finally(() => setIsLoading(false));
+        .finally(() => {
+          if (isLatest()) setIsLoading(false);
+        });
     },
-    [enabled],
+    [enabled, region],
   );
 
   useEffect(() => {
     load(year);
   }, [year, load]);
+
+  // The old region's rows go at once, so nothing can save them under the new.
+  const setRegion = useCallback((next) => {
+    setRegionState(next);
+    setSegments([]);
+    setIsDirty(false);
+  }, []);
 
   const edit = useCallback((index, field, value) => {
     setSegments((previous) =>
@@ -126,6 +149,7 @@ export const useLeaveCalendarAdmin = ({ enabled = true } = {}) => {
     setSaveError(null);
     try {
       await replaceLeaveHolidays(
+        region,
         year,
         segments.map((segment) => ({
           name: segment.name,
@@ -145,9 +169,11 @@ export const useLeaveCalendarAdmin = ({ enabled = true } = {}) => {
     } finally {
       setIsSaving(false);
     }
-  }, [isSaving, year, segments, load]);
+  }, [isSaving, region, year, segments, load]);
 
   return {
+    region,
+    setRegion,
     years,
     year,
     setYear,
