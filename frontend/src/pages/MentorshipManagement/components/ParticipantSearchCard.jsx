@@ -151,21 +151,35 @@ const HintedHeader = ({ label, hint }) => (
   </TooltipProvider>
 );
 
+/**
+ * How much the person has taken part before, for both the registered and the
+ * not registered list.
+ *
+ * @param {string} hint - What the count includes, shown on its header.
+ */
+const pastRoundsColumns = (hint) => [
+  {
+    header: <HintedHeader label="Rounds taken part" hint={hint} />,
+    accessor: "roundsTakenPart",
+  },
+  { header: "Last round", accessor: "lastRound" },
+];
+
+const REGISTERED_COLUMNS = [
+  ...COLUMNS,
+  ...pastRoundsColumns(
+    "Every other round the person registered for, not counting this one, including rounds where they were not matched or stopped early.",
+  ),
+];
+
 const NOT_REGISTERED_COLUMNS = [
   { header: "Name", accessor: "name" },
   { header: "Admitted as", accessor: "admittedAs" },
   { header: "Int / ext", accessor: "internal" },
   { header: "Account", accessor: "account" },
-  {
-    header: (
-      <HintedHeader
-        label="Rounds taken part"
-        hint="Every round the person registered for, including rounds where they were not matched or stopped early."
-      />
-    ),
-    accessor: "roundsTakenPart",
-  },
-  { header: "Last round", accessor: "lastRound" },
+  ...pastRoundsColumns(
+    "Every round the person registered for, including rounds where they were not matched or stopped early.",
+  ),
 ];
 
 /**
@@ -726,6 +740,8 @@ const ParticipantSearchCard = ({ onApprovalsChanged }) => {
               onOpenMeetings={(pair) => openMeetingsDialog(row, pair)}
             />
           ),
+          roundsTakenPart: row.roundsTakenPart,
+          lastRound: row.lastRoundName ?? "Never",
           why: (
             <ul className="space-y-0.5 text-xs">
               {exemptionWhyLines(row.exemptionFindings, committedRoundId).map(
@@ -764,7 +780,11 @@ const ParticipantSearchCard = ({ onApprovalsChanged }) => {
             ...(matchingOn ? [EXEMPTION_COLUMN] : []),
             ...notificationsColumns,
           ]
-        : [...notifySelect, ...COLUMNS, ...notificationsColumns];
+        : [
+            ...notifySelect,
+            ...(eligible ? COLUMNS : REGISTERED_COLUMNS),
+            ...notificationsColumns,
+          ];
   const showNeedsExemptionEmpty =
     needsExemption &&
     !filtersEdited &&
