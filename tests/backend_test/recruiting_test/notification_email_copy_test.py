@@ -148,6 +148,10 @@ class TestRender(unittest.TestCase):
                         _dto(actor_name=actor_name), stage
                     )
                     self.assertIn("once the interview has started", body)
+                    self.assertIn(
+                        "Please submit it within 24 hours after the interview ends.",
+                        body,
+                    )
 
     def test_assigned_to_evaluate_mentions_no_interview_for_a_paper_stage(self):
         for stage in (
@@ -158,7 +162,28 @@ class TestRender(unittest.TestCase):
                 _, body = notification_email_copy._assigned_to_evaluate(_dto(), stage)
                 self.assertIn("assigned Linus Torvalds to evaluate", body)
                 self.assertNotIn("interview has started", body)
+                self.assertNotIn("24 hours", body)
                 self.assertIn("to submit your evaluation", body)
+
+    def test_a_booked_interview_says_when_the_evaluation_is_due(self):
+        for template in (
+            notification_email_copy._interview_scheduled,
+            notification_email_copy._interview_updated,
+        ):
+            with self.subTest(template=template.__name__):
+                _, body = template(_dto(), ApplicationStage.TECH)
+                self.assertIn(
+                    "If you are the interviewer, please submit your evaluation "
+                    "within 24 hours after the interview ends.",
+                    body,
+                )
+
+    def test_a_cancelled_interview_asks_for_no_evaluation(self):
+        _, body = notification_email_copy._interview_cancelled(
+            _dto(), ApplicationStage.TECH
+        )
+
+        self.assertNotIn("24 hours", body)
 
     def test_round_advanced_numbers_the_session_within_the_stage(self):
         subject, body = notification_email_copy._round_advanced(
