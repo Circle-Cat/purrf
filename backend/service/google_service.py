@@ -315,6 +315,7 @@ class GoogleService:
         request_id: str,
         calendar_id: str,
         event_id: str = None,
+        description: str | None = None,
     ) -> dict:
         """
         Calls Google Calendar API to create an event with a Meet link.
@@ -333,6 +334,8 @@ class GoogleService:
             event_id (str | None): Calendar event id to create the event under.
                 Supplying one makes the insert idempotent — see
                 ``_recover_duplicate_event``.
+            description (str | None): Event description, which attendees see in
+                the invitation. None leaves the event without one.
 
         Returns:
             dict: The created event (or, after a duplicate-id conflict, the
@@ -358,6 +361,8 @@ class GoogleService:
 
         if event_id:
             event_body["id"] = event_id
+        if description:
+            event_body["description"] = description
 
         req = self.google_calendar_client.events().insert(
             calendarId=calendar_id,

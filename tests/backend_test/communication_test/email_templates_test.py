@@ -137,6 +137,15 @@ class EmailTemplatesCatalogTest(unittest.TestCase):
         )
         self.assertIn("[INTERVIEW DATE/TIME]", reschedule.body_html)
 
+    def test_interview_scheduled_ends_with_what_to_do_when_the_meet_fails(self):
+        template = next(t for t in EMAIL_TEMPLATES if t.key == "interview_scheduled")
+        self.assertIn(
+            "<p>If you have trouble entering the Google Meet or are waiting alone "
+            "for more than 10 minutes, please email your interviewer so we can get "
+            "things back on track right away.</p><p>Best,<br>",
+            template.body_html,
+        )
+
     def test_signature_block_present_in_every_template(self):
         for template in EMAIL_TEMPLATES:
             with self.subTest(key=template.key):
