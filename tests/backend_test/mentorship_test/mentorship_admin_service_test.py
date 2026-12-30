@@ -266,6 +266,52 @@ class TestMentorshipAdminService(unittest.IsolatedAsyncioTestCase):
             {"noShow": 2, "redFlag": 0},
         )
 
+    async def test_each_row_counts_the_rounds_other_than_its_own(self):
+        fall = SimpleNamespace(round_id=7, name="2026 Fall")
+        spring = SimpleNamespace(round_id=9, name="2026 Spring")
+        summer = SimpleNamespace(round_id=5, name="2025 Summer")
+        self.mock_participants_repo.search_participants_for_admin.return_value = (
+            [
+                _make_row(user_id=21, round_id=7),
+                _make_row(user_id=21, round_id=9),
+                _make_row(user_id=22, round_id=7),
+            ],
+            3,
+        )
+        self.mock_users_repo.get_users_and_emails_by_ids.return_value = (
+            {
+                uid: MagicMock(
+                    user_id=uid, first_name="U", last_name="X", preferred_name=None
+                )
+                for uid in (21, 22)
+            },
+            {},
+        )
+        # Latest first, as the repository returns them.
+        self.mock_participants_repo.list_registered_rounds_by_user_ids.return_value = {
+            21: [fall, spring, summer],
+            22: [fall],
+        }
+
+        result = await self.service.search_participants(
+            self.mock_session, ParticipantSearchFilterDto()
+        )
+
+        self.assertEqual(
+            [
+                (r.user_id, r.round_id, r.rounds_taken_part, r.last_round_name)
+                for r in result.participant_rows
+            ],
+            [
+                (21, 7, 2, "2026 Spring"),
+                (21, 9, 2, "2026 Fall"),
+                (22, 7, 0, None),
+            ],
+        )
+        self.mock_participants_repo.list_registered_rounds_by_user_ids.assert_awaited_once_with(
+            self.mock_session, [21, 22]
+        )
+
     async def test_meeting_log_says_whether_its_round_is_in_progress(self):
         pair = _make_pair()
         pair.round_id = 7
