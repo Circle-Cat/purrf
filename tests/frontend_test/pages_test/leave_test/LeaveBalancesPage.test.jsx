@@ -208,6 +208,9 @@ describe("LeaveBalancesPage", () => {
     fireEvent.change(screen.getByLabelText("Effective date"), {
       target: { value: "2026-08-20" },
     });
+    fireEvent.change(screen.getByLabelText("Note"), {
+      target: { value: "  Leave taken in March  " },
+    });
     fireEvent.click(
       screen.getByRole("button", { name: "Write the correction" }),
     );
@@ -222,7 +225,7 @@ describe("LeaveBalancesPage", () => {
       userId: 10,
       hours: "-8.00",
       effectiveDate: "2026-08-20",
-      note: "",
+      note: "Leave taken in March",
     });
   });
 
@@ -249,6 +252,9 @@ describe("LeaveBalancesPage", () => {
     fireEvent.change(screen.getByLabelText("Effective date"), {
       target: { value: "2026-08-20" },
     });
+    fireEvent.change(screen.getByLabelText("Note"), {
+      target: { value: "Leave taken in March" },
+    });
     fireEvent.click(
       screen.getByRole("button", { name: "Write the correction" }),
     );
@@ -257,6 +263,110 @@ describe("LeaveBalancesPage", () => {
     await waitFor(() =>
       expect(screen.getByText(/balance is now 64\.00 h/)).toBeInTheDocument(),
     );
+  });
+
+  it("disables Write the correction until hours, date, and note are filled", async () => {
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getByText("Ann Employee")).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Correct" }));
+    const write = screen.getByRole("button", { name: "Write the correction" });
+
+    expect(write).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("Hours"), {
+      target: { value: "-1" },
+    });
+    expect(write).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("Effective date"), {
+      target: { value: "2026-08-20" },
+    });
+    expect(write).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("Note"), {
+      target: { value: "   " },
+    });
+    expect(write).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("Note"), {
+      target: { value: "manual correction" },
+    });
+    expect(write).toBeEnabled();
+  });
+
+  it("does not show a late correction result under a different person", async () => {
+    let release;
+    api.adjustLeaveBalance.mockReturnValue(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    api.getLeaveBalances.mockResolvedValue(
+      envelope(
+        overview({
+          people: [
+            person({ userId: 10, ldap: "ann", name: "Ann Employee" }),
+            person({ userId: 11, ldap: "bob", name: "Bob Report" }),
+          ],
+          profileCount: 2,
+        }),
+      ),
+    );
+
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getByText("Ann Employee")).toBeInTheDocument(),
+    );
+
+    const correctButtons = screen.getAllByRole("button", { name: "Correct" });
+    fireEvent.click(correctButtons[0]);
+    fireEvent.change(screen.getByLabelText("Hours"), {
+      target: { value: "-1" },
+    });
+    fireEvent.change(screen.getByLabelText("Effective date"), {
+      target: { value: "2026-08-20" },
+    });
+    fireEvent.change(screen.getByLabelText("Note"), {
+      target: { value: "A correction" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Write the correction" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Yes, write it" }));
+
+    fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Correct Ann Employee's balance"),
+      ).not.toBeInTheDocument(),
+    );
+    release(
+      envelope({
+        userId: 10,
+        hours: "-1.00",
+        effectiveDate: "2026-08-20",
+        note: "A correction",
+        balanceHours: "71.00",
+      }),
+    );
+    await waitFor(() => expect(api.getLeaveBalances).toHaveBeenCalledTimes(2));
+
+    const correctButtonsAfter = screen.getAllByRole("button", {
+      name: "Correct",
+    });
+    fireEvent.click(correctButtonsAfter[1]);
+
+    expect(
+      screen.getByText("Correct Bob Report's balance"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/balance is now/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Wrote -1.00 h/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Hours")).toHaveValue("");
+    expect(screen.getByLabelText("Effective date")).toHaveValue("");
+    expect(screen.getByLabelText("Note")).toHaveValue("");
   });
 
   it("shows the server's refusal", async () => {
@@ -279,6 +389,9 @@ describe("LeaveBalancesPage", () => {
     });
     fireEvent.change(screen.getByLabelText("Effective date"), {
       target: { value: "2026-08-20" },
+    });
+    fireEvent.change(screen.getByLabelText("Note"), {
+      target: { value: "manual correction" },
     });
     fireEvent.click(
       screen.getByRole("button", { name: "Write the correction" }),
@@ -322,6 +435,9 @@ describe("LeaveBalancesPage", () => {
     });
     fireEvent.change(screen.getByLabelText("Effective date"), {
       target: { value: "2026-08-20" },
+    });
+    fireEvent.change(screen.getByLabelText("Note"), {
+      target: { value: "manual correction" },
     });
     fireEvent.click(
       screen.getByRole("button", { name: "Write the correction" }),
@@ -378,6 +494,9 @@ describe("LeaveBalancesPage", () => {
     });
     fireEvent.change(screen.getByLabelText("Effective date"), {
       target: { value: "2026-08-20" },
+    });
+    fireEvent.change(screen.getByLabelText("Note"), {
+      target: { value: "manual correction" },
     });
     fireEvent.click(
       screen.getByRole("button", { name: "Write the correction" }),
@@ -530,14 +649,18 @@ describe("LeaveBalancesPage", () => {
       fireEvent.change(screen.getByLabelText("Effective date"), {
         target: { value: "2026-08-20" },
       });
+      fireEvent.change(screen.getByLabelText("Note"), {
+        target: { value: "manual correction" },
+      });
       fireEvent.click(
         screen.getByRole("button", { name: "Write the correction" }),
       );
     };
 
     write("-0.5");
-    fireEvent.click(screen.getByRole("button", { name: "Yes, write it" }));
-    expect(screen.getByText(/Give a whole number of days/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Write the correction" }),
+    ).toBeDisabled();
     expect(api.adjustLeaveBalance).not.toHaveBeenCalled();
 
     write("-1");

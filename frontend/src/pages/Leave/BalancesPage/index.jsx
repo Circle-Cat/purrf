@@ -82,7 +82,7 @@ const LeaveBalancesPage = ({
     profileCount,
     isLoading,
     loadError,
-    isSaving,
+    savingUserId,
     saveError,
     lastResult,
     clearResult,
@@ -313,7 +313,9 @@ const LeaveBalancesPage = ({
 
       <AdjustBalanceDialog
         person={adjusting}
-        isSaving={isSaving}
+        isSaving={
+          adjusting?.userId != null && savingUserId === adjusting.userId
+        }
         saveError={saveError}
         result={lastResult}
         onClose={closeDialog}

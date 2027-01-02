@@ -75,11 +75,11 @@ const AdjustBalanceDialog = ({
   const submit = async () => {
     // Only what this form can see. A date in the future, a note of nothing, a
     // person who does not exist: all refused by the server in its own words.
-    if (!hours || !effectiveDate) {
+    if (!hours || !effectiveDate || !note.trim()) {
       setProblem(
         isInDays
-          ? "Give a whole number of days and the date they take effect."
-          : "Give the hours and the date they take effect.",
+          ? "Give a whole number of days, the date they take effect, and a note."
+          : "Give the hours, the date they take effect, and a note.",
       );
       setIsConfirming(false);
       return;
@@ -90,11 +90,14 @@ const AdjustBalanceDialog = ({
       userId: person.userId,
       hours,
       effectiveDate,
-      note,
+      note: note.trim(),
     });
   };
 
   const name = person.name || person.ldap;
+  const canSubmit = Boolean(hours && effectiveDate && note.trim());
+  const visibleResult =
+    result && result.userId === person.userId ? result : null;
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -103,15 +106,15 @@ const AdjustBalanceDialog = ({
           <DialogTitle>{`Correct ${name}'s balance`}</DialogTitle>
         </DialogHeader>
 
-        {result ? (
+        {visibleResult ? (
           <div className="space-y-2">
             {/* The figure the server computed. Adding it up here would let the
                 screen and the ledger disagree about what was just written. */}
             <p className="text-sm">
-              {`Wrote ${formatAmount(result.hours, person.region)} dated ${result.effectiveDate}.`}
+              {`Wrote ${formatAmount(visibleResult.hours, person.region)} dated ${visibleResult.effectiveDate}.`}
             </p>
             <p className="text-base font-semibold tabular-nums">
-              {`${name}'s balance is now ${formatAmount(result.balanceHours, person.region)}`}
+              {`${name}'s balance is now ${formatAmount(visibleResult.balanceHours, person.region)}`}
             </p>
             <p className="text-sm text-muted-foreground">
               Corrections cannot be edited or taken back — a mistake is followed
@@ -168,7 +171,7 @@ const AdjustBalanceDialog = ({
         )}
 
         <DialogFooter>
-          {result ? (
+          {visibleResult ? (
             <Button onClick={onClose}>Done</Button>
           ) : isConfirming ? (
             <>
@@ -191,7 +194,10 @@ const AdjustBalanceDialog = ({
               <Button variant="outline" disabled={isSaving} onClick={onClose}>
                 Cancel
               </Button>
-              <Button disabled={isSaving} onClick={() => setIsConfirming(true)}>
+              <Button
+                disabled={isSaving || !canSubmit}
+                onClick={() => setIsConfirming(true)}
+              >
                 Write the correction
               </Button>
             </>
