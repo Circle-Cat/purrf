@@ -58,7 +58,7 @@ describe("useLeaveBalances", () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     const first = result.current.adjust({ userId: 10, hours: "-8.00" });
-    await waitFor(() => expect(result.current.isSaving).toBe(true));
+    await waitFor(() => expect(result.current.savingUserId).toBe(10));
     const second = await result.current.adjust({ userId: 10, hours: "-8.00" });
 
     expect(second).toBe(false);
@@ -107,6 +107,46 @@ describe("useLeaveBalances", () => {
     await waitFor(() =>
       expect(result.current.saveError).toBe("A leave adjustment needs a note."),
     );
+    expect(result.current.lastResult).toBeNull();
+  });
+
+  it("does not surface a late result after the correction was cleared", async () => {
+    let release;
+    api.adjustLeaveBalance.mockReturnValue(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+
+    const { result } = renderHook(() => useLeaveBalances());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    const pending = result.current.adjust({
+      userId: 10,
+      hours: "-8.00",
+      effectiveDate: "2026-08-20",
+      note: "Leave taken in March",
+    });
+    await waitFor(() => expect(result.current.savingUserId).toBe(10));
+
+    result.current.clearResult();
+    expect(result.current.lastResult).toBeNull();
+    expect(result.current.saveError).toBeNull();
+    expect(result.current.savingUserId).toBe(10);
+
+    const blocked = await result.current.adjust({
+      userId: 10,
+      hours: "-8.00",
+      effectiveDate: "2026-08-20",
+      note: "Leave taken in March",
+    });
+    expect(blocked).toBe(false);
+    expect(api.adjustLeaveBalance).toHaveBeenCalledTimes(1);
+
+    release(envelope(written()));
+    await pending;
+
+    await waitFor(() => expect(result.current.savingUserId).toBeNull());
     expect(result.current.lastResult).toBeNull();
   });
 

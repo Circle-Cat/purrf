@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { adjustLeaveBalance, getLeaveBalances } from "@/api/leaveApi";
 
@@ -35,9 +35,17 @@ export const useLeaveBalances = ({ enabled = true } = {}) => {
   const [profileCount, setProfileCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
+  // Only the person being written is "saving" — the dialog can be closed and
+  // reopened for someone else while a slow request is still in flight.
+  const [savingUserId, setSavingUserId] = useState(null);
   const [saveError, setSaveError] = useState(null);
   const [lastResult, setLastResult] = useState(null);
+  // Synchronous in-flight guard (state updates are async).
+  const savingUserIdRef = useRef(null);
+  // Records which person the current visible correction belongs to. Cleared
+  // when the dialog closes so a late response is ignored, without dropping the
+  // in-flight guard (which prevents duplicate submits).
+  const pendingUserIdRef = useRef(null);
 
   const load = useCallback(() => {
     if (!enabled) return Promise.resolve();
@@ -63,26 +71,35 @@ export const useLeaveBalances = ({ enabled = true } = {}) => {
 
   const adjust = useCallback(
     async (payload) => {
-      // One at a time, and this guard matters more here than anywhere else in
-      // the feature: nothing dedupes corrections, so a double click writes two
-      // rows and there is no way to take either back.
-      if (isSaving) return false;
-      setIsSaving(true);
+      // One at a time per person, and this guard matters more here than
+      // anywhere else in the feature: nothing dedupes corrections, so a
+      // double click writes two rows and there is no way to take either back.
+      if (savingUserIdRef.current === payload.userId) return false;
+      savingUserIdRef.current = payload.userId;
+      pendingUserIdRef.current = payload.userId;
+      setSavingUserId(payload.userId);
       setSaveError(null);
       setLastResult(null);
       try {
         const { data } = await adjustLeaveBalance(payload);
-        setLastResult(data ?? null);
+        if (pendingUserIdRef.current === payload.userId) {
+          setLastResult(data ? { ...data, userId: payload.userId } : null);
+        }
         await load();
-        return true;
+        return pendingUserIdRef.current === payload.userId;
       } catch (error) {
-        setSaveError(refusalMessage(error));
+        if (pendingUserIdRef.current === payload.userId) {
+          setSaveError(refusalMessage(error));
+        }
         return false;
       } finally {
-        setIsSaving(false);
+        if (savingUserIdRef.current === payload.userId) {
+          savingUserIdRef.current = null;
+          setSavingUserId(null);
+        }
       }
     },
-    [isSaving, load],
+    [load],
   );
 
   return {
@@ -91,12 +108,14 @@ export const useLeaveBalances = ({ enabled = true } = {}) => {
     profileCount,
     isLoading,
     loadError,
-    isSaving,
+    savingUserId,
     saveError,
     lastResult,
-    // Clears the refusal too: the dialog is reused for the next person, and
-    // an error left standing would read as theirs.
+    // Clears the refusal/result for the current dialog. Does NOT clear the
+    // in-flight guard: a slow request must still block duplicate submits for
+    // that same person even if the dialog was closed and reopened.
     clearResult: () => {
+      pendingUserIdRef.current = null;
       setLastResult(null);
       setSaveError(null);
     },
